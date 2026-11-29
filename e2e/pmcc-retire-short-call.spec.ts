@@ -342,6 +342,12 @@ describe('US-119 — Retire the PMCC short call', () => {
   })
 
   it('The wheel is unchanged', async () => {
+    // The shipped wheel flows (US-8, US-9) read the wall clock on both sides: the renderer's DTE
+    // decides when Record Expiration shows, and the wheel services take `today` from the main
+    // process's own local day, not WHEELBASE_FAKE_NOW. Both read the same local day, so the CC
+    // expiring today is expired on both; pinning the fake clock would reach neither, and this
+    // story must not change the wheel to make it reachable. The cc-expiration and close-cc-early
+    // specs drive these paths the same way.
     const page = await launchTimeline(null)
     await reachCcOpenState(page, '182', '2.30', localToday())
 

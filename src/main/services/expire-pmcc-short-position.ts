@@ -11,7 +11,7 @@ import {
   recordPmccShortRetirement,
   retiredCycleFor,
   retiredCycleLogFields,
-  retireLeg,
+  retireShort,
   type RetirePmccShortOptions
 } from './pmcc-short-retire-record'
 
@@ -26,20 +26,14 @@ function recordExpiry(
     openShort: openLegs.short,
     referenceDate: today
   })
-  const leg = retireLeg(
+  const retirement = retireShort(
+    'EXPIRED',
     openShort,
-    {
-      legRole: 'SHORT_CALL_EXPIRED',
-      action: 'EXPIRE',
-      premiumPerContract: '0.0000',
-      fillPrice: null,
-      fillDate,
-      fees: '0.0000'
-    },
+    { premiumPerContract: '0.0000', fillPrice: null, fillDate, fees: '0.0000' },
     now
   )
-  const cycle = retiredCycleFor(db, { openLegs, leg, outcome: 'EXPIRED', today })
-  const recorded = recordPmccShortRetirement(db, { leg, triggerEvent: 'PMCC_SHORT_EXPIRED' })
+  const cycle = retiredCycleFor(db, { openLegs, retirement, today })
+  const recorded = recordPmccShortRetirement(db, retirement)
 
   logger.info(
     { positionId, ticker: detail.position.ticker, ...retiredCycleLogFields(cycle) },

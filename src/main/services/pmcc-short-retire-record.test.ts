@@ -1,12 +1,19 @@
-// [US-119] The retired cycle the two PMCC short-call retirements report: the timeline cycle holding
-// the open short, ended by the terminal leg, or null when no unended cycle holds it.
+// [US-119] The shared write path of the two PMCC short-call retirements: one outcome decides the
+// terminal leg's role and action and the snapshot it appends; the retired cycle they report is the
+// timeline cycle holding the open short, or null when no unended cycle holds it.
 
 import type Database from 'better-sqlite3'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import { makeTestDb } from '../test-utils'
 import { loadPmccRollContext } from './pmcc-roll-record'
-import type { PmccShortLeg } from './pmcc-ledger'
-import { retiredCycleFor, retiredCycleLogFields, retireLeg } from './pmcc-short-retire-record'
+import type { PmccOpenLegs, PmccShortLeg } from './pmcc-ledger'
+import {
+  recordPmccShortRetirement,
+  retiredCycleFor,
+  retiredCycleLogFields,
+  retireShort,
+  type PmccShortRetirement
+} from './pmcc-short-retire-record'
 import { seedWheelCcOpen, seedXyzPmcc, xyzAtCycle8Open } from './test-fixtures/pmcc-legs'
 
 // `atCycle8Open` (data-model.md § 9): the $112 · 2027-07-16 call, sold 2027-06-22 at $2.40, is
@@ -15,12 +22,11 @@ const TODAY = '2027-07-19'
 const SEEDED_AT = new Date('2027-07-09T20:00:00.000Z')
 const NOW = '2027-07-19T15:30:00.000Z'
 
-const expiryOf = (short: PmccShortLeg): ReturnType<typeof retireLeg> =>
-  retireLeg(
+const expiryOf = (short: PmccShortLeg): PmccShortRetirement<'EXPIRED'> =>
+  retireShort(
+    'EXPIRED',
     short,
     {
-      legRole: 'SHORT_CALL_EXPIRED',
-      action: 'EXPIRE',
       premiumPerContract: '0.0000',
       fillPrice: null,
       fillDate: '2027-07-16',
@@ -29,24 +35,94 @@ const expiryOf = (short: PmccShortLeg): ReturnType<typeof retireLeg> =>
     NOW
   )
 
-function seedCycle8(db: Database.Database): ReturnType<typeof loadPmccRollContext>['openLegs'] {
+/** Seeds `atCycle8Open` and returns its open legs, with cycle 8's open $112 call. */
+function seedCycle8(db: Database.Database): { openLegs: PmccOpenLegs; short: PmccShortLeg } {
   const positionId = seedXyzPmcc(db, xyzAtCycle8Open('seed'), SEEDED_AT)
-  return loadPmccRollContext(db, positionId).openLegs
+  const { openLegs } = loadPmccRollContext(db, positionId)
+  if (openLegs.short === null) throw new Error('atCycle8Open seeds an open short call')
+  return { openLegs, short: openLegs.short }
 }
+
+const buybackOf = (short: PmccShortLeg): PmccShortRetirement<'CLOSED'> =>
+  retireShort(
+    'CLOSED',
+    short,
+    { premiumPerContract: '0.5500', fillPrice: '0.5500', fillDate: '2027-07-02', fees: '0.0000' },
+    NOW
+  )
+
+describe('retireShort', () => {
+  it('writes an expiry as a SHORT_CALL_EXPIRED leg with action EXPIRE on the open short', () => {
+    const db = makeTestDb()
+    const { short } = seedCycle8(db)
+
+    expect(expiryOf(short)).toMatchObject({
+      outcome: 'EXPIRED',
+      leg: {
+        positionId: short.positionId,
+        legRole: 'SHORT_CALL_EXPIRED',
+        action: 'EXPIRE',
+        instrumentType: 'CALL',
+        strike: '112.0000',
+        expiration: '2027-07-16',
+        contracts: 1,
+        fillDate: '2027-07-16',
+        createdAt: NOW
+      }
+    })
+  })
+
+  it('writes a buyback as a SHORT_CALL_CLOSE leg with action BUY', () => {
+    const db = makeTestDb()
+    const { short } = seedCycle8(db)
+
+    expect(buybackOf(short)).toMatchObject({
+      outcome: 'CLOSED',
+      leg: { legRole: 'SHORT_CALL_CLOSE', action: 'BUY', fillPrice: '0.5500' }
+    })
+  })
+
+  it('types each leg by its outcome', () => {
+    expectTypeOf<
+      PmccShortRetirement<'EXPIRED'>['leg']['legRole']
+    >().toEqualTypeOf<'SHORT_CALL_EXPIRED'>()
+    expectTypeOf<PmccShortRetirement<'EXPIRED'>['leg']['action']>().toEqualTypeOf<'EXPIRE'>()
+    expectTypeOf<
+      PmccShortRetirement<'CLOSED'>['leg']['legRole']
+    >().toEqualTypeOf<'SHORT_CALL_CLOSE'>()
+    expectTypeOf<PmccShortRetirement<'CLOSED'>['leg']['action']>().toEqualTypeOf<'BUY'>()
+  })
+})
+
+describe('recordPmccShortRetirement', () => {
+  it('appends a PMCC_SHORT_EXPIRED snapshot dated the expiry', () => {
+    const db = makeTestDb()
+    const { short } = seedCycle8(db)
+
+    const { snapshot } = recordPmccShortRetirement(db, expiryOf(short))
+
+    expect(snapshot.triggerEvent).toBe('PMCC_SHORT_EXPIRED')
+    expect(snapshot.snapshotAt.slice(0, 10)).toBe('2027-07-16')
+    expectTypeOf(snapshot.triggerEvent).toEqualTypeOf<'PMCC_SHORT_EXPIRED'>()
+  })
+
+  it('appends a PMCC_SHORT_CLOSED snapshot for a buyback', () => {
+    const db = makeTestDb()
+    const { short } = seedCycle8(db)
+
+    const { snapshot } = recordPmccShortRetirement(db, buybackOf(short))
+
+    expect(snapshot.triggerEvent).toBe('PMCC_SHORT_CLOSED')
+    expectTypeOf(snapshot.triggerEvent).toEqualTypeOf<'PMCC_SHORT_CLOSED'>()
+  })
+})
 
 describe('retiredCycleFor', () => {
   it('is cycle 8, ended by the expiry: $2.40 / share, all of its max, 24 days held', () => {
     const db = makeTestDb()
-    const openLegs = seedCycle8(db)
+    const { openLegs, short } = seedCycle8(db)
 
-    expect(
-      retiredCycleFor(db, {
-        openLegs,
-        leg: expiryOf(openLegs.short),
-        outcome: 'EXPIRED',
-        today: TODAY
-      })
-    ).toEqual({
+    expect(retiredCycleFor(db, { openLegs, retirement: expiryOf(short), today: TODAY })).toEqual({
       number: 8,
       outcome: 'EXPIRED',
       netPerShare: '2.4000',
@@ -60,19 +136,19 @@ describe('retiredCycleFor', () => {
 
   it('is null when no unended cycle holds a call at the leg’s strike', () => {
     const db = makeTestDb()
-    const openLegs = seedCycle8(db)
-    const leg = expiryOf({ ...openLegs.short, strike: '115.0000' })
+    const { openLegs, short } = seedCycle8(db)
+    const retirement = expiryOf({ ...short, strike: '115.0000' })
 
-    expect(retiredCycleFor(db, { openLegs, leg, outcome: 'EXPIRED', today: TODAY })).toBeNull()
+    expect(retiredCycleFor(db, { openLegs, retirement, today: TODAY })).toBeNull()
   })
 
   it('is null when the leg’s position has no PMCC timeline', () => {
     const db = makeTestDb()
-    const openLegs = seedCycle8(db)
+    const { openLegs, short } = seedCycle8(db)
     const wheelId = seedWheelCcOpen(db, NOW)
-    const leg = expiryOf({ ...openLegs.short, positionId: wheelId })
+    const retirement = expiryOf({ ...short, positionId: wheelId })
 
-    expect(retiredCycleFor(db, { openLegs, leg, outcome: 'EXPIRED', today: TODAY })).toBeNull()
+    expect(retiredCycleFor(db, { openLegs, retirement, today: TODAY })).toBeNull()
   })
 })
 
