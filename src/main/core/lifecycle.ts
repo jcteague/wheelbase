@@ -3,9 +3,12 @@
 
 import Decimal from 'decimal.js'
 import {
+  expirationNotPassedMessage,
   FEES_NOT_NEGATIVE,
+  NO_OPEN_SHORT_TO_RETIRE,
   pmccCrossLegIssues,
   pmccLeapsRollIssues,
+  pmccShortCloseIssues,
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   SHORT_CALL_ALREADY_OPEN,
@@ -574,6 +577,23 @@ export interface PmccFilledLegTerms extends PmccLegTerms {
 /** The terms of a PMCC short call the roll rules read; callers may pass a richer leg. */
 export type PmccShortCallTerms = PmccFilledLegTerms
 
+const NO_OPEN_SHORT_TO_ROLL = {
+  code: 'no_open_short_call',
+  message: 'This PMCC has no open short call to roll.'
+} as const
+
+/**
+ * The open short call a roll or a retirement acts on, returned as the caller's own leg. A PMCC
+ * holding only its LEAPS has none and is rejected on `__root__` with the action's own message.
+ */
+function requireOpenShort<S extends PmccShortCallTerms>(
+  openShort: S | null,
+  rule: Pick<PmccIssue<string>, 'code' | 'message'>
+): S {
+  if (openShort === null) throwIssue({ field: '__root__', ...rule })
+  return openShort
+}
+
 export interface RollPmccShortCallInput<S extends PmccShortCallTerms = PmccShortCallTerms> {
   currentPhase: WheelPhase
   /** The open short call being rolled; `null` when the PMCC holds only its LEAPS. */
@@ -607,14 +627,7 @@ export function rollPmccShortCall<S extends PmccShortCallTerms>(
 ): RollPmccShortCallAccepted<S> {
   requirePmccOpenPhase(input.currentPhase)
 
-  const { openShort } = input
-  if (openShort === null) {
-    throw new ValidationError(
-      '__root__',
-      'no_open_short_call',
-      'This PMCC has no open short call to roll.'
-    )
-  }
+  const openShort = requireOpenShort(input.openShort, NO_OPEN_SHORT_TO_ROLL)
   const newStrike = input.newStrike ?? openShort.strike
   const [firstIssue] = pmccShortRollIssues({ ...input, openShort, newStrike })
   // The fill-date rules lead the list and are checked before the money rules; the rest after.
@@ -631,6 +644,88 @@ export function rollPmccShortCall<S extends PmccShortCallTerms>(
   if (firstIssue) throwIssue(firstIssue)
 
   return { phase: 'PMCC_OPEN', openShort, newStrike }
+}
+
+export interface ExpirePmccShortInput<S extends PmccShortCallTerms = PmccShortCallTerms> {
+  currentPhase: WheelPhase
+  /** The open short call; `null` when the PMCC holds only its LEAPS. */
+  openShort: S | null
+  /** The Eastern valuation date; the expiration must be strictly before it. */
+  referenceDate: string
+}
+
+export interface ExpirePmccShortAccepted<S extends PmccShortCallTerms = PmccShortCallTerms> {
+  phase: 'PMCC_OPEN'
+  /** The caller's open short, now known to exist. */
+  openShort: S
+  /** The terminal leg's fill date: always the contract's expiration. */
+  fillDate: S['expiration']
+}
+
+/**
+ * [US-119] Validates recording a PMCC short call's expiration. Rules run in a fixed order and the
+ * first failure throws: phase → open short → the reference date strictly after the expiration.
+ * The phase is unchanged and the terminal leg fills on the expiration.
+ */
+export function expirePmccShort<S extends PmccShortCallTerms>(
+  input: ExpirePmccShortInput<S>
+): ExpirePmccShortAccepted<S> {
+  requirePmccOpenPhase(input.currentPhase)
+
+  const openShort = requireOpenShort(input.openShort, NO_OPEN_SHORT_TO_RETIRE)
+  if (input.referenceDate <= openShort.expiration) {
+    throwIssue({
+      field: 'expiration',
+      code: 'too_early',
+      message: expirationNotPassedMessage(openShort.expiration)
+    })
+  }
+
+  return { phase: 'PMCC_OPEN', openShort, fillDate: openShort.expiration }
+}
+
+export interface ClosePmccShortEarlyInput<S extends PmccShortCallTerms = PmccShortCallTerms> {
+  currentPhase: WheelPhase
+  /** The open short call; `null` when the PMCC holds only its LEAPS. */
+  openShort: S | null
+  /** Per-share buyback price, 4-dp string. */
+  costToClosePerContract: string
+  /** 4-dp string; '0.0000' when the trader entered none. */
+  fees: string
+  fillDate: string
+  /** The Eastern valuation date; the fill date may not be after it. */
+  referenceDate: string
+}
+
+export interface ClosePmccShortEarlyAccepted<S extends PmccShortCallTerms = PmccShortCallTerms> {
+  phase: 'PMCC_OPEN'
+  /** The caller's open short, now known to exist. */
+  openShort: S
+}
+
+/**
+ * [US-119] Validates buying back a PMCC short call before its expiration. Rules run in a fixed
+ * order and the first failure throws: phase → open short → cost to close → fees → the fill-date
+ * rules shared with the Close Short Early form (`pmccShortCloseIssues`). A cost above the credit
+ * is a losing cycle, not an error. The phase is unchanged.
+ */
+export function closePmccShortEarly<S extends PmccShortCallTerms>(
+  input: ClosePmccShortEarlyInput<S>
+): ClosePmccShortEarlyAccepted<S> {
+  requirePmccOpenPhase(input.currentPhase)
+
+  const openShort = requireOpenShort(input.openShort, NO_OPEN_SHORT_TO_RETIRE)
+  requirePositiveDecimal(input.costToClosePerContract, 'costToClosePerContract', 'Cost to close')
+  requireNonNegativeFees(input.fees, 'fees')
+
+  const [firstIssue] = pmccShortCloseIssues({
+    openShort,
+    fillDate: input.fillDate,
+    today: input.referenceDate
+  })
+  if (firstIssue) throwIssue(firstIssue)
+
+  return { phase: 'PMCC_OPEN', openShort }
 }
 
 /** Every field `sellPmccShort` can reject on: the shared rules' fields plus the money fields,

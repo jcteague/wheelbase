@@ -3,14 +3,16 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
-import { addDays, format, parseISO } from 'date-fns'
+import { addDays, format, isAfter, parseISO } from 'date-fns'
 import { calculateCspClose } from './costbasis'
 import {
   ValidationError,
   closeCoveredCall,
   closeCsp,
+  closePmccShortEarly,
   expireCc,
   expireCsp,
+  expirePmccShort,
   openCoveredCall,
   openPmcc,
   openWheel,
@@ -22,8 +24,15 @@ import {
   rollPmccShortCall,
   sellPmccShort
 } from './lifecycle'
-import type { OpenPmccInput, OpenPmccLegInput, PmccField, SellPmccShortInput } from './lifecycle'
-import { pmccCrossLegIssues, pmccSubsequentShortIssues } from './pmcc-rules'
+import type {
+  ClosePmccShortEarlyInput,
+  OpenPmccInput,
+  OpenPmccLegInput,
+  PmccField,
+  PmccShortCallTerms,
+  SellPmccShortInput
+} from './lifecycle'
+import { pmccCrossLegIssues, pmccShortCloseIssues, pmccSubsequentShortIssues } from './pmcc-rules'
 import type { WheelPhase } from './types'
 import {
   contracts,
@@ -32,6 +41,7 @@ import {
   nonPositiveMoney,
   orderedDays,
   positiveMoney,
+  shortCallTerms,
   signedMoney,
   strictlyOrderedDays,
   ticker,
@@ -173,6 +183,29 @@ describe('phase guards', () => {
           newExpiration: '2027-06-18',
           proceedsPerContract: '26',
           replacementDebitPerContract: '23.5'
+        })
+    },
+    {
+      name: 'expirePmccShort',
+      requiredPhase: 'PMCC_OPEN',
+      run: (currentPhase) =>
+        expirePmccShort({
+          currentPhase,
+          openShort: { strike: '100', expiration: DAY, fillDate: '2025-12-15' },
+          referenceDate: '2026-01-16'
+        })
+    },
+    {
+      name: 'closePmccShortEarly',
+      requiredPhase: 'PMCC_OPEN',
+      run: (currentPhase) =>
+        closePmccShortEarly({
+          currentPhase,
+          openShort: { strike: '100', expiration: DAY, fillDate: '2025-12-15' },
+          costToClosePerContract: '0.5',
+          fees: '0',
+          fillDate: DAY,
+          referenceDate: DAY
         })
     }
   ]
@@ -1190,6 +1223,187 @@ describe('sellPmccShort', () => {
           const error = validationErrorOf(() => sellPmccShort(input))
           expect({ field: error.field, code: error.code, message: error.message }).toEqual(first)
         }
+      })
+    )
+  })
+})
+
+// [US-119] Retiring a PMCC short call: record its expiration, or buy it back early.
+describe('PMCC short-call retirement', () => {
+  const shift = (day: string, days: number): string =>
+    format(addDays(parseISO(day), days), 'yyyy-MM-dd')
+
+  // A richer leg than PmccShortCallTerms, as the service passes its own PmccShortLeg.
+  const richShort = fc
+    .record({ terms: shortCallTerms, id: fc.uuid(), contracts })
+    .map(({ terms, ...extra }) => ({ ...terms, ...extra }))
+
+  // The reference date falls a few days either side of the expiration (the boundary is drawn
+  // often), or anywhere at all.
+  const expiryAttempt = fc
+    .record({
+      openShort: shortCallTerms,
+      offset: fc.integer({ min: -3, max: 3 }),
+      anyDay: isoDay,
+      nearExpiration: fc.boolean()
+    })
+    .map(({ openShort, offset, anyDay, nearExpiration }) => ({
+      currentPhase: 'PMCC_OPEN' as const,
+      openShort,
+      referenceDate: nearExpiration ? shift(openShort.expiration, offset) : anyDay
+    }))
+
+  // A close with its short known to be open, so a property can read the short's dates.
+  type OpenShortClose<S extends PmccShortCallTerms> = ClosePmccShortEarlyInput<S> & {
+    openShort: S
+  }
+
+  // sold ≤ fill ≤ min(expiration, today): the fill and both upper bounds drawn in order, then
+  // the two bounds assigned either way round.
+  const inWindowClose = <S extends PmccShortCallTerms>(
+    short: fc.Arbitrary<S>
+  ): fc.Arbitrary<OpenShortClose<S>> =>
+    fc
+      .record({
+        short,
+        days: orderedDays(4),
+        expirationFirst: fc.boolean(),
+        cost: positiveMoney(),
+        fees: nonNegativeMoney(10)
+      })
+      .map(({ short: s, days: [sold, fillDate, a, b], expirationFirst, cost, fees }) => ({
+        currentPhase: 'PMCC_OPEN' as const,
+        openShort: {
+          ...s,
+          fillDate: sold,
+          expiration: expirationFirst ? a : b
+        },
+        costToClosePerContract: cost,
+        fees,
+        fillDate,
+        referenceDate: expirationFirst ? b : a
+      }))
+
+  it('expirePmccShort accepts exactly when the reference date is after the expiration', () => {
+    fc.assert(
+      fc.property(expiryAttempt, (input) => {
+        const { expiration } = input.openShort
+        if (isAfter(parseISO(input.referenceDate), parseISO(expiration))) {
+          expect(expirePmccShort(input).fillDate).toBe(expiration)
+        } else {
+          const error = validationErrorOf(() => expirePmccShort(input))
+          expect({ field: error.field, code: error.code, message: error.message }).toEqual({
+            field: 'expiration',
+            code: 'too_early',
+            message: `Cannot record expiration until after the expiration date (${expiration})`
+          })
+        }
+      })
+    )
+  })
+
+  it("expirePmccShort returns PMCC_OPEN and the caller's own short, by reference", () => {
+    fc.assert(
+      fc.property(richShort, fc.integer({ min: 1, max: 400 }), (openShort, daysAfter) => {
+        const accepted = expirePmccShort({
+          currentPhase: 'PMCC_OPEN',
+          openShort,
+          referenceDate: shift(openShort.expiration, daysAfter)
+        })
+        expect(accepted.phase).toBe('PMCC_OPEN')
+        expect(accepted.openShort).toBe(openShort)
+      })
+    )
+  })
+
+  // The cost runs to $1,000 a share, above any credit, so a losing buyback is accepted too.
+  it("closePmccShortEarly accepts any positive cost with an in-window fill, returning PMCC_OPEN and the caller's own short by reference", () => {
+    fc.assert(
+      fc.property(inWindowClose(richShort), (input) => {
+        const accepted = closePmccShortEarly(input)
+        expect(accepted.phase).toBe('PMCC_OPEN')
+        expect(accepted.openShort).toBe(input.openShort)
+      })
+    )
+  })
+
+  it('closePmccShortEarly rejects a non-positive cost before any fee or fill-date rule', () => {
+    fc.assert(
+      fc.property(
+        shortCallTerms,
+        nonPositiveMoney(),
+        signedMoney(10),
+        isoDay,
+        isoDay,
+        (openShort, cost, fees, fillDate, referenceDate) => {
+          const error = validationErrorOf(() =>
+            closePmccShortEarly({
+              currentPhase: 'PMCC_OPEN',
+              openShort,
+              costToClosePerContract: cost,
+              fees,
+              fillDate,
+              referenceDate
+            })
+          )
+          expect({ field: error.field, code: error.code }).toEqual({
+            field: 'costToClosePerContract',
+            code: 'must_be_positive'
+          })
+        }
+      )
+    )
+  })
+
+  it('closePmccShortEarly accepts exactly when the shared fill-date rules report none, and throws the first', () => {
+    // An in-window close with the fill date moved anywhere, so only the shared rules can reject.
+    const anyFill = fc
+      .record({ close: inWindowClose(shortCallTerms), fillDate: isoDay, moved: fc.boolean() })
+      .map(({ close, fillDate, moved }) => (moved ? { ...close, fillDate } : close))
+    fc.assert(
+      fc.property(anyFill, (input) => {
+        const [first] = pmccShortCloseIssues({
+          openShort: input.openShort,
+          fillDate: input.fillDate,
+          today: input.referenceDate
+        })
+        if (first === undefined) {
+          expect(closePmccShortEarly(input).phase).toBe('PMCC_OPEN')
+        } else {
+          const error = validationErrorOf(() => closePmccShortEarly(input))
+          expect({ field: error.field, code: error.code, message: error.message }).toEqual(first)
+        }
+      })
+    )
+  })
+
+  it.each([
+    {
+      name: 'expirePmccShort',
+      run: (referenceDate: string) =>
+        expirePmccShort({ currentPhase: 'PMCC_OPEN', openShort: null, referenceDate })
+    },
+    {
+      name: 'closePmccShortEarly',
+      run: (referenceDate: string) =>
+        closePmccShortEarly({
+          currentPhase: 'PMCC_OPEN',
+          openShort: null,
+          costToClosePerContract: '0',
+          fees: '-1',
+          fillDate: referenceDate,
+          referenceDate
+        })
+    }
+  ])('$name rejects a PMCC with no open short call, whatever the reference date', ({ run }) => {
+    fc.assert(
+      fc.property(isoDay, (referenceDate) => {
+        const error = validationErrorOf(() => run(referenceDate))
+        expect({ field: error.field, code: error.code, message: error.message }).toEqual({
+          field: '__root__',
+          code: 'no_open_short_call',
+          message: 'This PMCC has no open short call to retire.'
+        })
       })
     )
   })

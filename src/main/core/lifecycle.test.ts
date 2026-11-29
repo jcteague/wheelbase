@@ -14,7 +14,9 @@ import {
   rollPmccShortCall,
   rollPmccLeaps,
   sellPmccShort,
-  openPmcc
+  openPmcc,
+  expirePmccShort,
+  closePmccShortEarly
 } from './lifecycle'
 import type {
   CloseCspInput,
@@ -29,7 +31,9 @@ import type {
   OpenPmccLegInput,
   RollPmccShortCallInput,
   RollPmccLeapsInput,
-  SellPmccShortInput
+  SellPmccShortInput,
+  ExpirePmccShortInput,
+  ClosePmccShortEarlyInput
 } from './lifecycle'
 
 // ---------------------------------------------------------------------------
@@ -2086,6 +2090,254 @@ describe('rollPmccLeaps', () => {
         code: 'must_be_positive',
         message: 'Proceeds from close must be greater than zero'
       })
+    })
+  })
+})
+
+// [US-119] Retire a PMCC short call — data-model.md § 1 rule table. Fixtures are US-109's
+// Background: cycle 8 is $112.00 · 2027-07-16 sold 2027-06-22, cycle 5 is $114.00 · 2027-04-16
+// sold 2027-03-15 at 2.20.
+const NO_OPEN_SHORT_TO_RETIRE = {
+  field: '__root__',
+  code: 'no_open_short_call',
+  message: 'This PMCC has no open short call to retire.'
+}
+const NOT_PMCC_OPEN = {
+  field: '__phase__',
+  code: 'invalid_phase',
+  message: 'Position is not in PMCC_OPEN phase'
+}
+
+describe('expirePmccShort', () => {
+  const CYCLE_8 = { strike: '112.0000', expiration: '2027-07-16', fillDate: '2027-06-22' }
+
+  function validInput(overrides: Partial<ExpirePmccShortInput> = {}): ExpirePmccShortInput {
+    return {
+      currentPhase: 'PMCC_OPEN',
+      openShort: CYCLE_8,
+      referenceDate: '2027-07-19',
+      ...overrides
+    }
+  }
+
+  function expectRejection(
+    input: ExpirePmccShortInput,
+    expected: { field: string; code: string; message?: string }
+  ): void {
+    const e = catchValidation(() => expirePmccShort(input))
+    expect({ field: e.field, code: e.code, message: e.message }).toMatchObject(expected)
+  }
+
+  const TOO_EARLY = {
+    field: 'expiration',
+    code: 'too_early',
+    message: 'Cannot record expiration until after the expiration date (2027-07-16)'
+  }
+
+  describe('accepts', () => {
+    it('cycle 8 after its expiration, filled on the expiration date', () => {
+      expect(expirePmccShort(validInput())).toEqual({
+        phase: 'PMCC_OPEN',
+        openShort: { strike: '112.0000', expiration: '2027-07-16', fillDate: '2027-06-22' },
+        fillDate: '2027-07-16'
+      })
+    })
+
+    it('the day after the expiration', () => {
+      expect(expirePmccShort(validInput({ referenceDate: '2027-07-17' })).fillDate).toBe(
+        '2027-07-16'
+      )
+    })
+
+    it("returns the caller's own open short, extra fields included", () => {
+      const openShort = { ...CYCLE_8, id: 'leg-8', contracts: 1 }
+      expect(expirePmccShort(validInput({ openShort })).openShort).toBe(openShort)
+    })
+  })
+
+  describe('rejects', () => {
+    it.each(['2027-07-16', '2027-07-15'])('a reference date of %s', (referenceDate) => {
+      expectRejection(validInput({ referenceDate }), TOO_EARLY)
+    })
+
+    it('a PMCC with no open short call', () => {
+      expectRejection(validInput({ openShort: null }), NO_OPEN_SHORT_TO_RETIRE)
+    })
+
+    it.each(['CC_OPEN', 'CSP_OPEN'] as const)('a %s position', (currentPhase) => {
+      expectRejection(validInput({ currentPhase }), NOT_PMCC_OPEN)
+    })
+  })
+
+  describe('rule order', () => {
+    it('reports the phase before a missing short call', () => {
+      expectRejection(validInput({ currentPhase: 'CC_OPEN', openShort: null }), NOT_PMCC_OPEN)
+    })
+
+    it('reports the phase before a too-early reference date', () => {
+      expectRejection(
+        validInput({ currentPhase: 'CSP_OPEN', referenceDate: '2027-07-15' }),
+        NOT_PMCC_OPEN
+      )
+    })
+  })
+})
+
+describe('closePmccShortEarly', () => {
+  const CYCLE_5 = { strike: '114.0000', expiration: '2027-04-16', fillDate: '2027-03-15' }
+
+  function validInput(overrides: Partial<ClosePmccShortEarlyInput> = {}): ClosePmccShortEarlyInput {
+    return {
+      currentPhase: 'PMCC_OPEN',
+      openShort: CYCLE_5,
+      costToClosePerContract: '0.5500',
+      fees: '0.0000',
+      fillDate: '2027-04-02',
+      referenceDate: '2027-04-02',
+      ...overrides
+    }
+  }
+
+  function expectRejection(
+    input: ClosePmccShortEarlyInput,
+    expected: { field: string; code: string; message?: string }
+  ): void {
+    const e = catchValidation(() => closePmccShortEarly(input))
+    expect({ field: e.field, code: e.code, message: e.message }).toMatchObject(expected)
+  }
+
+  const COST_NOT_POSITIVE = {
+    field: 'costToClosePerContract',
+    code: 'must_be_positive',
+    message: 'Cost to close must be greater than zero'
+  }
+  const FEES_NEGATIVE = {
+    field: 'fees',
+    code: 'must_be_non_negative',
+    message: 'Fees cannot be negative.'
+  }
+
+  describe('accepts', () => {
+    it('a buyback of cycle 5 at 0.55, leaving the phase PMCC_OPEN', () => {
+      expect(closePmccShortEarly(validInput())).toEqual({
+        phase: 'PMCC_OPEN',
+        openShort: { strike: '114.0000', expiration: '2027-04-16', fillDate: '2027-03-15' }
+      })
+    })
+
+    it('a buyback above the 2.20 credit (a losing cycle)', () => {
+      expect(closePmccShortEarly(validInput({ costToClosePerContract: '3.1000' })).phase).toBe(
+        'PMCC_OPEN'
+      )
+    })
+
+    it('the smallest positive cost to close', () => {
+      expect(closePmccShortEarly(validInput({ costToClosePerContract: '0.0001' })).phase).toBe(
+        'PMCC_OPEN'
+      )
+    })
+
+    it('fees of 1.30', () => {
+      expect(closePmccShortEarly(validInput({ fees: '1.3000' })).phase).toBe('PMCC_OPEN')
+    })
+
+    it.each(['2027-03-15', '2027-04-02'])('a fill date of %s', (fillDate) => {
+      expect(closePmccShortEarly(validInput({ fillDate })).phase).toBe('PMCC_OPEN')
+    })
+
+    it('a fill on the expiration day when today is after it', () => {
+      expect(
+        closePmccShortEarly(validInput({ fillDate: '2027-04-16', referenceDate: '2027-04-20' }))
+          .phase
+      ).toBe('PMCC_OPEN')
+    })
+
+    it("returns the caller's own open short, extra fields included", () => {
+      const openShort = { ...CYCLE_5, id: 'leg-5', contracts: 1 }
+      expect(closePmccShortEarly(validInput({ openShort })).openShort).toBe(openShort)
+    })
+  })
+
+  describe('rejects', () => {
+    it.each(['0.0000', '-0.5000'])('a cost to close of %s', (costToClosePerContract) => {
+      expectRejection(validInput({ costToClosePerContract }), COST_NOT_POSITIVE)
+    })
+
+    it.each(['-1.0000', '-0.0001'])('fees of %s', (fees) => {
+      expectRejection(validInput({ fees }), FEES_NEGATIVE)
+    })
+
+    // Each fill-date rule shared with the form (pmccShortCloseIssues) surfaces unchanged.
+    it.each<{
+      fillDate: string
+      expected: { field: string; code: string; message: string }
+    }>([
+      {
+        fillDate: '2027-03-14',
+        expected: {
+          field: 'fillDate',
+          code: 'close_date_before_open',
+          message: 'Fill date cannot be before the short call was sold (2027-03-15)'
+        }
+      },
+      {
+        // Also in the future: the expiration rule is reported.
+        fillDate: '2027-04-17',
+        expected: {
+          field: 'fillDate',
+          code: 'close_date_after_expiration',
+          message: 'Fill date cannot be after the expiration (2027-04-16)'
+        }
+      },
+      {
+        fillDate: '2027-04-03',
+        expected: {
+          field: 'fillDate',
+          code: 'cannot_be_future',
+          message: 'Fill date cannot be in the future'
+        }
+      }
+    ])('a fill date of $fillDate', ({ fillDate, expected }) => {
+      expectRejection(validInput({ fillDate }), expected)
+    })
+
+    it('a PMCC with no open short call', () => {
+      expectRejection(validInput({ openShort: null }), NO_OPEN_SHORT_TO_RETIRE)
+    })
+
+    it.each(['CC_OPEN', 'CSP_OPEN'] as const)('a %s position', (currentPhase) => {
+      expectRejection(validInput({ currentPhase }), NOT_PMCC_OPEN)
+    })
+  })
+
+  describe('rule order', () => {
+    it('reports the phase before a missing short call', () => {
+      expectRejection(validInput({ currentPhase: 'CSP_OPEN', openShort: null }), NOT_PMCC_OPEN)
+    })
+
+    it('reports a missing short call before the cost to close', () => {
+      expectRejection(
+        validInput({ openShort: null, costToClosePerContract: '0.0000' }),
+        NO_OPEN_SHORT_TO_RETIRE
+      )
+    })
+
+    it('reports the cost to close before the fees', () => {
+      expectRejection(
+        validInput({ costToClosePerContract: '0.0000', fees: '-1.0000' }),
+        COST_NOT_POSITIVE
+      )
+    })
+
+    it('reports the cost to close before a bad fill date', () => {
+      expectRejection(
+        validInput({ costToClosePerContract: '0', fillDate: '2027-03-14' }),
+        COST_NOT_POSITIVE
+      )
+    })
+
+    it('reports the fees before a bad fill date', () => {
+      expectRejection(validInput({ fees: '-1.0000', fillDate: '2027-04-17' }), FEES_NEGATIVE)
     })
   })
 })

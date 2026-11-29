@@ -144,36 +144,47 @@ export interface PmccPostRoll {
   effectiveAfter: string
 }
 
+/** The basis so far, per LEAPS share, and the LEAPS it is spread over. */
+export interface PmccBasisLedger {
+  basisPerShare: string
+  leaps: { strike: string; contracts: number }
+}
+
+/** The ledger's 4-dp per-share basis and effective share cost after one more contribution. */
+export type PmccBasisAfter = Pick<PmccLedgerWithStrike, 'basisPerShare' | 'effectiveShareCost'>
+
 /**
- * Basis after the roll (a debit raises it) and the LEAPS strike plus that basis, from the core
- * PMCC ledger: the basis so far as one LEAPS-share contribution plus the roll's net on the short's
- * contracts, so a short on fewer contracts than the LEAPS is spread across every LEAPS share.
+ * The core PMCC ledger over the basis so far, as one contribution on every LEAPS share, and
+ * `contribution` — so a short on fewer contracts than the LEAPS is spread across every LEAPS
+ * share. Both the roll and the retire previews read the post-trade basis from here.
  */
+export function pmccBasisAfter(
+  { basisPerShare, leaps }: PmccBasisLedger,
+  contribution: PmccContribution
+): PmccBasisAfter {
+  const { basisPerShare: basisAfter, effectiveShareCost } = calculatePmccLedger({
+    leapsContracts: leaps.contracts,
+    longStrike: leaps.strike,
+    contributions: [
+      { side: 'LONG', cashPerShare: basisPerShare, contracts: leaps.contracts, fees: '0' },
+      contribution
+    ]
+  })
+  return { basisPerShare: basisAfter, effectiveShareCost }
+}
+
+/** Basis after the roll (a debit raises it) and the LEAPS strike plus that basis, 2 dp. */
 export function pmccPostRollEffectiveCost({
   basisPerShare,
   leaps,
   shortContracts,
   net
-}: {
-  basisPerShare: string
-  leaps: { strike: string; contracts: number }
-  shortContracts: number
-  net: Decimal
-}): PmccPostRoll {
-  const ledger = calculatePmccLedger({
-    leapsContracts: leaps.contracts,
-    longStrike: leaps.strike,
-    contributions: [
-      { side: 'LONG', cashPerShare: basisPerShare, contracts: leaps.contracts, fees: '0' },
-      // The ledger's sign: `+` debit, `−` credit — the negated net.
-      {
-        side: 'SHORT',
-        cashPerShare: money4(net.negated()),
-        contracts: shortContracts,
-        fees: '0'
-      }
-    ]
-  })
+}: PmccBasisLedger & { shortContracts: number; net: Decimal }): PmccPostRoll {
+  // The ledger's sign: `+` debit, `−` credit — the negated net.
+  const ledger = pmccBasisAfter(
+    { basisPerShare, leaps },
+    { side: 'SHORT', cashPerShare: money4(net.negated()), contracts: shortContracts, fees: '0' }
+  )
   return {
     postBasis: money(new Decimal(ledger.basisPerShare)),
     effectiveAfter: money(new Decimal(ledger.effectiveShareCost))
