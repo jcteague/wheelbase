@@ -1,10 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
-import type {
-  PositionDetail,
-  RollPmccLeapsResponse,
-  RollPmccShortCallResponse
-} from '../api/positions'
-import type { PmccRecordedRoll } from '../lib/pmcc-roll-recorded'
+import type { PositionDetail } from '../api/positions'
+import { usePmccSheets, type PmccSheetsResult, type SheetSlot } from './usePmccSheets'
 
 type PositionActiveLeg = NonNullable<PositionDetail['activeLeg']>
 type PositionSnapshot = NonNullable<PositionDetail['costBasisSnapshot']>
@@ -39,10 +35,7 @@ type CallAwayContext = {
   positionOpenedDate: string
 }
 
-/** The roll sheets (and US-115's sell sheet) share one slot, so two can never be open at once. */
-type RollSheet = 'csp' | 'cc' | 'pmccShort' | 'pmccLeaps' | 'pmccSellShort' | null
-
-type PositionDetailSheetsResult = {
+type PositionDetailSheetsResult = PmccSheetsResult & {
   assignmentWaterfall: Array<{ label: string; amount: string }>
   overlayOpen: boolean
   expirationCtx: ActiveLegSheetContext | null
@@ -70,22 +63,6 @@ type PositionDetailSheetsResult = {
   rollCcOpen: boolean
   handleRollCc: () => void
   handleCloseRollCc: () => void
-  rollPmccShortOpen: boolean
-  handleRollPmccShort: () => void
-  handleCloseRollPmccShort: () => void
-  rollPmccLeapsOpen: boolean
-  handleRollPmccLeaps: () => void
-  handleCloseRollPmccLeaps: () => void
-  pmccSellShortOpen: boolean
-  handleSellPmccShort: () => void
-  handleCloseSellPmccShort: () => void
-  /** The open sell sheet has recorded its sale and shows its success view until closed. */
-  pmccSellShortRecorded: boolean
-  handlePmccShortSold: () => void
-  /** One banner slot, so a short-call and a LEAPS roll confirmation can never show at once. */
-  pmccRollRecorded: PmccRecordedRoll | null
-  handlePmccShortRollRecorded: (response: RollPmccShortCallResponse) => void
-  handlePmccLeapsRollRecorded: (response: RollPmccLeapsResponse) => void
 }
 
 function getActiveLegSheetContext(data: PositionDetail | undefined): ActiveLegSheetContext | null {
@@ -136,9 +113,8 @@ export function usePositionDetailSheets(
   const [closeCcCtx, setCloseCcCtx] = useState<CloseCoveredCallContext | null>(null)
   const [callAwayCtx, setCallAwayCtx] = useState<CallAwayContext | null>(null)
   const [ccExpirationCtx, setCcExpirationCtx] = useState<ActiveLegSheetContext | null>(null)
-  const [rollSheet, setRollSheet] = useState<RollSheet>(null)
-  const [pmccRollRecorded, setPmccRollRecorded] = useState<PmccRecordedRoll | null>(null)
-  const [pmccSellShortRecorded, setPmccSellShortRecorded] = useState(false)
+  const [rollSheet, setRollSheet] = useState<SheetSlot>(null)
+  const pmccSheets = usePmccSheets(data, rollSheet, setRollSheet)
 
   const assignmentWaterfall = useMemo(() => getAssignmentWaterfall(data), [data])
   const overlayOpen =
@@ -212,21 +188,6 @@ export function usePositionDetailSheets(
     }
   }, [data])
 
-  const closeRollSheet = (): void => {
-    setRollSheet(null)
-    setPmccSellShortRecorded(false)
-  }
-  // A new PMCC roll or sale replaces the last roll's confirmation; each opening starts afresh.
-  const openPmccRollSheet = (sheet: 'pmccShort' | 'pmccLeaps' | 'pmccSellShort'): void => {
-    setPmccRollRecorded(null)
-    setPmccSellShortRecorded(false)
-    setRollSheet(sheet)
-  }
-  const recordPmccRoll = (recorded: PmccRecordedRoll): void => {
-    setPmccRollRecorded(recorded)
-    setRollSheet(null)
-  }
-
   return {
     assignmentWaterfall,
     overlayOpen,
@@ -254,25 +215,10 @@ export function usePositionDetailSheets(
     },
     rollCspOpen: rollSheet === 'csp',
     handleRollCsp: () => setRollSheet('csp'),
-    handleCloseRollCsp: closeRollSheet,
+    handleCloseRollCsp: () => setRollSheet(null),
     rollCcOpen: rollSheet === 'cc',
     handleRollCc: () => setRollSheet('cc'),
-    handleCloseRollCc: closeRollSheet,
-    rollPmccShortOpen: rollSheet === 'pmccShort',
-    handleRollPmccShort: () => openPmccRollSheet('pmccShort'),
-    handleCloseRollPmccShort: closeRollSheet,
-    rollPmccLeapsOpen: rollSheet === 'pmccLeaps',
-    handleRollPmccLeaps: () => openPmccRollSheet('pmccLeaps'),
-    handleCloseRollPmccLeaps: closeRollSheet,
-    pmccSellShortOpen: rollSheet === 'pmccSellShort',
-    handleSellPmccShort: () => openPmccRollSheet('pmccSellShort'),
-    handleCloseSellPmccShort: closeRollSheet,
-    pmccSellShortRecorded,
-    handlePmccShortSold: () => setPmccSellShortRecorded(true),
-    pmccRollRecorded,
-    handlePmccShortRollRecorded: (result: RollPmccShortCallResponse) =>
-      recordPmccRoll({ kind: 'short', result }),
-    handlePmccLeapsRollRecorded: (result: RollPmccLeapsResponse) =>
-      recordPmccRoll({ kind: 'leaps', result })
+    handleCloseRollCc: () => setRollSheet(null),
+    ...pmccSheets
   }
 }

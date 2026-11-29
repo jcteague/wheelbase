@@ -273,15 +273,15 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 8 Green ✓, Area 10 Green ✓, Area 11 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/components/PositionDetailActions.test.tsx`, page test beside `PositionDetailPage.tsx` _(depends on: Areas 10 and 11 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/components/PositionDetailActions.test.tsx`, page test beside `PositionDetailPage.tsx` _(depends on: Areas 10 and 11 Green ✓)_
   - Test cases: open short at 2027-07-19 → `close-pmcc-short-early-btn`, `record-pmcc-expiration-btn`, `roll-pmcc-short-btn`, no `sell-pmcc-short-btn`; at 2027-07-15 and 2027-07-16 → no `Record Expiration →`; LEAPS-only → `Sell Short Call →`, `Roll LEAPS →`, badge `LEAPS open · no short call`, none of the short actions; open short badge `LEAPS + short call open`; wheel `CC_OPEN` tests unchanged; page opens the right dialog and one sheet at a time
   - Run `pnpm test src/renderer/src/components/PositionDetailActions.test.tsx src/renderer/src/pages` — all new tests must fail
-- [ ] **[Green]** Implement — `src/renderer/src/components/PositionDetailActions.tsx`, `src/renderer/src/pages/usePositionDetailSheets.ts`, `src/renderer/src/pages/PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_
+- [x] **[Green]** Implement — `src/renderer/src/components/PositionDetailActions.tsx`, `src/renderer/src/pages/usePositionDetailSheets.ts`, `src/renderer/src/pages/PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_
   - Mockup header map (`leaps-only` preset for the no-short state); `PhaseBadge label={pmccCoverageLabel({ shortCount, shortContracts, leapsContracts })}` for a PMCC
   - `pmccShortExpired` from `isShortExpirationPassed(short.expiration, pmccTimeline.valuationDate)`; `today = pmccTimeline.valuationDate`; open cycle via `findOpenCycle`
   - `PmccRetireSheet` (`'expire' | 'close' | null`); `onSellNextShort` → close sheet + `handleSellPmccShort` (add `Sell Short Call →` / `sell-pmcc-short-btn` / `sellPmccShortOpen` with these names if US-115 has not)
   - Run `pnpm test src/renderer` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 12 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 12 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Split PMCC sheet state into `usePmccSheets` if `usePositionDetailSheets` passes ~300 lines
   - Run `pnpm test && pnpm lint && pnpm typecheck`
