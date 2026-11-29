@@ -566,6 +566,51 @@ function seedPmcc(db: Database.Database, pick: (F: PmccFixtures) => LegRecord[][
   return positionId
 }
 
+// [US-115] The day the last short call was retired: the sell-short form's fill-date floor and the
+// engine's, from one derivation.
+describe('getPosition — PMCC short retired on (US-115)', () => {
+  it('is null before any short call is retired', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+
+    expect(getDetail(db, positionId).pmccShortRetiredOn).toBeNull()
+  })
+
+  it("is the first short's 2026-10-16 expiration", () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN, F.EXPIRE_1])
+
+    expect(getDetail(db, positionId).pmccShortRetiredOn).toBe('2026-10-16')
+  })
+
+  it('is the latest retirement, 2026-12-18, after a second short and its roll expire', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [
+      F.OPEN,
+      F.EXPIRE_1,
+      F.SHORT_2,
+      F.SHORT_ROLL,
+      F.EXPIRE_2
+    ])
+
+    expect(getDetail(db, positionId).pmccShortRetiredOn).toBe('2026-12-18')
+  })
+
+  it('is null for a wheel position', () => {
+    const db = makeTestDb()
+    const { position } = createPosition(db, {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: isoDate(0)
+    })
+
+    expect(getDetail(db, position.id).pmccShortRetiredOn).toBeNull()
+  })
+})
+
 describe('getPositionDetail — PMCC timeline (US-109)', () => {
   afterEach(() => {
     vi.restoreAllMocks()

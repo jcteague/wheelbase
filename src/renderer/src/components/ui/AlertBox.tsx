@@ -29,6 +29,7 @@ const VARIANT_STYLES: Record<AlertBoxVariant, { bg: string; border: string; colo
 type AlertBoxProps = {
   variant: AlertBoxVariant
   children: React.ReactNode
+  role?: 'alert' | 'status'
   'data-testid'?: string
   'data-kind'?: string
   'data-tone'?: string

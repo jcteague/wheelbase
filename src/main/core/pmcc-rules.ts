@@ -398,13 +398,17 @@ export const SHORT_CALL_ALREADY_OPEN = {
 } as const satisfies PmccRule
 
 /** A short call cannot cover more contracts than the LEAPS holds; the message names that count. */
-export const exceedsLeapsContracts = (leapsContracts: number): PmccRule => ({
+export const exceedsLeapsContracts = (
+  leapsContracts: number
+): PmccRule & { code: 'exceeds_leaps_contracts' } => ({
   code: 'exceeds_leaps_contracts',
   message: `Cannot sell more short calls than LEAPS contracts held (${leapsContracts}).`
 })
 
 /** The next short call cannot be filled before the previous one was retired; names that day. */
-export const beforePreviousShortRetired = (retiredOn: string): PmccRule => ({
+export const beforePreviousShortRetired = (
+  retiredOn: string
+): PmccRule & { code: 'before_previous_short' } => ({
   code: 'before_previous_short',
   message: `Fill date cannot be before the previous short call was retired (${retiredOn}).`
 })
@@ -458,7 +462,7 @@ export function pmccSubsequentShortIssues({
     // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
     ...issueIf(expiration !== undefined && expiration < today, 'expiration', EXPIRED_CONTRACT),
     ...issueIf(
-      // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
+      // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent — the guards only narrow the types; comparing undefined with `<=` is already false, so dropping a guard or writing `guard || guard` changes nothing. Stryker disables per line, so this also hides the non-equivalent `guards || comparison` mutant, which the accept cases kill
       expiration !== undefined && fillDate !== undefined && expiration <= fillDate,
       'expiration',
       EXPIRATION_NOT_AFTER_FILL

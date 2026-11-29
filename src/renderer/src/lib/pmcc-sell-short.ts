@@ -12,7 +12,9 @@ import {
 import type { PmccCycle, PmccTimeline } from '../../../main/core/pmcc-timeline'
 import { money4 } from '../../../shared/decimal-text'
 import { decidedDate } from '../schemas/common'
-import type { PmccEntryFormValues } from '../schemas/pmcc-entry'
+import type { LegDetail } from '../api/positions'
+import { decidedContracts } from '../schemas/pmcc-entry'
+import type { SellPmccShortFormValues } from '../schemas/sell-pmcc-short'
 import { parseInputDecimal, parsePositiveInputDecimal } from './decimal-input'
 import { fmtCount, fmtMoney } from './format'
 import { outcomeLabel } from './pmcc-timeline-rows'
@@ -35,14 +37,14 @@ export interface SellPmccShortPreview {
 }
 
 /** The sale being entered, as the form's free text. */
-export type SellPmccShortDraft = Pick<PmccEntryFormValues, 'contracts'> & {
-  short: Pick<PmccEntryFormValues['short'], 'strike' | 'expiration' | 'fillPrice' | 'fees'>
+export type SellPmccShortDraft = Pick<SellPmccShortFormValues, 'contracts'> & {
+  short: Pick<SellPmccShortFormValues['short'], 'strike' | 'expiration' | 'fillPrice' | 'fees'>
 }
 
 export interface SellPmccShortPreviewInput {
   /** The position's ledger so far; any full ledger satisfies it. */
   ledger: PmccLedgerTotals
-  leaps: { strike: string; contracts: number }
+  leaps: Pick<LegDetail, 'strike' | 'contracts'>
   draft: SellPmccShortDraft
   /** The valuation day (`yyyy-MM-dd`) the DTE is counted from. */
   today: string
@@ -65,12 +67,12 @@ function decidedSale(
   const strike = parsePositiveInputDecimal(short.strike)
   const price = parsePositiveInputDecimal(short.fillPrice)
   const fees = parseInputDecimal(short.fees)
-  const count = parsePositiveInputDecimal(contracts)
+  const count = decidedContracts(contracts)
   const expiration = decidedDate(short.expiration)
   if (strike === null || price === null || fees === null || fees.isNegative()) return null
-  if (count === null || !count.isInteger() || count.gt(leapsContracts)) return null
+  if (count === undefined || count > leapsContracts) return null
   if (expiration === undefined) return null
-  return { strike, expiration, price, fees, contracts: count.toNumber() }
+  return { strike, expiration, price, fees, contracts: count }
 }
 
 export function sellPmccShortPreview({
@@ -138,7 +140,7 @@ export function previousCycleLine(
 
 /** `$85.00 · 2028-01-21 · 182 DTE · Δ 0.81`. */
 export function coverageCardLine(
-  leaps: { strike: string; expiration: string },
+  leaps: Pick<LegDetail, 'strike' | 'expiration'>,
   dte: number,
   delta: string | null
 ): string {

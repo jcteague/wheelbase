@@ -176,8 +176,9 @@ passes `today = etDateOf(getCurrentDate())`, the Eastern day `positions:get` use
 
 1. `loadPmccRollContext` reads the live LEAPS (`openLegs.long`, the latest roll's `ROLL_TO`) and the
    open short.
-2. `lastShortRetiredOn(legs)` finds the floor date. `sellPmccShort` runs inside
-   `logPmccRollRejection`.
+2. The floor date is `detail.pmccShortRetiredOn`, which `getPosition` derives with
+   `lastShortRetiredOn(legs)`. The sheet reads the same field from `positions:get`, so the form and
+   the engine reject the same fill dates. `sellPmccShort` runs inside `logPmccRollRejection`.
 3. One `db.transaction` calls `insertLegRow` for the `SHORT_CALL_OPEN` SELL CALL, then
    `appendPmccSnapshot(… 'PMCC_SHORT_OPEN', eventDate: fillDate …)`.
 4. `nextPmccCycleNumber(legs)` is the count of `SHORT_CALL_OPEN` legs + 1.
@@ -195,8 +196,9 @@ rolled back too; e2e simulates this with a SQLite trigger. Both helpers live in
   short is open. The phase check is required because US-120 keeps `pmccOpenLegs` non-null on a
   closed PMCC. `usePositionDetailSheets` gains the `'pmccSellShort'` sheet, and `PositionDetailPage`
   mounts it under the same condition.
-- **Coverage label.** `pmccCoverageLabel({ shortCount, shortContracts, leapsContracts })` in
-  `src/renderer/src/lib/pmcc-coverage.ts` returns `LEAPS open · no short call`,
+- **Coverage label.** `pmccCoverageLabel({ leapsContracts, shortContracts })` in
+  `src/renderer/src/lib/pmcc-coverage.ts` (`shortContracts` holds one contract count per open
+  short call, so the short count is its length) returns `LEAPS open · no short call`,
   `LEAPS + short call open` or `… · 1 of 3 covered`. It feeds `PhaseBadge`'s label on the detail
   header (in `PMCC_OPEN` only) and the positions-list card's state line. The card's coverage line
   drops its partial branch. US-119 reuses the helper.
@@ -210,7 +212,9 @@ rolled back too; e2e simulates this with a SQLite trigger. Both helpers live in
 'sell'` union, and the sell form keeps the `short.*` field paths.
 - **Bounded chain.** `ShortCallChainBounds { expirationBefore, strikeAbove }` is optional on
   `chainWindow`, `filterCallChain` and `useCallChain`, and is part of the query key. The request
-  window is clamped to the day before the LEAPS. Results that fail `shortExpiresBeforeLeaps` or
+  window is clamped to the day before the LEAPS. When that day falls before the preset's window
+  opens, `chainWindow` returns `null`: `useCallChain` sends no request and reports an empty
+  success, so the picker shows its empty notice. Results that fail `shortExpiresBeforeLeaps` or
   `shortStrikeAboveLeaps` are dropped, including the selected contract.
 - **Preview.** `sellPmccShortPreview` in `src/renderer/src/lib/pmcc-sell-short.ts` takes "from" =
   `detail.pmccLedger` and "to" = `projectPmccLedger` over `{ side: 'SHORT', cashPerShare: −price,
@@ -220,7 +224,7 @@ contracts, fees }`. The credit line is gross, and fees appear only in the basis.
   US-104 through `shortfallWarningText({ …, event: 'roll' | 'sale' })` in `pmcc-roll.ts`. The
   `'roll'` sentence is unchanged byte for byte.
 - **Form schema.** `sellPmccShortSchema(ctx)` in `src/renderer/src/schemas/sell-pmcc-short.ts` reuses
-  `pmccLegSchema` and runs `pmccSubsequentShortIssues` in `superRefine`. `SELL_SHORT_FORM_FIELDS`
+  `pmccShortLegSchema` and runs `pmccSubsequentShortIssues` in `superRefine`. `SELL_SHORT_FORM_FIELDS`
   routes server field errors. Contracts default to the LEAPS count, the fill date to today and fees
   to `0.00`.
 

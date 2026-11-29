@@ -9,7 +9,7 @@ import { logger } from '../logger'
 import type { SellPmccShortPayload, SellPmccShortResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
 import { insertPmccLeg } from './create-pmcc-position'
-import { appendPmccSnapshot, lastShortRetiredOn, nextPmccCycleNumber } from './pmcc-ledger'
+import { appendPmccSnapshot, nextPmccCycleNumber } from './pmcc-ledger'
 import { loadPmccRollContext, logPmccRollRejection } from './pmcc-roll-record'
 
 export interface SellPmccShortOptions {
@@ -28,7 +28,7 @@ function recordSale(
   const fillDate = payload.fillDate ?? today
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   const leaps = openLegs.long
-  const previousShortRetiredOn = lastShortRetiredOn(detail.legs)
+  const previousShortRetiredOn = detail.pmccShortRetiredOn
   // The sale's decided terms: what the engine checks is exactly what the leg row stores.
   const terms = {
     strike: money4(payload.strike),

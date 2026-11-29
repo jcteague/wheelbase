@@ -20,7 +20,12 @@ export function SellPmccShortSuccess({
       <SheetHeader eyebrow="SELL SHORT CALL" title="PMCC updated" onClose={onClose} />
       <SheetBody>
         <SectionCard header={`Cycle ${cycleNumber} opened`} headerVariant="emphasized">
-          <div data-testid="pmcc-sell-short-success" className="flex flex-col gap-2 px-4 py-3">
+          <div
+            role="group"
+            aria-label={`Cycle ${cycleNumber} opened`}
+            data-testid="pmcc-sell-short-success"
+            className="flex flex-col gap-2 px-4 py-3"
+          >
             <SummaryRow
               label="Short call"
               value={`${position.ticker} ${fmtMoney(shortLeg.strike)} · ${shortLeg.expiration}`}

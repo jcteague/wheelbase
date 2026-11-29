@@ -13,7 +13,7 @@ const required = (message: string, schema: z.ZodString): z.ZodPipe<z.ZodString, 
   z.string().min(1, message).pipe(schema)
 
 /** One PMCC call leg as the trader enters it — US-101's two legs and US-115's later sale. */
-export const pmccLegSchema = z.object({
+const pmccLegSchema = z.object({
   // OCC symbol when picked from the chain; absent for manual entry.
   contractId: z.string().optional(),
   strike: moneySchema('Strike must be positive', (v) => v > 0),

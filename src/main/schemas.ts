@@ -188,6 +188,9 @@ export interface GetPositionResult {
   pmccLedger: PmccLedgerResult | null
   /** PMCC only: the open LEAPS and open short call; null for a wheel or a PMCC with no LEAPS. */
   pmccOpenLegs: PmccOpenLegs | null
+  /** PMCC only: the latest fill date of a leg that retired a short call — the next sale's
+   *  fill-date floor. Null for a wheel, or a PMCC whose short call was never retired. */
+  pmccShortRetiredOn: string | null
 }
 
 export const GetPositionPayloadSchema = z.object({ positionId: PositionIdSchema })

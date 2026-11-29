@@ -262,6 +262,20 @@ describe('chainWindow', () => {
         expirationTo: '2027-09-16'
       })
     })
+
+    it('keeps a one-day window when the day before the LEAPS is the first day', () => {
+      expect(chainWindow(SHORT_PRESET, TODAY, leapsExpiring('2026-10-05'))).toEqual({
+        expirationFrom: '2026-10-04',
+        expirationTo: '2026-10-04'
+      })
+    })
+
+    it.each(['2026-10-04', '2026-09-30'])(
+      'has no window when a LEAPS expiring %s ends it before it starts',
+      (expirationBefore) => {
+        expect(chainWindow(SHORT_PRESET, TODAY, leapsExpiring(expirationBefore))).toBeNull()
+      }
+    )
   })
 })
 

@@ -144,21 +144,21 @@ describe('SellPmccShortForm — header and coverage', () => {
 
   it('shows the LEAPS and how the last cycle ended on the Coverage card', () => {
     render(<Harness />)
-    const coverage = screen.getByTestId('pmcc-sell-short-coverage')
+    const coverage = screen.getByRole('group', { name: 'Coverage' })
     expect(coverage).toHaveTextContent('$85.00 · 2028-01-21 · 182 DTE · Δ 0.81')
     expect(coverage).toHaveTextContent('Cycle 8 expired worthless 2027-07-16 · 7 days uncovered')
   })
 
   it('reads Δ — while no snapshot carries the LEAPS delta', () => {
     render(<Harness leapsDelta={null} />)
-    expect(screen.getByTestId('pmcc-sell-short-coverage')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Coverage' })).toHaveTextContent(
       '$85.00 · 2028-01-21 · 182 DTE · Δ —'
     )
   })
 
   it('says no short has been sold yet when no cycle has ended', () => {
     render(<Harness previousCycle={null} />)
-    expect(screen.getByTestId('pmcc-sell-short-coverage')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Coverage' })).toHaveTextContent(
       'No short call has been sold against this LEAPS yet'
     )
   })
@@ -198,34 +198,31 @@ describe('SellPmccShortForm — the short-call section', () => {
 describe('SellPmccShortForm — After this sale', () => {
   it('waits for a strike, expiration and sale price before previewing', () => {
     render(<Harness />)
-    expect(screen.getByTestId('pmcc-sell-short-preview')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'After this sale' })).toHaveTextContent(
       'Enter a strike, expiration and sale price to preview this sale.'
     )
-    expect(screen.queryByTestId('pmcc-sell-short-credit')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Credit' })).not.toBeInTheDocument()
   })
 
   it('previews the credit and the ledger from → to, with the strike margin in green', async () => {
     render(<Harness />)
     await enter(NEXT_SHORT)
 
-    expect(screen.getByTestId('pmcc-sell-short-credit')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Credit' })).toHaveTextContent(
       'Credit $195.00 · 28 DTE'
     )
-    expect(screen.getByTestId('pmcc-sell-short-basis')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Cost basis after:' })).toHaveTextContent(
       'Cost basis after: $6.55 / share (from $8.50)'
     )
-    expect(screen.getByTestId('pmcc-sell-short-effective')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Effective share cost after:' })).toHaveTextContent(
       'Effective share cost after: $91.55 (from $93.50)'
     )
-    expect(screen.getByTestId('pmcc-sell-short-recovered')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Premium recovered after:' })).toHaveTextContent(
       'Premium recovered after: 70.9% (from 62.2%)'
     )
-    const strikeLine = screen.getByTestId('pmcc-sell-short-strike-line')
-    expect(strikeLine).toHaveTextContent(
-      'Strike $118.00 is +$26.45 above your effective share cost'
-    )
+    const strikeLine = screen.getByText('Strike $118.00 is +$26.45 above your effective share cost')
     expect(strikeLine).toHaveClass('text-wb-green')
-    expect(screen.queryByTestId('pmcc-sell-short-warning')).not.toBeInTheDocument()
+    expect(screen.queryByText(/is below your effective share cost/)).not.toBeInTheDocument()
     expect(record()).toBeEnabled()
   })
 
@@ -233,16 +230,18 @@ describe('SellPmccShortForm — After this sale', () => {
     render(<Harness />)
     await enter(BELOW_THE_LINE)
 
-    expect(screen.getByTestId('pmcc-sell-short-credit')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Credit' })).toHaveTextContent(
       'Credit $150.00 · 28 DTE'
     )
-    expect(screen.getByTestId('pmcc-sell-short-effective')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Effective share cost after:' })).toHaveTextContent(
       'Effective share cost after: $92.00 (from $93.50)'
     )
-    expect(screen.getByTestId('pmcc-sell-short-warning')).toHaveTextContent(
-      'Short strike $90.00 is below your effective share cost of $92.00 after this sale. If assigned, covering from the LEAPS realizes roughly $2.00 per share of loss. You can still record it.'
-    )
-    expect(screen.queryByTestId('pmcc-sell-short-strike-line')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Short strike $90.00 is below your effective share cost of $92.00 after this sale. If assigned, covering from the LEAPS realizes roughly $2.00 per share of loss. You can still record it.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/above your effective share cost/)).not.toBeInTheDocument()
     await waitFor(() => expect(record()).toBeEnabled())
   })
 
@@ -250,32 +249,32 @@ describe('SellPmccShortForm — After this sale', () => {
     render(<Harness leaps={XYZ_LEAPS_3} ledger={XYZ_LEDGER_3} />)
     await enter({ ...NEXT_SHORT, contracts: '1' })
 
-    expect(screen.getByTestId('pmcc-sell-short-basis')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Cost basis after:' })).toHaveTextContent(
       'Cost basis after: $7.85 / share (from $8.50)'
     )
-    expect(screen.getByTestId('pmcc-sell-short-uncovered')).toHaveTextContent(
-      '2 LEAPS contracts remain uncovered. Only one short call can be open at a time, so they stay uncovered until this one is retired.'
-    )
+    expect(
+      screen.getByText(
+        '2 LEAPS contracts remain uncovered. Only one short call can be open at a time, so they stay uncovered until this one is retired.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('adds no uncovered note when every LEAPS contract is covered', async () => {
     render(<Harness leaps={XYZ_LEAPS_3} ledger={XYZ_LEDGER_3} />)
     await enter(NEXT_SHORT)
 
-    expect(screen.getByTestId('pmcc-sell-short-credit')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Credit' })).toHaveTextContent(
       'Credit $585.00 · 28 DTE'
     )
-    expect(screen.queryByTestId('pmcc-sell-short-uncovered')).not.toBeInTheDocument()
+    expect(screen.queryByText(/remains? uncovered/)).not.toBeInTheDocument()
   })
 
   it('holds the strike line until every field is valid', async () => {
     render(<Harness />)
     await enter({ ...NEXT_SHORT, strike: '85' })
 
-    expect(screen.getByTestId('pmcc-sell-short-guardrail-pending')).toHaveTextContent(
-      'Fix the errors above to see the guardrails'
-    )
-    expect(screen.queryByTestId('pmcc-sell-short-strike-line')).not.toBeInTheDocument()
+    expect(screen.getByText('Fix the errors above to see the guardrails')).toBeInTheDocument()
+    expect(screen.queryByText(/above your effective share cost/)).not.toBeInTheDocument()
   })
 })
 
