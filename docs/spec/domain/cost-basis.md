@@ -1,6 +1,6 @@
 # Cost Basis
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Overview
 
@@ -95,9 +95,21 @@ fewer contracts than the LEAPS holds prorates the credit over every LEAPS
 contract. The below-the-line advisory reuses US-104's threshold and wording.
 See [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md).
 
+The fourth is **retiring the PMCC short call** (us-119), by expiration or by
+an early buyback. An expiration moves no cash: its `EXPIRE` leg contributes
+zero, so the basis is unchanged, and the cycle's credit moves from "open" to
+"realized". The `PMCC_SHORT_EXPIRED` snapshot is still appended. A buyback is a
+short-side debit (`BUY`, cost plus fees) through US-103's ledger, so it raises
+the basis, and appends `PMCC_SHORT_CLOSED`. What the retired cycle netted, and
+the share of its credit it kept (`% of max`), come from one pure fold in
+`src/main/core/pmcc-cycle.ts`. US-109's timeline, both retire services and the
+close-early sheet's preview all call it, so the preview, the success state and
+the timeline cannot disagree about a cycle's net. See
+[us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Key decisions
 
@@ -591,9 +603,75 @@ effectiveAfter)` is non-null — strike strictly below the effective share
 - **Driven by:** [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md),
   [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md)
 
+### Retiring a PMCC short records basis only through `appendPmccSnapshot`
+
+- **Decision:** Both retire services build the terminal leg with `retireShort`
+  and write it with `recordPmccShortRetirement`
+  (`src/main/services/pmcc-short-retire-record.ts`), which runs `insertLegRow`
+  and `appendPmccSnapshot` with the outcome's trigger (`PMCC_SHORT_EXPIRED` or
+  `PMCC_SHORT_CLOSED`, from `PMCC_SHORT_RETIREMENT`) in one
+  `db.transaction()`. The snapshot's `eventDate` is the leg's `fill_date`. The
+  expired leg's `EXPIRE` action contributes zero cash; the close leg's `BUY` is
+  an ordinary short-side debit, fees included.
+- **Why:** The US-103 ledger already signs by action, so no new math is needed
+  and only the buyback moves the basis. The single writer keeps a failed
+  snapshot from leaving an orphan leg (the e2e aborts the snapshot insert with
+  a SQL `RAISE(ABORT)` trigger and checks that nothing was written). No
+  migration: both roles and both triggers already existed.
+- **Driven by:** [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md),
+  [us-103 — PMCC cost basis](../features/us-103-pmcc-cost-basis.md)
+
+### One cycle fold in `src/main/core/pmcc-cycle.ts`, three consumers
+
+- **Decision:** A pure module owns the per-cycle arithmetic: `cycleNet`,
+  `extendCycleNet`, `cycleDaysHeld`, `percentOfMaxCaptured`, `findOpenCycle`
+  and `retireCycle`. `buildPmccTimeline` calls `cycleNet` and `cycleDaysHeld`
+  (its private `netDollars` is deleted). Both retire services call
+  `retireCycle` for their result and INFO log. The renderer's close-early
+  preview calls the same `retireCycle` with the projected buyback.
+- **Why:** "One fold, three consumers, so the sheet, the success state and the
+  timeline cannot disagree about a cycle's net." It lives in `src/main/core/`
+  rather than `src/shared/` because it depends on `PmccContribution` /
+  `contributionDollars` from `costbasis.ts`, and the renderer already imports
+  pure core engines. The preview extends the open cycle's exact 4-dp
+  `netTotal` with one contribution, so the cycle's contribution list does not
+  need to cross the wire. Computing the preview by hand (`net − cost`) in the
+  renderer was rejected as the second copy the story forbids.
+- **Driven by:** [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
+
+### The service computes the retired cycle before the write
+
+- **Decision:** `retiredCycleFor` reads the pre-write timeline
+  (`getPositionDetail(db, id, { valuationDate: today })`), picks the cycle that
+  still holds the open short with `findOpenCycle`, and calls `retireCycle`.
+  Both services return it as `cycle: PmccRetiredCycle | null`, alongside the
+  leg, the snapshot and the recomputed `ledger`. It is `null` only when no
+  unended cycle holds the short.
+- **Why:** The success state shows the cycle's outcome and net with no
+  refetch, and equals the preview because both run the same function on the
+  same inputs. Rebuilding the timeline after the write would be a second full
+  fold for the same number. `findOpenCycle` returns only `OPEN` /
+  `UNRECORDED` cycles, so an ended cycle can never be retired twice.
+- **Driven by:** [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
+
+### `% of max` is measured against the cycle's net credit before retirement
+
+- **Decision:** `max` is the cycle's `netTotal` before the terminal leg
+  (opening credit plus or minus roll nets). `percentOfMax = retired net ÷ max
+× 100`, and it is `null` when `max ≤ 0` or the retired net is below zero;
+  the sheet then shows only the loss. An unrolled cycle is labelled `of max` /
+  `of max captured`; a rolled cycle (`rollCount > 0`) shows the same figure as
+  `of cycle net credit` / `of cycle net credit captured`. The figure appears
+  only in the retire sheets, never in US-109's timeline drawers.
+- **Why:** The cycle net is campaign-correct, but on a rolled cycle "of max"
+  would read as the premium of the contract being retired. A negative
+  percentage of a credit means nothing to a trader. Switching the label on
+  `rollCount` keeps every acceptance literal, since those cycles are unrolled.
+- **Driven by:** [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Cost basis on each lifecycle event
 
@@ -1054,10 +1132,12 @@ Every PMCC leg event after opening (a short expires, a new short is sold, a
 short is bought back, a short roll, a LEAPS roll) recomputes the basis from
 **all** of the position's legs and appends one snapshot. The production write
 paths for those events belong to US-104/105/111/115/119; the short roll
-(US-104), the LEAPS roll (US-105) and the subsequent short (US-115) have
-shipped — see [PMCC short-call roll](#pmcc-short-call-roll-us-104),
-[PMCC LEAPS roll](#pmcc-leaps-roll-us-105) and
-[PMCC subsequent short call](#pmcc-subsequent-short-call-us-115).
+(US-104), the LEAPS roll (US-105), the subsequent short (US-115) and the
+short's expiration and buyback (US-119) have shipped — see
+[PMCC short-call roll](#pmcc-short-call-roll-us-104),
+[PMCC LEAPS roll](#pmcc-leaps-roll-us-105),
+[PMCC subsequent short call](#pmcc-subsequent-short-call-us-115) and
+[PMCC short-call retirement](#pmcc-short-call-retirement-us-119).
 US-103 ships the ledger, the writer, the vocabulary and the display. Its e2e
 drives the events through the dev-only `_test:pmcc-record-leg-event` channel.
 
@@ -1382,9 +1462,92 @@ uncovered until this one is retired.`).
 
 See [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md).
 
+### PMCC short-call retirement (us-119)
+
+`positions:expire-pmcc-short` and `positions:close-pmcc-short` retire the open
+short call (validated by `expirePmccShort` / `closePmccShortEarly` — see
+[Wheel Lifecycle](wheel-lifecycle.md)). Each writes one terminal leg on the
+open short's strike, expiration and contracts, with `roll_chain_id NULL`, and
+appends one snapshot in the same transaction. No migration; the `positions`
+row is untouched.
+
+| Field                  | Expiration (`SHORT_CALL_EXPIRED`)              | Buyback (`SHORT_CALL_CLOSE`)                 |
+| ---------------------- | ---------------------------------------------- | -------------------------------------------- |
+| `action`               | `EXPIRE`                                       | `BUY`                                        |
+| `premium_per_contract` | `'0.0000'`                                     | cost to close, 4 dp                          |
+| `fill_price`           | `NULL`                                         | cost to close, 4 dp                          |
+| `fill_date`            | the open short's `expiration`                  | the entered fill date                        |
+| `fees`                 | `'0.0000'`                                     | the entered fees, 4 dp (default 0)           |
+| Snapshot trigger       | `PMCC_SHORT_EXPIRED`, `eventDate` = expiration | `PMCC_SHORT_CLOSED`, `eventDate` = fill date |
+
+Basis effect — no new math; the leg is one more short-side contribution:
+
+```
+# Expiration — moves no cash
+contribution        = SHORT side, cashPerShare = 0, fees = 0
+basisPerShare'      = basisPerShare                       # unchanged
+effectiveShareCost' = effectiveShareCost                  # unchanged
+
+# Buyback — a short-side debit
+contribution        = SHORT side, cashPerShare = +cost, contracts, fees
+shortCreditsTotal'  = shortCreditsTotal − (cost × contracts × 100 + fees)
+basisPerShare'      = basisPerShare + (cost × contracts × 100 + fees) / (leapsContracts × 100)
+effectiveShareCost' = leapsStrike + basisPerShare'        # LEAPS unchanged, so no re-anchoring
+```
+
+On the timeline an expiration only ends the cycle: its credit moves from
+`Open cycle credit` (`+$2.40 / share · open`) into `Realized net credits`, and
+the cycle row's net changes from `Net credit, open` to `Net credit`, while the
+basis stays put. A buyback ends the cycle with a `−$0.55`-style buyback row and
+a higher basis. A cost above the cycle's credit is legal and nets a loss.
+
+**What the cycle netted** (`retireCycle` in `src/main/core/pmcc-cycle.ts`,
+shared by the timeline, the services and the preview):
+
+```
+shares        = leapsContracts × 100
+cycleNet      netTotal    = − Σ contributionDollars(c)      over the cycle's legs (credit positive)
+              netPerShare = netTotal / shares
+max           = the cycle's netTotal before the terminal leg   (opening credit ± roll nets)
+retired       = extendCycleNet(cycle, terminalContribution)    # netTotal − contributionDollars(c), re-divided
+percentOfMax  = retired.netTotal / max × 100   (4 dp; null when max ≤ 0 or retired.netTotal < 0)
+daysHeld      = calendar days, cycle.openedOn → endedOn        (endedOn = the terminal leg's fill_date)
+```
+
+`extendCycleNet` extends the exact dollar total and divides again, so
+per-share rounding never accumulates.
+
+Worked figures (US-109's XYZ Background, 1 LEAPS contract, $0 fees):
+
+| Case                                            | basis / share | Effective after | Cycle net / share (total) | % of max | Days held |
+| ----------------------------------------------- | ------------- | --------------- | ------------------------- | -------- | --------- |
+| Cycle 8 expires (from 8.50 / 93.50)             | 8.5000        | 93.5000         | +2.40 (+240.00)           | 100      | 24        |
+| Cycle 5 bought back @ 0.55 (from 16.35 / 96.35) | 16.9000       | 96.9000         | +1.65 (+165.00)           | 75.0     | 18        |
+| Cycle 5 bought back @ 3.10 (losing)             | 19.4500       | 99.4500         | −0.90 (−90.00)            | none     | 18        |
+
+Cycle 5's effective share cost anchors on the $80 LEAPS open on 2027-04-02
+(the $85 LEAPS arrives with a later roll), hence `$96.90 (from $96.35)`.
+
+**Renderer preview (not persisted).** The close-early sheet's
+`closeEarlyPreview` (`src/renderer/src/lib/pmcc-retire.ts`) calls only
+`retireCycle` (with the projected buyback as the contribution) and
+`pmccBasisAfter(ledger, contribution)` (extracted from
+`pmccPostRollEffectiveCost` in `src/renderer/src/lib/pmcc-roll.ts`), and
+returns `{ cycle, basisBefore, basisAfter, effectiveBefore, effectiveAfter,
+losing }`. Typing `0.55` reads `Cycle net +$1.65 / share · 75.0% of max
+captured`, `Cost basis after: $16.90 / share (from $16.35)` and `Effective
+share cost after: $96.90 (from $96.35)`. Typing `3.10` reads `Cycle net −$0.90
+/ share (−$90.00)` with no percentage and the note `Buying back above the
+credit collected — this cycle nets a loss`; confirm stays enabled. The
+expiration sheet shows `Cycle 8 net +$2.40 / share (+$240.00) · 100% of max`
+(whole percent; the close-early lines use one decimal). The success state
+renders the service's `cycle` with no refetch.
+
+See [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Function signatures
 
@@ -1668,6 +1831,54 @@ sheet: `sellPmccShortPreview` (formulas under
 `LEAPS + short call open · 1 of 3 covered`) is `pmccCoverageLabel` in
 `src/renderer/src/lib/pmcc-coverage.ts`.
 
+### Core cycle fold: `pmcc-cycle.ts` (us-119)
+
+`src/main/core/pmcc-cycle.ts` — pure, no I/O, imported by main and renderer.
+Named here, not expanded; formulas are under
+[PMCC short-call retirement](#pmcc-short-call-retirement-us-119):
+
+- `cycleNet(contributions, shares)` → `PmccCycleNet` (`netPerShare`,
+  `netTotal`; signed, credit positive, fees included).
+- `extendCycleNet(net, contribution, shares)` — the one-step fold.
+- `cycleDaysHeld(openedOn, endedOn)`.
+- `percentOfMaxCaptured(net, max)` → 4-dp percent string or `null`.
+- `findOpenCycle(timeline, openShort)` → the latest `OPEN` / `UNRECORDED`
+  cycle (`PmccUnendedCycle`) whose current contract has the short's strike
+  and expiration, else `null`.
+- `retireCycle({ cycle, shares, outcome, endedOn, contribution })` →
+  `PmccRetiredCycle<O>` (`number`, `outcome`, `netPerShare`, `netTotal`,
+  `percentOfMax`, `rollCount`, `daysHeld`, `endedOn`), where
+  `PmccRetireOutcome` is `'EXPIRED' | 'CLOSED'`.
+
+### Service-layer PMCC short retirement (us-119)
+
+`src/main/services/pmcc-short-retire-record.ts` is the shared write path:
+`retireShort(outcome, openShort, terms, now)` builds the terminal leg (not yet
+written), `retiredCycleFor(db, { openLegs, retirement, today })` returns the
+retired cycle from the pre-write timeline (`shares` from the LEAPS contracts,
+`contribution` from `legContribution(leg)`), and
+`recordPmccShortRetirement(db, retirement)` inserts the leg and appends the
+snapshot in one transaction (DEBUG `pmcc_short_retire_leg_inserted`,
+`pmcc_short_retire_snapshot_appended`). The services are
+`expirePmccShortPosition` and `closePmccShortEarlyPosition`, each
+`(db, positionId, payload, { today, now? })`, returning
+`ExpirePmccShortResult` / `ClosePmccShortResult` — `RetirePmccShortResult<O>`
+in `src/main/schemas.ts`: `position` (`phase: 'PMCC_OPEN'`), `leg`, `cycle:
+PmccRetiredCycle<O> | null`, and `AppendPmccSnapshotResult` (`snapshot`,
+`ledger`). Logging: INFO `pmcc_short_expired` / `pmcc_short_closed_early` with
+the cycle number and net, and `pmcc_short_expire_rejected` /
+`pmcc_short_close_rejected`.
+
+### Renderer preview helpers: `pmcc-retire.ts` (us-119)
+
+`src/renderer/src/lib/pmcc-retire.ts` — display math and copy for the two
+retire sheets: `closeEarlyPreview` (→ `PmccCloseEarlyPreview`),
+`isShortExpirationPassed`, `pmccCloseAdvisory` and the line builders
+(`expiredCycleNetLine`, `closedCycleNetLine`, `previewNetLine`,
+`basisAfterLine`, `effectiveAfterLine`, …). `pmccBasisAfter(ledger,
+contribution)` moved into `src/renderer/src/lib/pmcc-roll.ts`, extracted from
+`pmccPostRollEffectiveCost`. Signs use U+2212 `−`.
+
 ### Renderer derivation: `deriveRunningBasis`
 
 Pure helper in `src/renderer/src/lib/deriveRunningBasis.ts`. Not part of
@@ -1692,7 +1903,7 @@ while later rows inherit the latest snapshot of the day.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Snapshot row reference
 
@@ -1739,9 +1950,11 @@ Unlike the wheel, a PMCC expiration **does** write a row. For PMCC display,
 the read paths recompute from legs, and these rows are the audit chain.
 `PMCC_SHORT_ROLL` rows are written in production by the us-104 short-call
 roll, `PMCC_LEAPS_ROLL` rows by the us-105 LEAPS roll and `PMCC_SHORT_OPEN`
-rows by the us-115 subsequent short sale (`snapshot_at` from the event's fill
-date); `PMCC_SHORT_EXPIRED` and `PMCC_SHORT_CLOSED` still await their consumer
-stories (US-119 / US-111).
+rows by the us-115 subsequent short sale, and `PMCC_SHORT_EXPIRED` /
+`PMCC_SHORT_CLOSED` rows by the us-119 expiration and buyback (`snapshot_at`
+from the event's fill date — for an expiration, the contract's expiration). A
+`PMCC_SHORT_EXPIRED` row repeats the prior basis; a `PMCC_SHORT_CLOSED` row
+carries the raised basis.
 
 Events that **do not** insert a row: wheel CC close early, wheel CC expiration. Their
 P&L is returned in the IPC envelope (`ccLegPnl`) but not persisted — the
@@ -1754,7 +1967,7 @@ land in `cost_basis_snapshots`.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
 
 ## Driven by
 
@@ -1774,6 +1987,7 @@ land in `cost_basis_snapshots`.
 - [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md)
 - [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md)
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
+- [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 
 <!-- /generated -->
 

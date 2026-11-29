@@ -28,16 +28,16 @@ open legs (research.md ADR "Coverage is derived from open legs"), so the reserve
 
 ## Behaviour
 
-| Rule                                       | Where it is enforced                                   | Message                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| A short call is open                       | engine guard (`__root__`), and the header hides both   | `This PMCC has no open short call to retire.`                                           |
-| Expiration recorded only after it passes   | engine (`too_early`), and the header hides the action  | `Cannot record expiration until after the expiration date (YYYY-MM-DD)`                 |
-| Cost to close greater than zero            | engine and the form schema                             | `Cost to close must be greater than zero`                                               |
-| Fill not before the short was sold         | shared rules, `pmccShortCloseIssues`                   | `Fill date cannot be before the short call was sold (YYYY-MM-DD)`                       |
-| Fill not after the expiration              | shared rules (checked before the future rule)          | `Fill date cannot be after the expiration (YYYY-MM-DD)`                                 |
-| Fill not in the future                     | shared rules, against the Eastern `today`              | `Fill date cannot be in the future`                                                     |
-| Fees not negative                          | shared rules                                           | `Fees cannot be negative.`                                                              |
-| Close at or above the strike on expiration | advisory only (`pmccCloseAdvisory`), confirm stays on  | `XYZ closed at $114.30 on 2027-07-16, at or above the $112.00 strike — this call may …` |
+| Rule                                       | Where it is enforced                                    | Message                                                                                 |
+| ------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| A short call is open                       | engine guard (`__root__`), and the header hides both    | `This PMCC has no open short call to retire.`                                           |
+| Expiration recorded only after it passes   | engine (`too_early`), and the header hides the action   | `Cannot record expiration until after the expiration date (YYYY-MM-DD)`                 |
+| Cost to close greater than zero            | engine and the form schema                              | `Cost to close must be greater than zero`                                               |
+| Fill not before the short was sold         | shared rules, `pmccShortCloseIssues`                    | `Fill date cannot be before the short call was sold (YYYY-MM-DD)`                       |
+| Fill not after the expiration              | shared rules (checked before the future rule)           | `Fill date cannot be after the expiration (YYYY-MM-DD)`                                 |
+| Fill not in the future                     | shared rules, against the Eastern `today`               | `Fill date cannot be in the future`                                                     |
+| Fees not negative                          | shared rules                                            | `Fees cannot be negative.`                                                              |
+| Close at or above the strike on expiration | advisory only (`pmccCloseAdvisory`), confirm stays on   | `XYZ closed at $114.30 on 2027-07-16, at or above the $112.00 strike — this call may …` |
 | Buyback above the credit                   | advisory only, net in the loss colour, confirm stays on | `Buying back above the credit collected — this cycle nets a loss`                       |
 
 The form and the engine run the same fill-date rule list, so the sheet rejects before the IPC
