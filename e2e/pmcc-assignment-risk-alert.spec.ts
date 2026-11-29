@@ -27,8 +27,9 @@ import {
 } from './pmcc-alert-helpers'
 import { flatStockQuote } from './market-data-fixtures'
 import { sqlite } from './pmcc-helpers'
-import { recordEvent } from './pmcc-ledger-helpers'
+import { confirmClose, fillCloseShortEarly, openCloseShortEarlySheet } from './pmcc-retire-helpers'
 import { rollShortCall } from './pmcc-roll-helpers'
+import { openDetail } from './pmcc-timeline-helpers'
 
 const RULE = 'PMCC_ASSIGNMENT_RISK'
 const SHORT_DTE = 18
@@ -223,22 +224,12 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     const h = await launch('us106-no-short')
     const [positionId, fired] = await openXyzWithAlert(h)
 
-    const expired = await recordEvent(h.page, positionId, {
-      triggerEvent: 'PMCC_SHORT_EXPIRED',
-      eventDate: localToday(),
-      legs: [
-        {
-          legRole: 'SHORT_CALL_EXPIRED',
-          action: 'EXPIRE',
-          strike: '110.0000',
-          expiration: SHORT_EXPIRATION,
-          premiumPerContract: '0.0000',
-          fillDate: localToday(),
-          contracts: 1
-        }
-      ]
-    })
-    expect(expired.ok).toBe(true)
+    // [US-119] The trader buys the short back through the real Close Short Early sheet, filled
+    // today (the sheet's default), so the alert closes on the production path.
+    await openDetail(h.page, positionId)
+    await openCloseShortEarlySheet(h.page)
+    await fillCloseShortEarly(h.page, { cost: '0.10' })
+    await confirmClose(h.page)
     await evaluateAt(h, { XYZ: '118.80' })
 
     expect(rulesFor(h.dbPath, positionId)).toEqual([
