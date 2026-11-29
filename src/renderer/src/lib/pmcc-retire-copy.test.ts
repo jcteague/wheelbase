@@ -16,6 +16,7 @@ import {
   basisAfterLine,
   closedCycleNetLine,
   effectiveAfterLine,
+  expiredCreditLine,
   expiredCycleNetLine,
   leapsContextLine,
   previewNetLine,
@@ -158,6 +159,20 @@ describe('leapsContextLine', () => {
   it('reads the LEAPS strike, expiration and DTE', () => {
     expect(leapsContextLine({ strike: '85.0000', expiration: '2028-01-21' }, 186)).toBe(
       '$85.00 · 2028-01-21 · 186 DTE'
+    )
+  })
+})
+
+describe('expiredCreditLine', () => {
+  it('moves the cycle credit, in dollars, from open to realized', () => {
+    expect(expiredCreditLine(CYCLE_8_EXPIRED)).toBe(
+      'Credit $240.00 moves from open to realized · basis unchanged'
+    )
+  })
+
+  it('reads a rolled cycle by its net credit, not the expiring sale', () => {
+    expect(expiredCreditLine(CYCLE_2_EXPIRED)).toBe(
+      'Credit $120.00 moves from open to realized · basis unchanged'
     )
   })
 })

@@ -37,3 +37,12 @@ export function applyIpcFieldErrors<T extends FieldValues>(
     else setError(path, { message: fe.message })
   })
 }
+
+/** A `target` for the field errors `fields` names; `null` for any other (`__root__`, `__phase__`). */
+export function fieldTargetFrom<F extends string, P extends string>(
+  fields: Record<F, P>
+): (field: string) => P | null {
+  // `hasOwn`, not `in`: a server field named like an inherited key (`toString`) has no input.
+  const names = (field: string): field is F => Object.hasOwn(fields, field)
+  return (field) => (names(field) ? fields[field] : null)
+}

@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { fieldErrorId } from '../../lib/field-error-id'
 import { Field, FieldLabel } from './FormField'
 
 // ---------------------------------------------------------------------------
@@ -41,4 +42,13 @@ it('renders error text when provided and hides hint', () => {
   )
   expect(screen.getByRole('alert')).toHaveTextContent('Required')
   expect(screen.queryByText('e.g. TSLA')).not.toBeInTheDocument()
+})
+
+it('gives the error the id an input names in aria-describedby', () => {
+  render(
+    <Field label="Fees" htmlFor="fees" error="Fees cannot be negative.">
+      <input id="fees" aria-describedby={fieldErrorId('fees')} />
+    </Field>
+  )
+  expect(screen.getByLabelText('Fees')).toHaveAccessibleDescription('Fees cannot be negative.')
 })
