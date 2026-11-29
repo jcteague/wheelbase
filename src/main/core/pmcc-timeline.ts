@@ -5,12 +5,12 @@ import { money4 } from '../../shared/decimal-text'
 import { netDirection } from '../../shared/net-direction'
 import {
   calculatePmccLedger,
-  contributionDollars,
   sharesFromContracts,
   type PmccContribution,
   type PmccLedgerResult
 } from './costbasis'
 import { daysBetween } from './dte'
+import { cycleDaysHeld, cycleNet } from './pmcc-cycle'
 import { coverageGaps, timelineSummary } from './pmcc-timeline-summary'
 import type {
   ContractRef,
@@ -114,12 +114,6 @@ const contractRef = ({ strike, expiration }: ContractRef): ContractRef => ({ str
 const fillTotal = (pricePerShare: string, contracts: number): string =>
   money4(new Decimal(pricePerShare).times(sharesFromContracts(contracts)))
 
-/** Signed received − paid dollars over `contributions`: a credit is positive. */
-const netDollars = (contributions: PmccContribution[]): Decimal =>
-  contributions
-    .reduce((sum, contribution) => sum.plus(contributionDollars(contribution)), new Decimal(0))
-    .negated()
-
 type CycleDraft = Omit<PmccCycleCommon, 'netPerShare' | 'netTotal' | 'flag'> & {
   contributions: PmccContribution[]
   end: { outcome: PmccShortOutcome; endedOn: string } | null
@@ -177,13 +171,15 @@ function holderIndex(fold: Fold, contract: ContractRef): number | null {
   return fold.cycles.length - 1
 }
 
+const unsigned = (amount: string): string => money4(new Decimal(amount).abs())
+
 /** A roll's own net: the one contribution it made, unsigned with its direction. */
 function rollNet(contribution: PmccContribution, ledger: Ledger): PmccNet {
-  const total = netDollars([contribution])
+  const { netPerShare, netTotal } = cycleNet([contribution], ledger.shares)
   return {
-    direction: netDirection(total),
-    perShare: money4(total.abs().dividedBy(ledger.shares)),
-    total: money4(total.abs())
+    direction: netDirection(new Decimal(netTotal)),
+    perShare: unsigned(netPerShare),
+    total: unsigned(netTotal)
   }
 }
 
@@ -415,13 +411,13 @@ function cycleStatus(
 ): PmccCycleStatus {
   if (end !== null) {
     const { outcome, endedOn } = end
-    return { status: 'ENDED', outcome, endedOn, daysHeld: daysBetween(openedOn, endedOn) }
+    return { status: 'ENDED', outcome, endedOn, daysHeld: cycleDaysHeld(openedOn, endedOn) }
   }
   const asOf = notBefore(openedOn, windowEnd)
   const dteRemaining = daysBetween(asOf, current.expiration)
   if (dteRemaining < 0) {
     const expiredOn = current.expiration
-    return { status: 'UNRECORDED', expiredOn, daysHeld: daysBetween(openedOn, expiredOn) }
+    return { status: 'UNRECORDED', expiredOn, daysHeld: cycleDaysHeld(openedOn, expiredOn) }
   }
   return { status: 'OPEN', daysSoFar: daysBetween(openedOn, asOf), dteRemaining }
 }
@@ -433,17 +429,19 @@ function toCycle(
   { ledger, windowEnd, leapsExpiration }: CycleContext
 ): PmccCycle {
   const { contributions, end, ...common } = draft
-  const total = netDollars(contributions)
   const status = cycleStatus({ ...common, end }, windowEnd)
   const coveredUntil = status.status === 'ENDED' ? status.endedOn : common.current.expiration
   return {
     ...common,
-    netPerShare: money4(total.dividedBy(ledger.shares)),
-    netTotal: money4(total),
+    ...cycleNet(contributions, ledger.shares),
     flag: outlastFlag(coveredUntil, leapsExpiration),
     ...status
   }
 }
+
+/** The signed per-share net of `contributions`; null when there is none. */
+const netPerShareOrNull = (contributions: PmccContribution[], shares: number): string | null =>
+  contributions.length === 0 ? null : cycleNet(contributions, shares).netPerShare
 
 const EMPTY_FOLD: Fold = {
   // Stryker disable next-line ArrayDeclaration: the ledger's side filter drops a non-contribution entry, so a seeded prefix is unobservable
@@ -492,8 +490,8 @@ export function buildPmccTimeline(input: PmccTimelineInput): PmccTimeline | null
     summary: timelineSummary({
       cycles,
       gaps,
-      leapsRollNet: leapsRolls.length === 0 ? null : netDollars(leapsRolls),
-      unattributedShort: fold.unattributed.length === 0 ? null : netDollars(fold.unattributed),
+      leapsRollNetPerShare: netPerShareOrNull(leapsRolls, ledger.shares),
+      unattributedShortPerShare: netPerShareOrNull(fold.unattributed, ledger.shares),
       shares: ledger.shares,
       final,
       totalDays: daysBetween(start, windowEnd)

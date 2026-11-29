@@ -3,6 +3,7 @@
 
 import Decimal from 'decimal.js'
 import {
+  FEES_NOT_NEGATIVE,
   pmccCrossLegIssues,
   pmccLeapsRollIssues,
   pmccShortRollIssues,
@@ -179,7 +180,7 @@ function requirePositiveFillPrice(fillPrice: string, field: PmccField | SellPmcc
 
 function requireNonNegativeFees(fees: string, field: PmccField | SellPmccShortField): void {
   if (new Decimal(fees).lt(0)) {
-    rejectPmcc(field, 'must_be_non_negative', 'Fees cannot be negative.')
+    rejectPmcc(field, FEES_NOT_NEGATIVE.code, FEES_NOT_NEGATIVE.message)
   }
 }
 

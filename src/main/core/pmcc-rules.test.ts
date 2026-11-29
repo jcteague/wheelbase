@@ -3,12 +3,16 @@ import {
   beforePreviousShortRetired,
   exceedsLeapsContracts,
   EXPIRATION_NOT_AFTER_FILL,
+  expirationNotPassedMessage,
+  FEES_NOT_NEGATIVE,
   latestFillDate,
   leapsStrikeNotBelowShortMessage,
   LONG_NOT_AFTER_SHORT,
+  NO_OPEN_SHORT_TO_RETIRE,
   pmccCrossLegIssues,
   pmccFillDateFloor,
   pmccLeapsRollIssues,
+  pmccShortCloseIssues,
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   ROLL_NO_CHANGE,
@@ -21,6 +25,8 @@ import {
   type PmccIssue,
   type PmccLeapsRollField,
   type PmccLeapsRollInput,
+  type PmccShortCloseField,
+  type PmccShortCloseInput,
   type PmccShortRollField,
   type PmccShortRollInput,
   type PmccSubsequentShortContext,
@@ -835,5 +841,86 @@ describe('value-carrying rule builders', () => {
     expectTypeOf(
       beforePreviousShortRetired('2027-07-16').code
     ).toEqualTypeOf<'before_previous_short'>()
+  })
+})
+
+// [US-119] Close Short Early — cycle 5: the short was sold 2027-03-15 and expires 2027-04-16.
+describe('pmccShortCloseIssues', () => {
+  const CYCLE_5: PmccShortCloseInput = {
+    openShort: { fillDate: '2027-03-15', expiration: '2027-04-16' },
+    fillDate: '2027-04-02',
+    today: '2027-04-02'
+  }
+  const issues = (patch: Partial<PmccShortCloseInput>): PmccIssue<PmccShortCloseField>[] =>
+    pmccShortCloseIssues({ ...CYCLE_5, ...patch })
+
+  const BEFORE_OPEN = {
+    field: 'fillDate',
+    code: 'close_date_before_open',
+    message: 'Fill date cannot be before the short call was sold (2027-03-15)'
+  }
+  const AFTER_EXPIRATION = {
+    field: 'fillDate',
+    code: 'close_date_after_expiration',
+    message: 'Fill date cannot be after the expiration (2027-04-16)'
+  }
+  const IN_FUTURE = {
+    field: 'fillDate',
+    code: 'cannot_be_future',
+    message: 'Fill date cannot be in the future'
+  }
+
+  it('reports a fill the day before the short call was sold, naming the sale date', () => {
+    expect(issues({ fillDate: '2027-03-14' })).toEqual([BEFORE_OPEN])
+  })
+
+  it('accepts a fill on the day the short call was sold', () => {
+    expect(issues({ fillDate: '2027-03-15' })).toEqual([])
+  })
+
+  it('accepts a fill on today', () => {
+    expect(issues({ fillDate: '2027-04-02' })).toEqual([])
+  })
+
+  it('reports a fill the day after today as in the future', () => {
+    expect(issues({ fillDate: '2027-04-03' })).toEqual([IN_FUTURE])
+  })
+
+  it('lists the expiration issue before the future one for a fill after both', () => {
+    expect(issues({ fillDate: '2027-04-17' })).toEqual([AFTER_EXPIRATION, IN_FUTURE])
+  })
+
+  it('accepts a fill on the expiration day once today is past it', () => {
+    expect(issues({ fillDate: '2027-04-16', today: '2027-04-20' })).toEqual([])
+  })
+
+  it('reports a fill the day after the expiration even when today is later still', () => {
+    expect(issues({ fillDate: '2027-04-17', today: '2027-04-20' })).toEqual([AFTER_EXPIRATION])
+  })
+
+  it('keys its one field off the input, so the form routes it to a real input', () => {
+    expectTypeOf<PmccShortCloseField>().toEqualTypeOf<'fillDate'>()
+  })
+})
+
+describe('retire-short rule constants', () => {
+  it('reports a missing open short call on retire with its own message', () => {
+    expect(NO_OPEN_SHORT_TO_RETIRE).toEqual({
+      code: 'no_open_short_call',
+      message: 'This PMCC has no open short call to retire.'
+    })
+  })
+
+  it('reports negative fees with the code and message US-101 and US-115 already use', () => {
+    expect(FEES_NOT_NEGATIVE).toEqual({
+      code: 'must_be_non_negative',
+      message: 'Fees cannot be negative.'
+    })
+  })
+
+  it('names the expiration a Record Expiration must wait past', () => {
+    expect(expirationNotPassedMessage('2027-07-16')).toBe(
+      'Cannot record expiration until after the expiration date (2027-07-16)'
+    )
   })
 })

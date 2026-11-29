@@ -5,9 +5,12 @@
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
 import { addDays, format, parseISO } from 'date-fns'
+import { money4 } from '../../../shared/decimal-text'
 import { WheelPhase } from '../types'
 import type { PmccContribution, PmccUnrealizedPnlInput } from '../costbasis'
+import type { PmccShortCallTerms } from '../lifecycle'
 import type { PmccSignalInput, PmccSignalShort } from '../pmcc-card'
+import type { PmccCycleNet } from '../pmcc-cycle'
 import {
   timelineEventDate,
   type ContractRef,
@@ -545,3 +548,25 @@ export const pmccTimelineEvents: fc.Arbitrary<PmccTimelineInput> = historySpec.m
     valuationDate: dayAfter(pastExpiry > windowEnd ? pastExpiry : windowEnd, spec.valuationAfter)
   }
 })
+
+// ── [US-119] PMCC cycle fold ──────────────────────────────────────────────────
+
+/**
+ * A cycle's net as the timeline stores it, with the LEAPS shares it is per: `netTotal` exact
+ * 4-dp dollars of either sign, `netPerShare` its half-up quotient over `shares` (100 × 1–50
+ * contracts).
+ */
+export const pmccCycleNet: fc.Arbitrary<{ shares: number; net: PmccCycleNet }> = fc
+  .record({ leapsContracts: contracts, netTotal: signedMoney(10_000) })
+  .map(({ leapsContracts, netTotal }) => {
+    const shares = leapsContracts * 100
+    return {
+      shares,
+      net: { netPerShare: money4(new Decimal(netTotal).dividedBy(shares)), netTotal }
+    }
+  })
+
+/** An open short call's terms: a positive strike, sold on or before its expiration. */
+export const shortCallTerms: fc.Arbitrary<PmccShortCallTerms> = fc
+  .record({ strike: positiveMoney(500), days: orderedDays(2) })
+  .map(({ strike, days: [fillDate, expiration] }) => ({ strike, expiration, fillDate }))

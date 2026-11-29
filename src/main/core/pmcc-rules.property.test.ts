@@ -8,6 +8,7 @@ import {
   pmccCrossLegIssues,
   pmccFillDateFloor,
   pmccLeapsRollIssues,
+  pmccShortCloseIssues,
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   SHORT_NOT_BEFORE_LONG,
@@ -402,6 +403,70 @@ describe('pmccFillDateFloor', () => {
         expect(pmccFillDateFloor({ previousShortRetiredOn, leapsFillDate })).toEqual({
           kind: previousBinds ? 'previousShort' : 'leaps',
           date: format(later, 'yyyy-MM-dd')
+        })
+      })
+    )
+  })
+})
+
+// [US-119] Close Short Early: the fill must sit between the sale and the earlier of the
+// expiration and today.
+
+// The short expires after it was sold; today and the fill each fall a few days either side of
+// the window, so every rule holds in most draws and breaks in some.
+const shortClose = fc
+  .record({
+    soldOn: isoDay,
+    life: fc.integer({ min: 1, max: 60 }),
+    todayAfterSale: fc.integer({ min: 0, max: 90 }),
+    fillAfterSale: fc.integer({ min: -5, max: 95 })
+  })
+  .map(({ soldOn, life, todayAfterSale, fillAfterSale }) => ({
+    openShort: { fillDate: soldOn, expiration: shiftDay(soldOn, life) },
+    today: shiftDay(soldOn, todayAfterSale),
+    fillDate: shiftDay(soldOn, fillAfterSale)
+  }))
+
+describe('pmccShortCloseIssues — window', () => {
+  it('reports nothing iff the sale ≤ the fill ≤ the earlier of the expiration and today', () => {
+    fc.assert(
+      fc.property(shortClose, (input) => {
+        const fill = parseISO(input.fillDate)
+        const inWindow =
+          !isBefore(fill, parseISO(input.openShort.fillDate)) &&
+          !isAfter(fill, parseISO(input.openShort.expiration)) &&
+          !isAfter(fill, parseISO(input.today))
+        expect(pmccShortCloseIssues(input).length === 0).toBe(inWindow)
+      })
+    )
+  })
+})
+
+describe('pmccShortCloseIssues — expiration first', () => {
+  // A fill after the expiration (so after the sale), with today anywhere at all.
+  const afterExpiration = fc
+    .record({
+      soldOn: isoDay,
+      life: fc.integer({ min: 1, max: 60 }),
+      lateBy: fc.integer({ min: 1, max: 30 }),
+      today: isoDay
+    })
+    .map(({ soldOn, life, lateBy, today }) => {
+      const expiration = shiftDay(soldOn, life)
+      return {
+        openShort: { fillDate: soldOn, expiration },
+        fillDate: shiftDay(expiration, lateBy),
+        today
+      }
+    })
+
+  it('leads with close_date_after_expiration, naming the expiration, whatever today is', () => {
+    fc.assert(
+      fc.property(afterExpiration, (input) => {
+        expect(pmccShortCloseIssues(input)[0]).toEqual({
+          field: 'fillDate',
+          code: 'close_date_after_expiration',
+          message: `Fill date cannot be after the expiration (${input.openShort.expiration})`
         })
       })
     )

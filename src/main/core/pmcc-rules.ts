@@ -479,3 +479,60 @@ export function pmccSubsequentShortIssues({
     )
   ]
 }
+
+// [US-119] Retiring the open short call: Record Expiration and Close Short Early.
+
+/** A retire action needs an open short call — shared by `expirePmccShort` and `closePmccShortEarly`. */
+export const NO_OPEN_SHORT_TO_RETIRE = {
+  code: 'no_open_short_call',
+  message: 'This PMCC has no open short call to retire.'
+} as const satisfies PmccRule
+
+/** Fees are never negative — the code and message US-101's entry and US-115's sale already use. */
+export const FEES_NOT_NEGATIVE = {
+  code: 'must_be_non_negative',
+  message: 'Fees cannot be negative.'
+} as const satisfies PmccRule
+
+/** Record Expiration waits until after the expiration; the message names that date. */
+export const expirationNotPassedMessage = (expiration: string): string =>
+  `Cannot record expiration until after the expiration date (${expiration})`
+
+/** The open short being bought back, the close's fill date and today. */
+export interface PmccShortCloseInput {
+  openShort: Pick<PmccShortCallTerms, 'fillDate' | 'expiration'>
+  fillDate: string
+  /** Eastern valuation date. */
+  today: string
+}
+
+/** The field the close-early rules report on — a real input key, shared with the form. */
+export type PmccShortCloseField = Extract<keyof PmccShortCloseInput, 'fillDate'>
+
+/**
+ * Every broken close-early fill-date rule, in the order `closePmccShortEarly` checks them:
+ * before the short was sold → after its expiration → in the future. A fill after the expiration
+ * is usually in the future too; the expiration issue leads because it is the one the trader
+ * needs. The messages name the bound's date, which the form does not show. ISO dates compare
+ * as strings.
+ */
+export function pmccShortCloseIssues({
+  openShort,
+  fillDate,
+  today
+}: PmccShortCloseInput): PmccIssue<PmccShortCloseField>[] {
+  return [
+    ...issueIf(fillDate < openShort.fillDate, 'fillDate', {
+      code: 'close_date_before_open',
+      message: `Fill date cannot be before the short call was sold (${openShort.fillDate})`
+    }),
+    ...issueIf(fillDate > openShort.expiration, 'fillDate', {
+      code: 'close_date_after_expiration',
+      message: `Fill date cannot be after the expiration (${openShort.expiration})`
+    }),
+    ...issueIf(fillDate > today, 'fillDate', {
+      code: 'cannot_be_future',
+      message: 'Fill date cannot be in the future'
+    })
+  ]
+}
