@@ -84,13 +84,14 @@ export interface CloseEarlyPreviewInput {
   draft: { cost: string; fillDate: string; fees: string }
 }
 
-/** The buyback the draft describes, as the ledger reads a `BUY` leg; null while undecided. */
+/** The buyback the draft describes, as the ledger reads a `BUY` leg; null while undecided. Empty
+ *  fees are $0.00, as `toClosePmccShortPayload` sends them. */
 function buybackContribution(
   { cost, fees }: CloseEarlyPreviewInput['draft'],
   contracts: number
 ): PmccContribution | null {
   const price = parsePositiveInputDecimal(cost)
-  const fee = parseInputDecimal(fees)
+  const fee = parseInputDecimal(fees === '' ? '0' : fees)
   if (price === null || fee === null || fee.isNegative()) return null
   return { side: 'SHORT', cashPerShare: money4(price), contracts, fees: money4(fee) }
 }

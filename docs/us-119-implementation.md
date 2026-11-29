@@ -99,7 +99,7 @@ Each retirement's terminal leg role, action and snapshot trigger come from one m
 database, renderer tests for both sheets, the losing cycle, the advisory with and without a
 close and the disabled confirm, and `e2e/pmcc-retire-short-call.spec.ts` — one test per scenario
 (18 with outline rows). `e2e/pmcc-assignment-risk-alert.spec.ts` S6 now closes US-106's alert
-through the production expiration path.
+through the production Close Short Early path.
 
 ## Flow
 

@@ -16,7 +16,7 @@ import {
   runAlertEvaluation,
   type AlertRow
 } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { localDate, localToday, nyToday } from './dates'
 import {
   disposeHarness,
   launch,
@@ -61,10 +61,19 @@ async function evaluateAt({ app, page }: Harness, prices: Record<string, string>
 
 // ── Seeding ──────────────────────────────────────────────────────────────────
 
+/** The earlier of the local and Eastern days. The PMCC's legs are filled on it so a later fill
+ *  the app checks against its Eastern `today` (S6's buyback) has a valid day whichever side of
+ *  midnight the two clocks are on; it only moves forward, so a later read stays valid. */
+function saleDay(): string {
+  const local = localToday()
+  const eastern = nyToday()
+  return local < eastern ? local : eastern
+}
+
 /** Opens the Background's XYZ PMCC: $80 LEAPS bought at $25, $110 short call sold at $2.00. */
 async function createXyzPmcc(page: Page): Promise<string> {
   const leg = { underlying: 'XYZ', instrumentType: 'CALL' as const, deliverableShares: 100 }
-  const today = localToday()
+  const today = saleDay()
   const result = await page.evaluate((payload) => window.api.createPmccPosition(payload), {
     strategy: 'PMCC' as const,
     ticker: 'XYZ',
@@ -224,11 +233,11 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     const h = await launch('us106-no-short')
     const [positionId, fired] = await openXyzWithAlert(h)
 
-    // [US-119] The trader buys the short back through the real Close Short Early sheet, filled
-    // today (the sheet's default), so the alert closes on the production path.
+    // [US-119] The trader buys the short back through the real Close Short Early sheet, filled on
+    // the sale day, so the alert closes on the production path.
     await openDetail(h.page, positionId)
     await openCloseShortEarlySheet(h.page)
-    await fillCloseShortEarly(h.page, { cost: '0.10' })
+    await fillCloseShortEarly(h.page, { cost: '0.10', fillDate: saleDay() })
     await confirmClose(h.page)
     await evaluateAt(h, { XYZ: '118.80' })
 

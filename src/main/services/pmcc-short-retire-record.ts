@@ -40,20 +40,20 @@ export interface RetirePmccShortOptions {
 
 /** The terminal leg's own terms; its contract and contract count are the open short's, its role
  *  and action the outcome's. */
-export type PmccShortRetireTerms = Pick<
+type PmccShortRetireTerms = Pick<
   LegRecord,
   'premiumPerContract' | 'fillPrice' | 'fillDate' | 'fees'
 >
 
 /** One retirement of the open short: its outcome and the terminal leg it writes, built together
- *  by `retireShort` so the leg's role and action are always the outcome's. */
+ *  by `retireByExpiry` or `retireByBuyback` so the leg's role, action and terms are always the
+ *  outcome's. */
 export interface PmccShortRetirement<O extends PmccRetireOutcome> {
   outcome: O
   leg: PmccShortRetireLeg<O>
 }
 
-/** Retires `openShort` with `outcome` on `terms`, stamped `now`; the leg is not yet written. */
-export function retireShort<O extends PmccRetireOutcome>(
+function retireShort<O extends PmccRetireOutcome>(
   outcome: O,
   openShort: PmccShortLeg,
   terms: PmccShortRetireTerms,
@@ -77,6 +77,47 @@ export function retireShort<O extends PmccRetireOutcome>(
       ...terms
     }
   }
+}
+
+/** `openShort` expiring worthless, stamped `now`: no premium and no fees, on its own expiration
+ *  (US-9's `CC_EXPIRED` shape). The leg is not yet written. */
+export function retireByExpiry(
+  openShort: PmccShortLeg,
+  now: string
+): PmccShortRetirement<'EXPIRED'> {
+  return retireShort(
+    'EXPIRED',
+    openShort,
+    {
+      premiumPerContract: '0.0000',
+      fillPrice: null,
+      fillDate: openShort.expiration,
+      fees: '0.0000'
+    },
+    now
+  )
+}
+
+/** A buyback's decided terms, as 4-dp money strings. */
+export interface PmccShortBuyback {
+  /** Per-share price paid to close; stored as both the premium and the fill price. */
+  costToClose: string
+  fillDate: string
+  fees: string
+}
+
+/** `openShort` bought back on `buyback`, stamped `now`. The leg is not yet written. */
+export function retireByBuyback(
+  openShort: PmccShortLeg,
+  { costToClose, fillDate, fees }: PmccShortBuyback,
+  now: string
+): PmccShortRetirement<'CLOSED'> {
+  return retireShort(
+    'CLOSED',
+    openShort,
+    { premiumPerContract: costToClose, fillPrice: costToClose, fillDate, fees },
+    now
+  )
 }
 
 export interface RetiredCycleInput<O extends PmccRetireOutcome> {

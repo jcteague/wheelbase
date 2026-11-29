@@ -11,7 +11,8 @@ import {
   recordPmccShortRetirement,
   retiredCycleFor,
   retiredCycleLogFields,
-  retireShort,
+  retireByBuyback,
+  retireByExpiry,
   type PmccShortRetirement
 } from './pmcc-short-retire-record'
 import { seedWheelCcOpen, seedXyzPmcc, xyzAtCycle8Open } from './test-fixtures/pmcc-legs'
@@ -22,18 +23,7 @@ const TODAY = '2027-07-19'
 const SEEDED_AT = new Date('2027-07-09T20:00:00.000Z')
 const NOW = '2027-07-19T15:30:00.000Z'
 
-const expiryOf = (short: PmccShortLeg): PmccShortRetirement<'EXPIRED'> =>
-  retireShort(
-    'EXPIRED',
-    short,
-    {
-      premiumPerContract: '0.0000',
-      fillPrice: null,
-      fillDate: '2027-07-16',
-      fees: '0.0000'
-    },
-    NOW
-  )
+const expiryOf = (short: PmccShortLeg): PmccShortRetirement<'EXPIRED'> => retireByExpiry(short, NOW)
 
 /** Seeds `atCycle8Open` and returns its open legs, with cycle 8's open $112 call. */
 function seedCycle8(db: Database.Database): { openLegs: PmccOpenLegs; short: PmccShortLeg } {
@@ -44,15 +34,10 @@ function seedCycle8(db: Database.Database): { openLegs: PmccOpenLegs; short: Pmc
 }
 
 const buybackOf = (short: PmccShortLeg): PmccShortRetirement<'CLOSED'> =>
-  retireShort(
-    'CLOSED',
-    short,
-    { premiumPerContract: '0.5500', fillPrice: '0.5500', fillDate: '2027-07-02', fees: '0.0000' },
-    NOW
-  )
+  retireByBuyback(short, { costToClose: '0.5500', fillDate: '2027-07-02', fees: '0.6500' }, NOW)
 
-describe('retireShort', () => {
-  it('writes an expiry as a SHORT_CALL_EXPIRED leg with action EXPIRE on the open short', () => {
+describe('retireByExpiry and retireByBuyback', () => {
+  it('writes an expiry as a SHORT_CALL_EXPIRED leg on the expiration, at no premium and no fees', () => {
     const db = makeTestDb()
     const { short } = seedCycle8(db)
 
@@ -66,19 +51,31 @@ describe('retireShort', () => {
         strike: '112.0000',
         expiration: '2027-07-16',
         contracts: 1,
+        premiumPerContract: '0.0000',
+        fillPrice: null,
         fillDate: '2027-07-16',
+        fees: '0.0000',
         createdAt: NOW
       }
     })
   })
 
-  it('writes a buyback as a SHORT_CALL_CLOSE leg with action BUY', () => {
+  it('writes a buyback as a SHORT_CALL_CLOSE leg at its cost, fill date and fees', () => {
     const db = makeTestDb()
     const { short } = seedCycle8(db)
 
     expect(buybackOf(short)).toMatchObject({
       outcome: 'CLOSED',
-      leg: { legRole: 'SHORT_CALL_CLOSE', action: 'BUY', fillPrice: '0.5500' }
+      leg: {
+        legRole: 'SHORT_CALL_CLOSE',
+        action: 'BUY',
+        strike: '112.0000',
+        expiration: '2027-07-16',
+        premiumPerContract: '0.5500',
+        fillPrice: '0.5500',
+        fillDate: '2027-07-02',
+        fees: '0.6500'
+      }
     })
   })
 

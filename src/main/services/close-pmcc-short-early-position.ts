@@ -12,7 +12,7 @@ import {
   recordPmccShortRetirement,
   retiredCycleFor,
   retiredCycleLogFields,
-  retireShort,
+  retireByBuyback,
   type RetirePmccShortOptions
 } from './pmcc-short-retire-record'
 
@@ -36,12 +36,7 @@ function recordClose(
     fillDate,
     referenceDate: today
   })
-  const retirement = retireShort(
-    'CLOSED',
-    openShort,
-    { premiumPerContract: costToClose, fillPrice: costToClose, fillDate, fees },
-    now
-  )
+  const retirement = retireByBuyback(openShort, { costToClose, fillDate, fees }, now)
   const cycle = retiredCycleFor(db, { openLegs, retirement, today })
   logger.debug({ positionId, cycle }, 'pmcc_short_close_computed_net')
   const recorded = recordPmccShortRetirement(db, retirement)
