@@ -100,7 +100,7 @@ export function SellPmccShortForm({
         </PmccLegSection>
         <SellPmccShortPreview preview={preview} strike={short.strike} valid={valid} />
         {errors.root?.save ? (
-          <AlertBox variant="error" data-testid="pmcc-sell-short-save-error">
+          <AlertBox variant="error" role="alert" data-testid="pmcc-sell-short-save-error">
             {errors.root.save.message}
           </AlertBox>
         ) : null}

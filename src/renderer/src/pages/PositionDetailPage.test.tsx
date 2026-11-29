@@ -147,12 +147,14 @@ vi.mock('../components/SellPmccShortSheet', async () => {
       leaps,
       ledger,
       previousCycle,
+      previousShortRetiredOn,
       onClose,
       onRecorded
     }: {
       leaps: { strike: string; contracts: number }
       ledger: { leapsCostTotal: string }
       previousCycle: { number: number } | null
+      previousShortRetiredOn: string | null
       onClose: () => void
       onRecorded?: (response: typeof SOLD_RESPONSE) => void
     }) => (
@@ -162,6 +164,7 @@ vi.mock('../components/SellPmccShortSheet', async () => {
         data-leaps-strike={leaps.strike}
         data-leaps-cost={ledger.leapsCostTotal}
         data-previous-cycle={previousCycle?.number ?? 'none'}
+        data-fill-floor={previousShortRetiredOn ?? 'none'}
       >
         <button onClick={() => onRecorded?.(SOLD_RESPONSE)}>record sale</button>
         <button onClick={onClose}>close sell sheet</button>
@@ -276,6 +279,7 @@ const CSP_OPEN_DETAIL = {
   initialNetDebit: null,
   pmccLedger: null,
   pmccOpenLegs: null,
+  pmccShortRetiredOn: null,
   pmccTimeline: null
 }
 
@@ -1217,6 +1221,7 @@ const PMCC_DETAIL: PositionDetail = {
   initialNetDebit: '2300.0000',
   pmccLedger: PMCC_LEDGER,
   pmccOpenLegs: OPEN_LEGS,
+  pmccShortRetiredOn: null,
   pmccTimeline: null
 }
 
@@ -1431,6 +1436,7 @@ const LEAPS_ONLY_DETAIL: PositionDetail = {
   legs: [XYZ_LEAPS],
   pmccLedger: XYZ_LEDGER,
   pmccOpenLegs: { long: XYZ_LEAPS, short: null },
+  pmccShortRetiredOn: '2027-07-16',
   pmccTimeline: { ...XYZ_TIMELINE, cycles: XYZ_TIMELINE.cycles.slice(0, 8) }
 }
 
@@ -1445,9 +1451,10 @@ const sellSheet = (): HTMLElement | null =>
   screen.queryByRole('dialog', { name: 'Sell Short Call' })
 
 describe('PositionDetailPage — Sell Short Call', () => {
-  it('opens the sheet on the live LEAPS, its ledger and the last ended cycle', async () => {
+  it("opens the sheet on the live LEAPS, its ledger, the last ended cycle and the server's fill floor", async () => {
     const user = userEvent.setup()
-    renderPmcc(LEAPS_ONLY_DETAIL)
+    // A floor later than cycle 8's end: the sheet gets the server's date, not the timeline's.
+    renderPmcc({ ...LEAPS_ONLY_DETAIL, pmccShortRetiredOn: '2027-07-18' })
     expect(sellSheet()).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Sell Short Call →' }))
@@ -1456,6 +1463,7 @@ describe('PositionDetailPage — Sell Short Call', () => {
     expect(sheet).toHaveAttribute('data-leaps-strike', '85.0000')
     expect(sheet).toHaveAttribute('data-leaps-cost', '2250.0000')
     expect(sheet).toHaveAttribute('data-previous-cycle', '8')
+    expect(sheet).toHaveAttribute('data-fill-floor', '2027-07-18')
   })
 
   it('opening it closes any other sheet', async () => {

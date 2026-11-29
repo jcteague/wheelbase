@@ -122,6 +122,28 @@ describe('useCallChain', () => {
     })
   })
 
+  it('requests nothing and lists no contracts when the LEAPS expires before the window opens', async () => {
+    mockOptionChain.mockResolvedValue({
+      ok: true,
+      snapshots: [quote(KEEP, '0.30')],
+      nextCursor: null
+    })
+
+    const { result } = renderHook(
+      () =>
+        useCallChain({
+          ticker: 'XYZ',
+          preset: SHORT_PRESET,
+          underlyingPrice: '100.00',
+          bounds: { expirationBefore: '2026-10-04', strikeAbove: '85.0000' }
+        }),
+      { wrapper: makeWrapper() }
+    )
+
+    expect(result.current).toEqual({ status: 'success', contracts: [], error: null })
+    expect(mockOptionChain).not.toHaveBeenCalled()
+  })
+
   it('drops contracts that break the LEAPS bounds', async () => {
     mockOptionChain.mockResolvedValue({
       ok: true,

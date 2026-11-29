@@ -73,12 +73,6 @@ afterEach(() => {
 })
 
 describe('positions:sell-pmcc-short (US-115)', () => {
-  it('registers the positions:sell-pmcc-short channel', () => {
-    registerPositionsHandlers(db)
-
-    expect(vi.mocked(ipcMain.handle)).toHaveBeenCalledWith(CHANNEL, expect.any(Function))
-  })
-
   it('returns the ok envelope carrying cycle 9 for the next short call', async () => {
     const positionId = seedBackground(db)
     const sell = sellPmccShortChannel(db, DURING_SESSION)

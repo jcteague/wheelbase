@@ -336,6 +336,7 @@ export function PositionDetailPage(): React.JSX.Element {
           leaps={pmccOpenLegs.long}
           ledger={pmccLedger}
           previousCycle={lastEndedCycle(data.pmccTimeline)}
+          previousShortRetiredOn={data.pmccShortRetiredOn}
           onClose={handleCloseSellPmccShort}
           onRecorded={handlePmccShortSold}
         />

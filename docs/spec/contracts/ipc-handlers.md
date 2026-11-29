@@ -149,6 +149,7 @@ Handlers are grouped by namespace. Each subsection documents the request payload
     initialNetDebit: string | null  // us-101: PMCC only, 4 dp, recomputed from both entry legs via calculatePmccOpeningDebit; null for a wheel
     pmccLedger: PmccLedgerResult | null  // us-103: PMCC running ledger; null for a wheel or a PMCC with no open long BUY leg
     pmccOpenLegs: PmccOpenLegs | null    // us-104: open LEAPS + open short call; null for a wheel or a PMCC with no LEAPS leg
+    pmccShortRetiredOn: string | null    // us-115: latest fill date of a leg that retired a short call (lastShortRetiredOn); the next sale's fill-date floor, shared by the sell form and the engine; null for a wheel or before any short is retired
   }
 
   PmccOpenLegs {                       // src/main/services/pmcc-ledger.ts

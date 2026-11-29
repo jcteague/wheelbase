@@ -53,19 +53,20 @@ export function useCallChain({
   enabled = true
 }: UseCallChainInput): UseCallChainResult {
   const parsed = tickerSchema.safeParse(ticker)
+  const expirationWindow = chainWindow(preset, new Date(), bounds)
   // No `limit`: the adapter follows every page only when the caller is not paging itself, and a
   // 180+ DTE call window on a liquid name runs well past one 250-contract page.
   const filter: OptionChainFilter = {
     underlying: parsed.success ? parsed.data : ticker,
     type: 'call',
-    ...chainWindow(preset, new Date(), bounds),
+    ...expirationWindow,
     ...strikeBounds(preset, underlyingPrice)
   }
 
   const query = useQuery<OptionChainQuote[], ApiError, OptionChainQuote[], CallChainKey>({
     queryKey: [...marketDataQueryKeys.optionChain(filter), bounds ?? null],
     queryFn: () => getOptionChain(filter),
-    enabled: enabled && parsed.success,
+    enabled: enabled && parsed.success && expirationWindow !== null,
     staleTime: STALE_TIME_MS,
     refetchInterval: POLL_INTERVAL_MS,
     // A re-keyed request for the same underlying (new strike bound, new day) keeps the
@@ -82,5 +83,7 @@ export function useCallChain({
   })
 
   if (!parsed.success) return { status: 'idle', contracts: [], error: null }
+  // An empty window is a settled answer, not a pending one: the picker shows its empty notice.
+  if (expirationWindow === null) return { status: 'success', contracts: [], error: null }
   return { status: query.status, contracts: query.data ?? [], error: query.error }
 }
