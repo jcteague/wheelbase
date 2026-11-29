@@ -31,6 +31,9 @@ export async function launch(label: string): Promise<Harness> {
   const env = buildLaunchEnv(dbPath, { marketStatus: CLOSED_SESSION })
   // Vitest's own flag would silence pino in the child process; the skip checks read its DEBUG lines.
   delete env.VITEST
+  // Pin DEBUG rather than inherit it from the machine's shell or build-time .env, so the skip
+  // checks do not pass or fail depending on who runs them.
+  env.LOG_LEVEL = 'debug'
   const app = await launchElectron(env)
   const lines: string[] = []
   app.process().stdout?.on('data', (chunk: Buffer) => lines.push(...chunk.toString().split('\n')))
