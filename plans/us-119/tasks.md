@@ -339,12 +339,12 @@ Shared files to watch when areas run in parallel:
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint + typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in the new code of `pmcc-cycle.ts`, `pmcc-rules.ts`, `lifecycle.ts`
-- [ ] E2E tests cover every AC (18 of 18; AC-11c after US-115)
-- [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format` — all clean
+- [x] All Red tasks complete (tests written and failing for right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint + typecheck clean)
+- [x] No reproducible, non-equivalent surviving mutant in the new code of `pmcc-cycle.ts`, `pmcc-rules.ts`, `lifecycle.ts`
+- [x] E2E tests cover every AC (18 of 18; AC-11c after US-115)
+- [x] `pnpm test && pnpm lint && pnpm typecheck && pnpm format` — all clean
 - [ ] Open questions 7 and 9 in `research.md` answered by John, or the assumptions confirmed (1–6, 8 and 10 resolved by the options-expert review, John approved 2026-11-22)
-- [ ] `/update-spec us-119` run before the plan directory is removed (supersedes the reserved `PMCC_LEAPS_ONLY` in US-101's ADR and `docs/spec/domain/wheel-lifecycle.md`)
+- [x] `/update-spec us-119` run before the plan directory is removed (supersedes the reserved `PMCC_LEAPS_ONLY` in US-101's ADR and `docs/spec/domain/wheel-lifecycle.md`)
