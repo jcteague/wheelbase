@@ -56,6 +56,16 @@ export async function getStockQuotes(tickers: string[]): Promise<StockQuotesByTi
   return result.quotes as StockQuotesByTicker
 }
 
+/**
+ * [US-119] The underlying's official close on one past session (4-dp, e.g. '114.3000'). The
+ * expiration sheet's assignment advisory is the only reader, so any failure — an `ok: false`
+ * envelope included — reads as no close rather than an error.
+ */
+export async function getStockClose(ticker: string, date: string): Promise<string | null> {
+  const result = await window.api.marketData.stockClose({ ticker, date })
+  return result.ok ? result.close : null
+}
+
 export async function getMarketStatus(): Promise<MarketStatus> {
   const result = await window.api.marketData.marketStatus()
   if (!result.ok) {

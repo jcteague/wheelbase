@@ -221,6 +221,34 @@ export async function sellPmccShort(payload: SellPmccShortPayload): Promise<Sell
   return result
 }
 
+export type ExpirePmccShortPayload = IpcPayload<'expirePmccShort'>
+
+export type ExpirePmccShortResponse = IpcSuccess<'expirePmccShort'>
+
+export async function expirePmccShort(
+  payload: ExpirePmccShortPayload
+): Promise<ExpirePmccShortResponse> {
+  const result = await window.api.expirePmccShort(payload)
+  if (!result.ok) {
+    throwMappedIpcErrors(result.errors)
+  }
+  return result
+}
+
+export type ClosePmccShortEarlyPayload = IpcPayload<'closePmccShortEarly'>
+
+export type ClosePmccShortEarlyResponse = IpcSuccess<'closePmccShortEarly'>
+
+export async function closePmccShortEarly(
+  payload: ClosePmccShortEarlyPayload
+): Promise<ClosePmccShortEarlyResponse> {
+  const result = await window.api.closePmccShortEarly(payload)
+  if (!result.ok) {
+    throwMappedIpcErrors(result.errors)
+  }
+  return result
+}
+
 export type SaveAlertOverridesPayload = IpcPayload<'saveAlertOverrides'>
 
 export type SaveAlertOverridesResponse = IpcSuccess<'saveAlertOverrides'>

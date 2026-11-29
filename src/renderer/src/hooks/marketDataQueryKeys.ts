@@ -13,5 +13,7 @@ export const marketDataQueryKeys = {
   // [US-101] Scoped away from stockQuotes for the same reason: the PMCC picker takes one
   // price snapshot to bound its chain request, and a live tick must not re-key that request.
   underlyingPrice: (symbol: string) => ['market', 'underlying-price', symbol] as const,
-  optionChain: (filter: OptionChainFilter) => ['market', 'option-chain', filter] as const
+  optionChain: (filter: OptionChainFilter) => ['market', 'option-chain', filter] as const,
+  // [US-119] One past session's official close for the expiration sheet's assignment advisory.
+  stockClose: (ticker: string, date: string) => ['market', 'stock-close', ticker, date] as const
 }

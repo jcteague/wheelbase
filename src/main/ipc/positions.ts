@@ -5,10 +5,12 @@ import { handleIpcCall } from './utils'
 import {
   AssignCspPayloadSchema,
   CloseCcPayloadSchema,
+  ClosePmccShortPayloadSchema,
   CloseCspPayloadSchema,
   CreatePmccPositionPayloadSchema,
   ExpireCcPayloadSchema,
   ExpireCspPayloadSchema,
+  ExpirePmccShortPayloadSchema,
   GetPositionPayloadSchema,
   OpenCcPayloadSchema,
   RecordCallAwayPayloadSchema,
@@ -31,6 +33,8 @@ import {
   openCoveredCallPosition
 } from '../services/positions'
 import { closeCoveredCallPosition } from '../services/close-covered-call-position'
+import { closePmccShortEarlyPosition } from '../services/close-pmcc-short-early-position'
+import { expirePmccShortPosition } from '../services/expire-pmcc-short-position'
 import { recordCallAwayPosition } from '../services/record-call-away-position'
 import { rollCspPosition } from '../services/roll-csp-position'
 import { rollCcPosition } from '../services/roll-cc-position'
@@ -64,6 +68,10 @@ export function registerPositionsHandlers(
     getCurrentDate = () => new Date()
   }: { ivrOnDemand?: IvrOnDemand; getCurrentDate?: () => Date } = {}
 ): void {
+  // The Eastern day of the injected clock: what positions:get values the timeline at, and the
+  // `today` the PMCC services judge fill dates and expirations by (US-119 research.md ADR).
+  const easternToday = (): string => etDateOf(getCurrentDate())
+
   ipcMain.handle('positions:list', () => listPositions(db))
 
   ipcMain.handle('positions:create', (_, payload: CreatePositionPayload) =>
@@ -81,7 +89,7 @@ export function registerPositionsHandlers(
   ipcMain.handle('positions:get', (_, payload: unknown) =>
     handleIpcCall('positions_get_unhandled_error', () => {
       const { positionId } = GetPositionPayloadSchema.parse(payload)
-      return getPositionDetail(db, positionId, { valuationDate: etDateOf(getCurrentDate()) })
+      return getPositionDetail(db, positionId, { valuationDate: easternToday() })
     })
   )
 
@@ -178,7 +186,25 @@ export function registerPositionsHandlers(
     'positions_sell_pmcc_short_unhandled_error',
     SellPmccShortPayloadSchema,
     (db, positionId, payload) =>
-      sellPmccShortPosition(db, positionId, payload, { today: etDateOf(getCurrentDate()) })
+      sellPmccShortPosition(db, positionId, payload, { today: easternToday() })
+  )
+
+  registerParsedPositionHandler(
+    db,
+    'positions:expire-pmcc-short',
+    'positions_expire_pmcc_short_unhandled_error',
+    ExpirePmccShortPayloadSchema,
+    (db, positionId, payload) =>
+      expirePmccShortPosition(db, positionId, payload, { today: easternToday() })
+  )
+
+  registerParsedPositionHandler(
+    db,
+    'positions:close-pmcc-short',
+    'positions_close_pmcc_short_unhandled_error',
+    ClosePmccShortPayloadSchema,
+    (db, positionId, payload) =>
+      closePmccShortEarlyPosition(db, positionId, payload, { today: easternToday() })
   )
 
   registerParsedPositionHandler(

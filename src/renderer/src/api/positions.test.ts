@@ -809,6 +809,13 @@ describe('write adapters — pass-through and ok:false → ApiError(400)', () =>
       fillPrice: 1.95,
       fillDate: '2027-07-23',
       fees: 0
+    }),
+    adapterCase('expirePmccShort', positionsApi.expirePmccShort, { positionId }),
+    adapterCase('closePmccShortEarly', positionsApi.closePmccShortEarly, {
+      positionId,
+      costToClosePerContract: 0.55,
+      fillDate: '2027-04-02',
+      fees: 0
     })
   ]
 

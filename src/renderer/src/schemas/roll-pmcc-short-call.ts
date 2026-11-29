@@ -5,14 +5,14 @@ import { z } from 'zod'
 import { pmccShortRollIssues, type PmccShortRollContext } from '../../../main/core/pmcc-rules'
 import type { RollPmccShortCallPayload } from '../api/positions'
 import { parseInputDecimal } from '../lib/decimal-input'
-import { decidedDate, inputToNumber, isoDateSchema, moneySchema } from './common'
+import { costToCloseSchema, decidedDate, inputToNumber, isoDateSchema, moneySchema } from './common'
 
 /** The open short and its LEAPS — the facts the cross-field rules judge the replacement by. */
 export type RollPmccShortCallContext = PmccShortRollContext
 
 // Named with the IPC payload's keys, so a server field error lands on the input of the same name.
 const rollPmccShortCallObjectSchema = z.object({
-  costToClosePerContract: moneySchema('Cost to close must be greater than zero', (v) => v > 0),
+  costToClosePerContract: costToCloseSchema,
   newStrike: moneySchema('Strike must be positive', (v) => v > 0),
   newPremiumPerContract: moneySchema('Replacement premium must be greater than zero', (v) => v > 0),
   newExpiration: isoDateSchema,

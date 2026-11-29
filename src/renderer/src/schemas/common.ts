@@ -38,5 +38,11 @@ export const moneySchema = (message: string, test: (value: number) => boolean): 
     return parsed !== null && test(parsed.toNumber())
   }, message)
 
+/** A short call's per-share buyback price — the roll's and the close-early's, with the engine's message. */
+export const costToCloseSchema = moneySchema(
+  'Cost to close must be greater than zero',
+  (v) => v > 0
+)
+
 /** A validated form input as the number an IPC payload carries (`NaN` only if unvalidated). */
 export const inputToNumber = (value: string): number => parseInputDecimal(value)?.toNumber() ?? NaN
