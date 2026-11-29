@@ -29,6 +29,9 @@ type SellPmccShortSheetProps = {
   ledger: PmccLedgerTotals
   /** The last ended short-call cycle; `null` before the first short is retired. */
   previousCycle: PmccEndedCycle | null
+  /** The fill-date floor: the server's latest short retirement (`positions:get`'s
+   *  `pmccShortRetiredOn`), so the form and the engine reject the same dates. */
+  previousShortRetiredOn: string | null
   today?: string
   onClose: () => void
   /** Told once the sale is recorded, while the sheet shows its success view. */
@@ -66,6 +69,7 @@ export function SellPmccShortSheet({
   leaps,
   ledger,
   previousCycle,
+  previousShortRetiredOn,
   today = newYorkToday(),
   onClose,
   onRecorded
@@ -78,7 +82,7 @@ export function SellPmccShortSheet({
       fillDate: leaps.fillDate,
       contracts: leaps.contracts
     },
-    previousShortRetiredOn: previousCycle?.endedOn ?? null,
+    previousShortRetiredOn,
     today
   })
   const leapsDelta = useLeapsDelta(ticker, leaps)

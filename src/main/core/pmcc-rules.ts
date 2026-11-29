@@ -398,13 +398,17 @@ export const SHORT_CALL_ALREADY_OPEN = {
 } as const satisfies PmccRule
 
 /** A short call cannot cover more contracts than the LEAPS holds; the message names that count. */
-export const exceedsLeapsContracts = (leapsContracts: number): PmccRule => ({
+export const exceedsLeapsContracts = (
+  leapsContracts: number
+): PmccRule & { code: 'exceeds_leaps_contracts' } => ({
   code: 'exceeds_leaps_contracts',
   message: `Cannot sell more short calls than LEAPS contracts held (${leapsContracts}).`
 })
 
 /** The next short call cannot be filled before the previous one was retired; names that day. */
-export const beforePreviousShortRetired = (retiredOn: string): PmccRule => ({
+export const beforePreviousShortRetired = (
+  retiredOn: string
+): PmccRule & { code: 'before_previous_short' } => ({
   code: 'before_previous_short',
   message: `Fill date cannot be before the previous short call was retired (${retiredOn}).`
 })

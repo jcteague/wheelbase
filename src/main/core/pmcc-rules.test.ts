@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  beforePreviousShortRetired,
+  exceedsLeapsContracts,
   EXPIRATION_NOT_AFTER_FILL,
   latestFillDate,
   leapsStrikeNotBelowShortMessage,
@@ -10,7 +12,6 @@ import {
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   ROLL_NO_CHANGE,
-  SHORT_CALL_ALREADY_OPEN,
   SHORT_NOT_BEFORE_LONG,
   shortExpiresBeforeLeaps,
   shortStrikeAboveLeaps,
@@ -828,11 +829,11 @@ describe('pmccFillDateFloor', () => {
   })
 })
 
-describe('SHORT_CALL_ALREADY_OPEN', () => {
-  it('tells the trader to roll the open short call instead', () => {
-    expect(SHORT_CALL_ALREADY_OPEN).toEqual({
-      code: 'short_call_already_open',
-      message: 'This PMCC already has an open short call — roll it instead.'
-    })
+describe('value-carrying rule builders', () => {
+  it('keep their fixed code as a literal type, like the constant rules beside them', () => {
+    expectTypeOf(exceedsLeapsContracts(3).code).toEqualTypeOf<'exceeds_leaps_contracts'>()
+    expectTypeOf(
+      beforePreviousShortRetired('2027-07-16').code
+    ).toEqualTypeOf<'before_previous_short'>()
   })
 })

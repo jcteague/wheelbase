@@ -43,13 +43,14 @@ type SheetProps = React.ComponentProps<typeof SellPmccShortSheet>
 
 type SheetOverrides = {
   today?: string | null
-} & Partial<Pick<SheetProps, 'leaps' | 'ledger' | 'previousCycle'>>
+} & Partial<Pick<SheetProps, 'leaps' | 'ledger' | 'previousCycle' | 'previousShortRetiredOn'>>
 
 function renderSheet({
   today = TODAY,
   leaps = XYZ_LEAPS,
   ledger = XYZ_LEDGER,
-  previousCycle = xyzCycle8()
+  previousCycle = xyzCycle8(),
+  previousShortRetiredOn = '2027-07-16'
 }: SheetOverrides = {}): void {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
@@ -62,6 +63,7 @@ function renderSheet({
         leaps={leaps}
         ledger={ledger}
         previousCycle={previousCycle}
+        previousShortRetiredOn={previousShortRetiredOn}
         today={today ?? undefined}
         onClose={onClose}
         onRecorded={onRecorded}
@@ -141,7 +143,7 @@ describe('SellPmccShortSheet — dialog', () => {
     try {
       renderSheet({ today: null })
       expect(screen.getByLabelText('Fill date')).toHaveValue('2027-07-23')
-      expect(screen.getByTestId('pmcc-sell-short-coverage')).toHaveTextContent('182 DTE')
+      expect(screen.getByRole('group', { name: 'Coverage' })).toHaveTextContent('182 DTE')
     } finally {
       vi.useRealTimers()
     }
@@ -167,7 +169,7 @@ describe('SellPmccShortSheet — dialog', () => {
     renderSheet()
 
     await waitFor(() =>
-      expect(screen.getByTestId('pmcc-sell-short-coverage')).toHaveTextContent(
+      expect(screen.getByRole('group', { name: 'Coverage' })).toHaveTextContent(
         '$85.00 · 2028-01-21 · 182 DTE · Δ 0.81'
       )
     )
@@ -177,7 +179,7 @@ describe('SellPmccShortSheet — dialog', () => {
     renderSheet({ leaps: { ...XYZ_LEAPS, strike: '0.0000' } })
 
     await waitFor(() =>
-      expect(screen.getByTestId('pmcc-sell-short-coverage')).toHaveTextContent(
+      expect(screen.getByRole('group', { name: 'Coverage' })).toHaveTextContent(
         '$0.00 · 2028-01-21 · 182 DTE · Δ —'
       )
     )
@@ -186,7 +188,7 @@ describe('SellPmccShortSheet — dialog', () => {
 
 describe('SellPmccShortSheet — without a previous cycle', () => {
   it('accepts a fill after the LEAPS fill when no short call has ended', async () => {
-    renderSheet({ previousCycle: null })
+    renderSheet({ previousCycle: null, previousShortRetiredOn: null })
     const user = userEvent.setup()
     const fillDate = screen.getByLabelText('Fill date')
     await user.clear(fillDate)
@@ -202,8 +204,24 @@ describe('SellPmccShortSheet — without a previous cycle', () => {
     })
     await enterNextShort()
 
-    expect(screen.getByTestId('pmcc-sell-short-recovered')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Premium recovered after:' })).toHaveTextContent(
       'Premium recovered after: — (from —)'
+    )
+  })
+})
+
+describe('SellPmccShortSheet — fill-date floor', () => {
+  it('holds the fill to the last retirement the server knows, not the last ended cycle', async () => {
+    // A short closed 2027-07-18 that the timeline could not attribute to a cycle: cycle 8 still
+    // reads as the last ended one (2027-07-16), but the server counts the later date.
+    renderSheet({ previousShortRetiredOn: '2027-07-18' })
+    const user = userEvent.setup()
+    const fillDate = screen.getByLabelText('Fill date')
+    await user.clear(fillDate)
+    await user.type(fillDate, '2027-07-17')
+
+    expect(errorBeside('Fill date')).toHaveTextContent(
+      'Fill date cannot be before the previous short call was retired (2027-07-18).'
     )
   })
 })
@@ -242,7 +260,7 @@ describe('SellPmccShortSheet — submit', () => {
 
     expect(await screen.findByText('PMCC updated')).toBeInTheDocument()
     expect(screen.getByText('Cycle 9 opened')).toBeInTheDocument()
-    expect(screen.getByTestId('pmcc-sell-short-success')).toHaveTextContent(
+    expect(screen.getByRole('group', { name: 'Cycle 9 opened' })).toHaveTextContent(
       'Cost basis$6.55 / share'
     )
     expect(onRecorded).toHaveBeenCalledWith(expect.objectContaining({ cycleNumber: 9 }))
@@ -274,7 +292,8 @@ describe('SellPmccShortSheet — server errors', () => {
 
     await waitFor(() => expect(errorBeside(label)).toHaveTextContent(message))
     expectEntriesKept()
-    expect(screen.queryByTestId('pmcc-sell-short-save-error')).not.toBeInTheDocument()
+    // The field's alert is the only one: no save alert beside it.
+    expect(screen.getAllByRole('alert')).toEqual([errorBeside(label)])
     expect(onRecorded).not.toHaveBeenCalled()
   })
 
@@ -286,7 +305,7 @@ describe('SellPmccShortSheet — server errors', () => {
     })
     await submitNextShort()
 
-    const alert = await screen.findByTestId('pmcc-sell-short-save-error')
+    const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(message)
     expect(alert).not.toHaveTextContent(SAVE_FAILED)
     expectEntriesKept()
@@ -301,7 +320,7 @@ describe('SellPmccShortSheet — server errors', () => {
     })
     await submitNextShort()
 
-    expect(await screen.findByTestId('pmcc-sell-short-save-error')).toHaveTextContent(SAVE_FAILED)
+    expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_FAILED)
     expectEntriesKept()
     expect(record()).toBeEnabled()
     expect(screen.queryByText('PMCC updated')).not.toBeInTheDocument()

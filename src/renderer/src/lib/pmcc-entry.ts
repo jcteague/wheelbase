@@ -130,12 +130,13 @@ export function deriveChainNotice({
 const isoDay = (date: Date): string => format(date, 'yyyy-MM-dd')
 
 /** The preset's expiration window; with `bounds`, it ends no later than the day before the
- *  LEAPS expires, so the request never pages through contracts the LEAPS cannot cover. */
+ *  LEAPS expires, so the request never pages through contracts the LEAPS cannot cover. `null`
+ *  when that day falls before the window opens: no contract the LEAPS covers is in it. */
 export function chainWindow(
   preset: LegPreset,
   today: Date,
   bounds?: ShortCallChainBounds
-): { expirationFrom: string; expirationTo?: string } {
+): { expirationFrom: string; expirationTo?: string } | null {
   const expirationFrom = isoDay(addDays(today, preset.dteMin))
   const ends = [
     preset.dteMax === null ? undefined : isoDay(addDays(today, preset.dteMax)),
@@ -143,7 +144,8 @@ export function chainWindow(
   ].filter((end): end is string => end !== undefined)
   // ISO days sort as strings: the earlier end wins.
   const [expirationTo] = ends.sort()
-  return expirationTo === undefined ? { expirationFrom } : { expirationFrom, expirationTo }
+  if (expirationTo === undefined) return { expirationFrom }
+  return expirationTo < expirationFrom ? null : { expirationFrom, expirationTo }
 }
 
 /** Halves the chain request when the underlying's price is known (the 250-contract page cap). */

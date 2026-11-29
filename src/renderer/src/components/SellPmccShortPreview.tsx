@@ -1,5 +1,6 @@
 // [US-115] The `After this sale` card: credit and DTE, the ledger from → to, and the strike's
 // place against the effective share cost after the sale — the green margin or the gold advisory.
+import { useId } from 'react'
 import { fmtMoney, fmtPct1 } from '../lib/format'
 import { shortfallWarningText } from '../lib/pmcc-roll'
 import {
@@ -31,12 +32,17 @@ type PreviewLineProps = {
 }
 
 function PreviewLine({ testId, label, value, highlight }: PreviewLineProps): React.JSX.Element {
+  const labelId = useId()
   return (
     <div
+      role="group"
+      aria-labelledby={labelId}
       data-testid={testId}
       className={`flex justify-between gap-3 text-xs ${highlight ? 'bg-gradient-to-r from-wb-gold-subtle to-transparent py-1' : ''}`}
     >
-      <span className="text-wb-text-muted">{label}</span>{' '}
+      <span id={labelId} className="text-wb-text-muted">
+        {label}
+      </span>{' '}
       <span className="text-right">{value}</span>
     </div>
   )
@@ -92,7 +98,12 @@ export function SellPmccShortPreview({
 }: SellPmccShortPreviewProps): React.JSX.Element {
   return (
     <SectionCard header="After this sale" headerVariant="emphasized">
-      <div data-testid="pmcc-sell-short-preview" className="flex flex-col gap-1.5 p-4">
+      <div
+        role="group"
+        aria-label="After this sale"
+        data-testid="pmcc-sell-short-preview"
+        className="flex flex-col gap-1.5 p-4"
+      >
         {preview === null ? (
           <span className="text-center text-xs text-wb-text-muted">
             Enter a strike, expiration and sale price to preview this sale.

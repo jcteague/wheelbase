@@ -271,6 +271,13 @@ describe('sellPmccShortPosition — sell the next short call (US-115)', () => {
   })
 
   it('defaults the fill date to today when fillDate is omitted', () => {
+    // The snapshot's time of day comes from the clock; pinned from local fields so the literal
+    // below holds in any timezone.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2027, 6, 23, 15, 30))
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
@@ -280,7 +287,7 @@ describe('sellPmccShortPosition — sell the next short call (US-115)', () => {
     })
 
     expect(shortLeg.fillDate).toBe('2027-07-23')
-    expect(snapshot.snapshotAt.startsWith('2027-07-23T')).toBe(true)
+    expect(snapshot.snapshotAt).toBe('2027-07-23T15:30:00.000Z')
   })
 
   it('makes the new leg the open short call getPosition reports', () => {

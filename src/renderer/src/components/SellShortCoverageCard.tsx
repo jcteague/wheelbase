@@ -23,6 +23,8 @@ export function SellShortCoverageCard({
   return (
     <SectionCard header="Coverage" headerVariant="emphasized">
       <div
+        role="group"
+        aria-label="Coverage"
         data-testid="pmcc-sell-short-coverage"
         className="flex flex-col gap-1 px-4 py-3 font-wb-mono text-xs"
       >

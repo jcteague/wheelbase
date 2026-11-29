@@ -65,6 +65,7 @@ const baseDetail: PositionDetail = {
   initialNetDebit: null,
   pmccLedger: null,
   pmccOpenLegs: null,
+  pmccShortRetiredOn: null,
   pmccTimeline: null
 }
 

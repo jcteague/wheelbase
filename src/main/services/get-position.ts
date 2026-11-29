@@ -17,7 +17,7 @@ import type {
 import { activeLegSubquery } from './active-leg-sql'
 import { readLegs } from './leg-rows'
 import { pmccEntryDebit } from './pmcc-opening-legs'
-import { pmccLedgerFromLegs, pmccOpenLegs } from './pmcc-ledger'
+import { lastShortRetiredOn, pmccLedgerFromLegs, pmccOpenLegs } from './pmcc-ledger'
 import { pmccTimelineFromLegs } from './pmcc-timeline'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
@@ -116,12 +116,16 @@ function mapLatestSnapshot(row: PositionRow): CostBasisSnapshotRecord | null {
   }
 }
 
-type PmccFields = Pick<GetPositionResult, 'initialNetDebit' | 'pmccLedger' | 'pmccOpenLegs'>
+type PmccFields = Pick<
+  GetPositionResult,
+  'initialNetDebit' | 'pmccLedger' | 'pmccOpenLegs' | 'pmccShortRetiredOn'
+>
 
 const NO_PMCC_FIELDS: PmccFields = {
   initialNetDebit: null,
   pmccLedger: null,
-  pmccOpenLegs: null
+  pmccOpenLegs: null,
+  pmccShortRetiredOn: null
 }
 
 /** The fields only a PMCC carries, each derived from its legs; all null for a wheel. */
@@ -130,7 +134,8 @@ function pmccFields(position: PositionRecord, legs: LegRecord[]): PmccFields {
   return {
     initialNetDebit: pmccEntryDebit(legs)?.total ?? null,
     pmccLedger: pmccLedgerFromLegs(legs),
-    pmccOpenLegs: pmccOpenLegs(legs)
+    pmccOpenLegs: pmccOpenLegs(legs),
+    pmccShortRetiredOn: lastShortRetiredOn(legs)
   }
 }
 
