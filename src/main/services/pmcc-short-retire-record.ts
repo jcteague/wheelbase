@@ -47,11 +47,10 @@ type PmccShortRetireTerms = Pick<
 
 /** One retirement of the open short: its outcome and the terminal leg it writes, built together
  *  by `retireByExpiry` or `retireByBuyback` so the leg's role, action and terms are always the
- *  outcome's. */
-export interface PmccShortRetirement<O extends PmccRetireOutcome> {
-  outcome: O
-  leg: PmccShortRetireLeg<O>
-}
+ *  outcome's. Distributes over a union of outcomes, so no outcome can carry another's leg. */
+export type PmccShortRetirement<O extends PmccRetireOutcome> = {
+  [K in O]: { outcome: K; leg: PmccShortRetireLeg<K> }
+}[O]
 
 function retireShort<O extends PmccRetireOutcome>(
   outcome: O,

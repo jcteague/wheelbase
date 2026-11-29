@@ -4,6 +4,8 @@
 
 import type Database from 'better-sqlite3'
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { PmccRetireOutcome } from '../core/pmcc-cycle'
+import type { LegRecord, PmccShortRetireLeg } from '../schemas'
 import { makeTestDb } from '../test-utils'
 import { loadPmccRollContext } from './pmcc-roll-record'
 import type { PmccOpenLegs, PmccShortLeg } from './pmcc-ledger'
@@ -77,6 +79,15 @@ describe('retireByExpiry and retireByBuyback', () => {
         fees: '0.6500'
       }
     })
+  })
+
+  it('pairs every leg with its own outcome, also across the union of outcomes', () => {
+    type ExpiryWithBuybackLeg = { outcome: 'EXPIRED'; leg: PmccShortRetireLeg<'CLOSED'> }
+    type CloseRoleExpireAction = LegRecord & { legRole: 'SHORT_CALL_CLOSE'; action: 'EXPIRE' }
+
+    expectTypeOf<ExpiryWithBuybackLeg>().not.toExtend<PmccShortRetirement<PmccRetireOutcome>>()
+    expectTypeOf<CloseRoleExpireAction>().not.toExtend<PmccShortRetireLeg<PmccRetireOutcome>>()
+    expectTypeOf<PmccShortRetirement<'CLOSED'>>().toExtend<PmccShortRetirement<PmccRetireOutcome>>()
   })
 
   it('types each leg by its outcome', () => {

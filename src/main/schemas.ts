@@ -667,9 +667,11 @@ export const PMCC_SHORT_RETIREMENT = {
 /** The role, action and snapshot trigger of one retirement outcome. */
 export type PmccShortRetirementKind<O extends PmccRetireOutcome> = (typeof PMCC_SHORT_RETIREMENT)[O]
 
-/** The terminal leg a retirement writes on the open short, typed by its outcome. */
-export type PmccShortRetireLeg<O extends PmccRetireOutcome> = LegRecord &
-  Pick<PmccShortRetirementKind<O>, 'legRole' | 'action'>
+/** The terminal leg a retirement writes on the open short, typed by its outcome. Distributes over
+ *  a union of outcomes, so each leg keeps its own outcome's role and action. */
+export type PmccShortRetireLeg<O extends PmccRetireOutcome> = {
+  [K in O]: LegRecord & Pick<PmccShortRetirementKind<K>, 'legRole' | 'action'>
+}[O]
 
 /** The terminal leg just written, the snapshot and ledger from `appendPmccSnapshot`, and what the
  *  retired cycle netted (null when no timeline cycle holds the short). The phase stays
