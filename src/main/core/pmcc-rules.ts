@@ -458,7 +458,7 @@ export function pmccSubsequentShortIssues({
     // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
     ...issueIf(expiration !== undefined && expiration < today, 'expiration', EXPIRED_CONTRACT),
     ...issueIf(
-      // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
+      // Stryker disable next-line ConditionalExpression,LogicalOperator: equivalent — the guards only narrow the types; comparing undefined with `<=` is already false, so dropping a guard or writing `guard || guard` changes nothing. Stryker disables per line, so this also hides the non-equivalent `guards || comparison` mutant, which the accept cases kill
       expiration !== undefined && fillDate !== undefined && expiration <= fillDate,
       'expiration',
       EXPIRATION_NOT_AFTER_FILL
