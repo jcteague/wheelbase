@@ -156,7 +156,7 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 1 Green ✓, Area 3 Green ✓, Area 4 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/services/expire-pmcc-short-position.test.ts`, `src/main/services/close-pmcc-short-early-position.test.ts` _(depends on: Areas 3 and 4 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/services/expire-pmcc-short-position.test.ts`, `src/main/services/close-pmcc-short-early-position.test.ts` _(depends on: Areas 3 and 4 Green ✓)_
   - Seed the two cut-off XYZ fixtures (`data-model.md` § 9) into `makeTestDb`
   - Test cases (full list in `plan.md` Area 5 Red):
     - expire at `today: '2027-07-19'`: the exact `SHORT_CALL_EXPIRED` row, one `PMCC_SHORT_EXPIRED` snapshot at `8.5000`, `pmccOpenLegs(...).short === null`, `positions` row byte-identical, `cycle` literal; timeline afterwards has cycle 8 `ENDED`/`EXPIRED` and `summary.open === null`
@@ -165,12 +165,12 @@ Shared files to watch when areas run in parallel:
     - `appendPmccSnapshot` throwing after `insertLegRow` leaves no leg
     - INFO `pmcc_short_expired` / `pmcc_short_closed_early` with cycle net; INFO `*_rejected` with field and code; DEBUG payload / checkpoints
   - Run `pnpm test src/main/services/expire-pmcc-short src/main/services/close-pmcc-short` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/services/pmcc-short-retire-record.ts`, `src/main/services/expire-pmcc-short-position.ts`, `src/main/services/close-pmcc-short-early-position.ts` _(depends on: Area 5 Red ✓)_
+- [x] **[Green]** Implement — `src/main/services/pmcc-short-retire-record.ts`, `src/main/services/expire-pmcc-short-position.ts`, `src/main/services/close-pmcc-short-early-position.ts` _(depends on: Area 5 Red ✓)_
   - `recordPmccShortRetirement(db, { positionId, leg, triggerEvent, eventDate, now })`: `insertLegRow` + `appendPmccSnapshot` in one `db.transaction`
   - `retiredCycleFor(db, positionId, openShort, outcome, endedOn, contribution, today)`: pre-write `getPositionDetail` timeline → `findOpenCycle` → `retireCycle` or `null`
   - `expirePmccShortPosition(db, positionId, payload, { today, now })` and `closePmccShortEarlyPosition(...)`: `loadPmccRollContext` → `logPmccRollRejection` around the engine → leg terms → `retiredCycleFor` → record → INFO → result. No `positions` write
   - Run `pnpm test src/main/services` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 5 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 5 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Rename `loadPmccRollContext` / `logPmccRollRejection` only if it pays for touching US-104 / US-105
   - Run `pnpm test && pnpm lint && pnpm typecheck`
@@ -179,13 +179,13 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 4 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/services/market-data.test.ts`, `src/main/ipc/market-data.test.ts` _(depends on: Area 4 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/services/market-data.test.ts`, `src/main/ipc/market-data.test.ts` _(depends on: Area 4 Green ✓)_
   - Test cases: fake series close 114.3 on 2027-07-16 → `{ close: '114.3000' }` and the exact `getStockDailyBars` call; no bar → `null`; provider throws → `null` + one WARN `market_data_stock_close_failed`; handler `{ ok: true, close }` and the bad-date envelope
   - Run `pnpm test src/main/services/market-data.test.ts src/main/ipc/market-data.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/services/market-data.ts`, `src/main/ipc/market-data.ts` _(depends on: Area 6 Red ✓)_
+- [x] **[Green]** Implement — `src/main/services/market-data.ts`, `src/main/ipc/market-data.ts` _(depends on: Area 6 Red ✓)_
   - `fetchStockClose(provider, ticker, date): Promise<StockCloseResult>`; `market-data:stock-close` in `registerMarketDataHandlers` via `handleIpcCall('market_data_stock_close_unhandled_error', …)`
   - Run `pnpm test src/main/services/market-data.test.ts src/main/ipc/market-data.test.ts` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 6 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 6 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 

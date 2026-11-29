@@ -3,6 +3,7 @@ import {
   GetOptionChainPayloadSchema,
   GetOptionSnapshotPayloadSchema,
   GetOptionSnapshotsPayloadSchema,
+  GetStockClosePayloadSchema,
   GetStockQuotesPayloadSchema,
   SetStockQuoteTickersPayloadSchema
 } from '../schemas'
@@ -13,6 +14,7 @@ import {
 } from '../integrations/market-data-provider'
 import { fakeStockTickSubject } from '../integrations/fake-market-data'
 import {
+  fetchStockClose,
   fetchStockQuotes,
   fetchOptionSnapshots,
   restartStockQuoteStream,
@@ -45,6 +47,13 @@ export function registerMarketDataHandlers(
       const { tickers } = GetStockQuotesPayloadSchema.parse(payload)
       const quotes = await fetchStockQuotes(getProvider(), tickers)
       return { quotes }
+    })
+  )
+
+  ipcMain.handle('market-data:stock-close', (_, payload: unknown) =>
+    handleIpcCall('market_data_stock_close_unhandled_error', async () => {
+      const { ticker, date } = GetStockClosePayloadSchema.parse(payload)
+      return fetchStockClose(getProvider(), ticker, date)
     })
   )
 

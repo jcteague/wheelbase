@@ -7,6 +7,8 @@ import {
   type StreamError
 } from '../integrations/market-data-provider'
 import { logger } from '../logger'
+import type { StockCloseResult } from '../schemas'
+import { money4 } from '../../shared/decimal-text'
 
 export type IpcStockQuote = {
   price: string
@@ -85,6 +87,28 @@ export async function fetchOptionSnapshots(
   )
   if (unavailable) return { snapshots: {}, unavailable: true }
   return { snapshots: Object.fromEntries(found), unavailable: false }
+}
+
+/**
+ * The underlying's official close on one past session, for the expiration sheet's assignment
+ * advisory. Advisory only, so every provider failure degrades to `close: null`.
+ */
+export async function fetchStockClose(
+  provider: Pick<MarketDataProvider, 'getStockDailyBars'>,
+  ticker: string,
+  date: string
+): Promise<StockCloseResult> {
+  logger.debug({ ticker, date }, 'market_data_stock_close_request')
+  try {
+    const bars = await provider.getStockDailyBars({ symbol: ticker, start: date, end: date })
+    const bar = bars.find((b) => b.date === date)
+    const close = bar ? money4(bar.close) : null
+    logger.debug({ ticker, date, bars: bars.length, close }, 'market_data_stock_close_result')
+    return { close }
+  } catch (err) {
+    logger.warn({ ticker, date, err }, 'market_data_stock_close_failed')
+    return { close: null }
+  }
 }
 
 export async function subscribeToStockQuotes(

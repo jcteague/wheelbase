@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto'
 import type { CreatePmccPositionPayload, LegRecord, PmccTriggerEvent } from '../../schemas'
 import { insertLegRow } from '../leg-rows'
 import { appendPmccSnapshot } from '../pmcc-ledger'
+import { insertPosition } from '../position-rows'
+import { seedPmccPosition } from '../test-pmcc-seed'
 
 export type DayFn = (offset: number) => string
 
@@ -342,6 +344,113 @@ export function xyzBackgroundWithoutCycle9(positionId: string): LegRecord[] {
     ),
     expire('112.0000', '2027-07-16')
   ]
+}
+
+/** [US-119] The Background (cycle 9 removed) cut to the legs filled on or before `lastDay`. */
+const xyzBackgroundThrough = (positionId: string, lastDay: string): LegRecord[] =>
+  xyzBackgroundWithoutCycle9(positionId).filter((leg) => leg.fillDate <= lastDay)
+
+/**
+ * [US-119] `atCycle8Open` (plans/us-119/data-model.md § 9): every Background leg through the
+ * 2027-07-09 LEAPS roll, so cycle 8's $112 · 2027-07-16 call (sold 2027-06-22 at $2.40) is still
+ * open against the $85 · 2028-01-21 LEAPS. Basis $8.50 / share.
+ */
+export const xyzAtCycle8Open = (positionId: string): LegRecord[] =>
+  xyzBackgroundThrough(positionId, '2027-07-09')
+
+/**
+ * [US-119] `atCycle5Open` (plans/us-119/data-model.md § 9): every Background leg through cycle 5's
+ * sale, so its $114 · 2027-04-16 call (sold 2027-03-15 at $2.20) is open against the
+ * $80 · 2027-09-17 LEAPS. Basis $16.35 / share.
+ */
+export const xyzAtCycle5Open = (positionId: string): LegRecord[] =>
+  xyzBackgroundThrough(positionId, '2027-03-15')
+
+/** [US-119] Seeds a PMCC on XYZ with exactly `legs` (US-109's test seed). Returns its id. */
+export function seedXyzPmcc(db: Database.Database, legs: LegRecord[], seededAt: Date): string {
+  return seedPmccPosition(db, { ticker: 'XYZ', closedDate: null, legs }, seededAt).positionId
+}
+
+const countPositionRows = (
+  db: Database.Database,
+  table: 'legs' | 'cost_basis_snapshots',
+  positionId: string
+): number =>
+  (
+    db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE position_id = ?`).get(positionId) as {
+      n: number
+    }
+  ).n
+
+/** [US-119] A position's leg and snapshot row counts: what a rejected write must leave as is. */
+export function pmccRowCounts(
+  db: Database.Database,
+  positionId: string
+): { legs: number; snapshots: number } {
+  return {
+    legs: countPositionRows(db, 'legs', positionId),
+    snapshots: countPositionRows(db, 'cost_basis_snapshots', positionId)
+  }
+}
+
+/**
+ * [US-119] A wheel position in CC_OPEN (CSP sold, assigned, covered call sold), written as rows
+ * with no lifecycle or clock, for the PMCC services' phase guard. Returns the position id.
+ */
+export function seedWheelCcOpen(db: Database.Database, now: string): string {
+  const positionId = randomUUID()
+  insertPosition(db, {
+    id: positionId,
+    ticker: 'AAPL',
+    strategyType: 'WHEEL',
+    phase: 'CC_OPEN',
+    openedDate: '2027-03-01',
+    accountId: null,
+    notes: null,
+    thesis: null,
+    now
+  })
+  const wheelLeg = (fields: LegFields, seq: number): LegRecord =>
+    makePmccLeg(positionId, fields, seq)
+  insertLegs(db, [
+    wheelLeg(
+      {
+        legRole: 'CSP_OPEN',
+        action: 'SELL',
+        instrumentType: 'PUT',
+        strike: '180.0000',
+        expiration: '2027-03-19',
+        fillDate: '2027-03-01',
+        premiumPerContract: '3.5000'
+      },
+      0
+    ),
+    wheelLeg(
+      {
+        legRole: 'ASSIGN',
+        action: 'ASSIGN',
+        instrumentType: 'PUT',
+        strike: '180.0000',
+        expiration: '2027-03-19',
+        fillDate: '2027-03-19',
+        premiumPerContract: '0.0000',
+        fillPrice: null
+      },
+      0
+    ),
+    wheelLeg(
+      {
+        legRole: 'CC_OPEN',
+        action: 'SELL',
+        strike: '182.0000',
+        expiration: '2027-04-16',
+        fillDate: '2027-03-22',
+        premiumPerContract: '2.3000'
+      },
+      0
+    )
+  ])
+  return positionId
 }
 
 /** Writes fixture legs straight into `legs`, as a consumer story's service would. */

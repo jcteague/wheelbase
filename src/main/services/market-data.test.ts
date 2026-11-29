@@ -2,14 +2,21 @@ import { Subject } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   MarketDataError,
+  type DailyBar,
   type MarketDataProvider,
   type OptionSnapshot,
   type StockQuote,
   type StreamError,
   type StreamEvent
 } from '../integrations/market-data-provider'
+import {
+  FakeMarketDataProvider,
+  setFakeIvSeries,
+  type FakeIvSeriesFixture
+} from '../integrations/fake-market-data'
 import { logger } from '../logger'
 import {
+  fetchStockClose,
   newStreamState,
   restartStockQuoteStream,
   subscribeToStockQuotes,
@@ -184,5 +191,95 @@ describe('restartStockQuoteStream', () => {
 
     expect(state.connected).toBe(false)
     expect(warnSpy).toHaveBeenCalled()
+  })
+})
+
+describe('fetchStockClose', () => {
+  const EXPIRATION = '2027-07-16'
+  // A flat IV series whose 2027-07-16 session closes at 114.3 — the e2e fixture shape.
+  const XYZ_SERIES: FakeIvSeriesFixture = {
+    XYZ: { price: 114.3, sessions: { '2027-07-15': 0.3, [EXPIRATION]: 0.3 } }
+  }
+  const bar = (date: string, close: string): DailyBar => ({
+    date,
+    vwap: close,
+    close,
+    volume: 1_000,
+    tradeCount: 10
+  })
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    setFakeIvSeries({})
+  })
+
+  it("returns the session's close as 4-dp text and asks for that one day's bars", async () => {
+    setFakeIvSeries(XYZ_SERIES)
+    const provider = new FakeMarketDataProvider()
+    const getStockDailyBars = vi.spyOn(provider, 'getStockDailyBars')
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: '114.3000' })
+    expect(getStockDailyBars).toHaveBeenCalledExactlyOnceWith({
+      symbol: 'XYZ',
+      start: EXPIRATION,
+      end: EXPIRATION
+    })
+  })
+
+  it('picks the bar dated on the requested day, not the first bar returned', async () => {
+    const provider = new FakeMarketDataProvider()
+    vi.spyOn(provider, 'getStockDailyBars').mockResolvedValue([
+      bar('2027-07-15', '110.0000'),
+      bar(EXPIRATION, '114.3000')
+    ])
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: '114.3000' })
+  })
+
+  it('formats an unpadded close to 4 dp, rounding half up', async () => {
+    const provider = new FakeMarketDataProvider()
+    vi.spyOn(provider, 'getStockDailyBars').mockResolvedValue([bar(EXPIRATION, '114.30005')])
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: '114.3001' })
+  })
+
+  it('returns a null close when the provider has no bar for the ticker', async () => {
+    const provider = new FakeMarketDataProvider()
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: null })
+  })
+
+  it('returns a null close when the only bar is for another day', async () => {
+    const provider = new FakeMarketDataProvider()
+    vi.spyOn(provider, 'getStockDailyBars').mockResolvedValue([bar('2027-07-15', '110.0000')])
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: null })
+  })
+
+  it.each([
+    ['a MarketDataError', new MarketDataError('network_error', 'connection refused')],
+    ['a plain Error', new Error('socket hang up')]
+  ])('degrades to a null close and one WARN when the provider throws %s', async (_, error) => {
+    const warnSpy = vi.spyOn(logger, 'warn')
+    const provider = new FakeMarketDataProvider()
+    vi.spyOn(provider, 'getStockDailyBars').mockRejectedValue(error)
+
+    const result = await fetchStockClose(provider, 'XYZ', EXPIRATION)
+
+    expect(result).toEqual({ close: null })
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ticker: 'XYZ', date: EXPIRATION }),
+      'market_data_stock_close_failed'
+    )
   })
 })
