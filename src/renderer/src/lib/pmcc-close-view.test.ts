@@ -126,6 +126,18 @@ describe('closePmccLeapsCard', () => {
     expect(card.mid).toBe('$24.10 ($23.80 × $24.40)')
   })
 
+  it.each(['abc', '', 'NaN', 'Infinity'])('reads Δ as — when the provider sends %j', (delta) => {
+    const card = closePmccLeapsCard({
+      ...input,
+      snapshot: {
+        ...LEAPS_SNAPSHOT,
+        greeks: { delta, gamma: '0.0080', theta: '-0.0210', vega: '0.2900' }
+      }
+    })
+    expect(card.delta).toBe('—')
+    expect(card.mid).toBe('$24.10 ($23.80 × $24.40)')
+  })
+
   it('carries the held contracts', () => {
     expect(closePmccLeapsCard({ ...input, leaps: { ...XYZ_LEAPS, contracts: 3 } }).contracts).toBe(
       3
@@ -213,6 +225,14 @@ describe('closePmccResult', () => {
     )
   })
 
+  it('keeps the loss note per share and free of fees: 6.40 with 0.65 fees is still all but $2.10', () => {
+    const result = xyzResult('6.40', '0.65')
+    expect(result?.finalPnl).toBe('−$210.65')
+    expect(result?.lossNote).toBe(
+      'The LEAPS is being sold $16.10 / share below its cost to date; short-call credits of $14.00 recover all but $2.10'
+    )
+  })
+
   it('scales proceeds and basis with three contracts, not the per-share figures', () => {
     const result = xyzResult('24.10', '0', 3)
     expect(result?.cashLine).toBe('Proceeds $7,230.00 · fees $0.00 · cost basis $2,550.00')
@@ -279,12 +299,25 @@ describe('closePmccResult', () => {
       expect(result?.lossNote).toBeNull()
     })
 
-    it('has a note one cent below the LEAPS cost', () => {
+    it('has no note when the credits cover a sale one cent below the LEAPS cost, fees making the loss', () => {
       const result = xyzResult('22.49', '1400')
       expect(result?.finalPnl).toBe('−$1.00')
+      expect(result?.tone).toBe('loss')
+      expect(result?.lossNote).toBeNull()
+    })
+
+    it('has a note one cent below the cost basis, the credits short by $0.01', () => {
+      const result = xyzResult('8.49')
+      expect(result?.finalPnl).toBe('−$1.00')
       expect(result?.lossNote).toBe(
-        'The LEAPS is being sold $0.01 / share below its cost to date; short-call credits of $14.00 recover all but $0.01'
+        'The LEAPS is being sold $14.01 / share below its cost to date; short-call credits of $14.00 recover all but $0.01'
       )
+    })
+
+    it('has no note when the sale at the cost basis loses only its fees', () => {
+      const result = xyzResult('8.50', '0.65')
+      expect(result?.finalPnl).toBe('−$0.65')
+      expect(result?.lossNote).toBeNull()
     })
 
     it('has no note when no short call ever earned a credit (LEAPS only, 15.00)', () => {

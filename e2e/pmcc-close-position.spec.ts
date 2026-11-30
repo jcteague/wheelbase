@@ -427,7 +427,9 @@ describe('US-120 — Close a PMCC by selling the LEAPS', () => {
   )
 
   it('The wheel is unchanged', async () => {
-    // The wheel's open and close forms read the wall clock, not WHEELBASE_FAKE_NOW.
+    // The wheel's open and close services take today from main's `localToday()` (the wall
+    // clock), not WHEELBASE_FAKE_NOW, so this test cannot pin the date. It follows the repo's
+    // wheel e2e convention (`localDate`) rather than a literal that would expire.
     const { page } = await launchClose({ fakeNow: null })
     const [year, month, day] = localDate(30).split('-').map(Number)
     await openPosition(page, {
