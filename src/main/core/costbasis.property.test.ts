@@ -17,9 +17,11 @@ import {
   calculatePmccOpeningDebit,
   calculatePmccLedger,
   computePmccUnrealizedPnl,
-  projectPmccLedger
+  projectPmccLedger,
+  settlePmccClose
 } from './costbasis'
 import type {
+  PmccCloseSettlementInput,
   PmccContribution,
   PmccLedgerInput,
   PmccLedgerTotals,
@@ -770,6 +772,108 @@ describe('computePmccUnrealizedPnl', () => {
           )
         }
       )
+    )
+  })
+})
+
+describe('settlePmccClose', () => {
+  /** A basis of either sign, with exactly zero drawn often enough to exercise the null edge. */
+  const basisTotal = fc.oneof(
+    positiveMoney(100_000),
+    nonPositiveMoney(100_000),
+    fc.constant('0.0000')
+  )
+
+  const settlementInput: fc.Arbitrary<PmccCloseSettlementInput> = fc.record({
+    salePricePerShare: positiveMoney(500),
+    contracts,
+    fees: nonNegativeMoney(50),
+    basisTotal
+  })
+
+  it('reconciles: cash is proceeds less fees, P&L is cash less basis, percent is P&L over basis', () => {
+    fc.assert(
+      fc.property(settlementInput, (input) => {
+        const result = settlePmccClose(input)
+        const proceeds = money(input.salePricePerShare).times(SHARES_PER_CONTRACT * input.contracts)
+        const cash = proceeds.minus(input.fees)
+        const pnl = cash.minus(input.basisTotal)
+        expectSameAmount(result.proceeds, proceeds)
+        expectSameAmount(result.settlementCash, cash)
+        expectSameAmount(result.finalPnl, pnl)
+        if (money(input.basisTotal).gt(0)) {
+          expect(result.percentOfBasis).toBe(
+            pnl
+              .div(input.basisTotal)
+              .times(100)
+              .toDecimalPlaces(4, Decimal.ROUND_HALF_UP)
+              .toFixed(4)
+          )
+        }
+      })
+    )
+  })
+
+  it('scaling contracts, fees and basis by k scales proceeds and P&L and keeps the percent', () => {
+    fc.assert(
+      fc.property(settlementInput, fc.integer({ min: 2, max: 20 }), (input, k) => {
+        const one = settlePmccClose(input)
+        const many = settlePmccClose({
+          salePricePerShare: input.salePricePerShare,
+          contracts: input.contracts * k,
+          fees: money(input.fees).times(k).toFixed(4),
+          basisTotal: money(input.basisTotal).times(k).toFixed(4)
+        })
+        expectSameAmount(many.proceeds, money(one.proceeds).times(k))
+        expectSameAmount(many.finalPnl, money(one.finalPnl).times(k))
+        expect(many.percentOfBasis).toBe(one.percentOfBasis)
+      })
+    )
+  })
+
+  it('P&L is non-decreasing in the sale price', () => {
+    fc.assert(
+      fc.property(
+        settlementInput,
+        fc.tuple(positiveMoney(500), positiveMoney(500)),
+        (input, prices) => {
+          const [low, high] = [...prices].sort((a, b) => money(a).comparedTo(b))
+          const atLow = settlePmccClose({ ...input, salePricePerShare: low })
+          const atHigh = settlePmccClose({ ...input, salePricePerShare: high })
+          expect(money(atHigh.finalPnl).gte(atLow.finalPnl)).toBe(true)
+        }
+      )
+    )
+  })
+
+  it('P&L is non-increasing in fees', () => {
+    fc.assert(
+      fc.property(
+        settlementInput,
+        fc.tuple(nonNegativeMoney(50), nonNegativeMoney(50)),
+        (input, fees) => {
+          const [low, high] = [...fees].sort((a, b) => money(a).comparedTo(b))
+          const atLow = settlePmccClose({ ...input, fees: low })
+          const atHigh = settlePmccClose({ ...input, fees: high })
+          expect(money(atHigh.finalPnl).lte(atLow.finalPnl)).toBe(true)
+        }
+      )
+    )
+  })
+
+  it('percent is null exactly when the basis is not positive, and never opposes the P&L sign', () => {
+    fc.assert(
+      fc.property(settlementInput, (input) => {
+        const result = settlePmccClose(input)
+        expect(result.percentOfBasis === null).toBe(money(input.basisTotal).lte(0))
+        if (result.percentOfBasis !== null) {
+          // A tiny P&L over a large basis rounds to 0.0000, so the sign may be zero but never flips.
+          const percent = money(result.percentOfBasis)
+          const pnl = money(result.finalPnl)
+          expect(percent.isZero() || percent.isNegative() === pnl.isNegative()).toBe(true)
+          if (pnl.isZero()) expect(percent.isZero()).toBe(true)
+        }
+      })
     )
   })
 })

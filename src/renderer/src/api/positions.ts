@@ -17,6 +17,7 @@ export type WheelPhase =
   | 'CC_CLOSED_LOSS'
   | 'WHEEL_COMPLETE'
   | 'PMCC_OPEN'
+  | 'PMCC_CLOSED'
 
 export type WheelStatus = 'ACTIVE' | 'CLOSED'
 

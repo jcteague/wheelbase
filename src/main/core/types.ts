@@ -15,7 +15,8 @@ export const WheelPhase = z.enum([
   'CC_CLOSED_PROFIT',
   'CC_CLOSED_LOSS',
   'WHEEL_COMPLETE',
-  'PMCC_OPEN'
+  'PMCC_OPEN',
+  'PMCC_CLOSED'
 ])
 export const LegRole = z.enum([
   'CSP_OPEN',
@@ -41,7 +42,11 @@ export const InstrumentType = z.enum(['PUT', 'CALL', 'STOCK'])
 export type StrategyType = z.infer<typeof StrategyType>
 export type WheelStatus = z.infer<typeof WheelStatus>
 export type WheelPhase = z.infer<typeof WheelPhase>
-export type PmccPhase = Extract<WheelPhase, 'PMCC_OPEN'>
+export type PmccPhase = Extract<WheelPhase, 'PMCC_OPEN' | 'PMCC_CLOSED'>
+/** What every PMCC write guard accepts: a position that still holds its LEAPS. */
+export type PmccOpenPhase = Extract<PmccPhase, 'PMCC_OPEN'>
+/** The terminal PMCC phase: the LEAPS is sold and the position is settled. */
+export type PmccClosedPhase = Extract<PmccPhase, 'PMCC_CLOSED'>
 /** The phases a position of strategy `S` can be in: a PMCC never takes a wheel phase. */
 export type StrategyPhase<S extends StrategyType> = S extends 'PMCC'
   ? PmccPhase
@@ -68,6 +73,16 @@ const PMCC_LEG_ROLES: ReadonlySet<LegRole> = new Set(PMCC_LEG_ROLE_VALUES)
 
 export function isPmccLegRole(role: LegRole): role is PmccLegRole {
   return PMCC_LEG_ROLES.has(role)
+}
+
+/** A PMCC leg that settles the position (the LEAPS sale) rather than moving its cost basis. */
+export type PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>
+/** A PMCC leg that contributes to the running cost-basis ledger. */
+export type PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>
+
+/** The one place that names the settlement roles: every other PMCC role moves the basis. */
+export function isPmccBasisLegRole(role: LegRole): role is PmccBasisLegRole {
+  return isPmccLegRole(role) && role !== 'LEAPS_CLOSE'
 }
 
 export function isOptionInstrument(

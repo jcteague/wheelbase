@@ -18,7 +18,8 @@ export const PHASE_TOKEN: Record<WheelPhase, PhaseToken> = {
   CC_CLOSED_PROFIT: 'green',
   CC_CLOSED_LOSS: 'red',
   WHEEL_COMPLETE: 'green',
-  PMCC_OPEN: 'teal'
+  PMCC_OPEN: 'teal',
+  PMCC_CLOSED: 'text-muted'
 }
 
 /** Each token's `--wb-*` value; hex because `tintFromColor` appends an alpha to it. */
@@ -45,7 +46,8 @@ export const PHASE_COLOR: Record<WheelPhase, string> = {
   CC_CLOSED_PROFIT: phaseHex('CC_CLOSED_PROFIT'),
   CC_CLOSED_LOSS: phaseHex('CC_CLOSED_LOSS'),
   WHEEL_COMPLETE: phaseHex('WHEEL_COMPLETE'),
-  PMCC_OPEN: phaseHex('PMCC_OPEN')
+  PMCC_OPEN: phaseHex('PMCC_OPEN'),
+  PMCC_CLOSED: phaseHex('PMCC_CLOSED')
 }
 
 export const PHASE_LABEL: Record<WheelPhase, string> = {
@@ -59,7 +61,8 @@ export const PHASE_LABEL: Record<WheelPhase, string> = {
   CC_CLOSED_PROFIT: 'Closed ✓',
   CC_CLOSED_LOSS: 'Closed ✗',
   WHEEL_COMPLETE: 'Wheel Complete',
-  PMCC_OPEN: 'LEAPS + short call open'
+  PMCC_OPEN: 'LEAPS + short call open',
+  PMCC_CLOSED: 'PMCC Closed'
 }
 
 export const ROLE_COLOR: Record<string, string> = {
@@ -97,5 +100,6 @@ export const PHASE_LABEL_SHORT: Record<WheelPhase, string> = {
   CC_CLOSED_PROFIT: 'CC ✓',
   CC_CLOSED_LOSS: 'CC ✗',
   WHEEL_COMPLETE: 'Complete',
-  PMCC_OPEN: 'LEAPS + short call open'
+  PMCC_OPEN: 'LEAPS + short call open',
+  PMCC_CLOSED: 'Closed'
 }

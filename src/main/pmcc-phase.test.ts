@@ -5,6 +5,7 @@ import { isKnownPmccPhase, toPmccListPhase, type PmccListPhase } from './pmcc-ph
 describe('isKnownPmccPhase', () => {
   it.each([
     ['PMCC_OPEN', true],
+    ['PMCC_CLOSED', true],
     ['PMCC_ASSIGNED', false],
     ['CC_OPEN', false]
   ])('%s → %s', (phase, known) => {
@@ -16,6 +17,12 @@ describe('toPmccListPhase', () => {
   it('keeps a known phase as itself', () => {
     const phase = toPmccListPhase('PMCC_OPEN')
     expect(phase).toBe('PMCC_OPEN')
+    expect(isKnownPmccPhase(phase)).toBe(true)
+  })
+
+  it('keeps the terminal PMCC_CLOSED phase as its literal', () => {
+    const phase = toPmccListPhase('PMCC_CLOSED')
+    expect(phase).toBe('PMCC_CLOSED')
     expect(isKnownPmccPhase(phase)).toBe(true)
   })
 

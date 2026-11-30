@@ -35,7 +35,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 1 — Vocabulary: terminal phase, settlement role and terminal trigger
 
-- [ ] **[Red]** Write failing tests in `src/main/core/types.test.ts`, `src/main/pmcc-phase.test.ts` and `src/renderer/src/lib/phase.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/types.test.ts`, `src/main/pmcc-phase.test.ts` and `src/renderer/src/lib/phase.test.ts`.
   - Test cases:
     - `WheelPhase.options` has `'PMCC_CLOSED'` exactly once.
     - `isPmccBasisLegRole('LEAPS_CLOSE')` is `false`; it is `true` for `LEAPS_OPEN` and the four `SHORT_CALL_*` roles.
@@ -45,7 +45,7 @@ Shared files to watch when areas run in parallel:
     - `expectTypeOf` checks on `PmccClosedPhase`, `PmccBasisLegRole` and `PmccTerminalTriggerEvent`.
   - Property cases: none. This area is vocabulary only (stated in `plan.md` Area 1).
   - Run `pnpm test src/main/core/types.test.ts src/main/pmcc-phase.test.ts src/renderer/src/lib/phase.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/core/types.ts`, `src/main/schemas.ts`, `src/main/pmcc-phase.ts`, `src/renderer/src/api/positions.ts` and `src/renderer/src/lib/phase.ts` _(depends on: Area 1 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/core/types.ts`, `src/main/schemas.ts`, `src/main/pmcc-phase.ts`, `src/renderer/src/api/positions.ts` and `src/renderer/src/lib/phase.ts` _(depends on: Area 1 Red ✓)_.
   - Types, as `data-model.md` § Type Design gives them:
     - `PmccPhase` / `PmccOpenPhase` / `PmccClosedPhase`, an `Extract` chain;
     - `PmccSettlementLegRole` / `PmccBasisLegRole`, `Extract` / `Exclude`;
@@ -54,14 +54,14 @@ Shared files to watch when areas run in parallel:
   - Fill every `Record<WheelPhase, …>` / `Record<PmccPhase, …>` that `pnpm typecheck` reports.
   - Leave `requirePmccOpenPhase` and the `phase = 'PMCC_OPEN'` SQL filters unchanged.
   - Run the same tests; all must pass. Then run `pnpm typecheck`.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: narrow `requirePmccOpenPhase` to `asserts phase is PmccOpenPhase`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 2 — Core engine: `settlePmccClose`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/costbasis.test.ts` and `src/main/core/costbasis.property.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/costbasis.test.ts` and `src/main/core/costbasis.property.test.ts`.
   - Test cases (full list in `plan.md` Area 2 Red):
     - Happy path: `24.10` × 1, basis `850` → `2410.0000` / `2410.0000` / `1560.0000` / `183.5294`.
     - Fees `0.65` → `2409.3500` / `1559.3500`.
@@ -77,12 +77,12 @@ Shared files to watch when areas run in parallel:
     - Monotonicity: non-decreasing in the price, non-increasing in fees.
     - Sign: null exactly when basis ≤ 0, otherwise the same sign as `finalPnl`.
   - Run `pnpm test src/main/core/costbasis.test.ts src/main/core/costbasis.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `settlePmccClose` in `src/main/core/costbasis.ts` _(depends on: Area 2 Red ✓)_.
+- [x] **[Green]** Implement `settlePmccClose` in `src/main/core/costbasis.ts` _(depends on: Area 2 Red ✓)_.
   - `settlePmccClose(input: PmccCloseSettlementInput): PmccCloseSettlement`, per `data-model.md` § 2.4.
   - Use `sharesFromContracts` and `Decimal`, with `money4` on every output.
   - No I/O and no logging.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/core/costbasis.ts` _(depends on: Area 2 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/core/costbasis.ts` _(depends on: Area 2 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: share arithmetic with `calculateCallAway` only if the two are identical.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
