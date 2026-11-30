@@ -4,6 +4,7 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   AssignCspPayload,
   CloseCcPayload,
+  ClosePmccPayload,
   ClosePmccShortPayload,
   CloseCspPayload,
   CreatePmccPositionPayload,
@@ -25,6 +26,7 @@ import type {
   AssignCspPositionResult,
   CloseCcPositionResult,
   CloseCspPositionResult,
+  ClosePmccPositionResult,
   ClosePmccShortResult,
   CreatePmccPositionResult,
   CreatePositionResult,
@@ -84,6 +86,8 @@ type IpcSellPmccShortResult = IpcResult<SellPmccShortResult>
 type IpcExpirePmccShortResult = IpcResult<ExpirePmccShortResult>
 
 type IpcClosePmccShortResult = IpcResult<ClosePmccShortResult>
+
+type IpcClosePmccResult = IpcResult<ClosePmccPositionResult>
 
 type IpcCreatePmccPositionResult = IpcResult<CreatePmccPositionResult>
 
@@ -552,6 +556,7 @@ declare global {
       sellPmccShort: (payload: SellPmccShortPayload) => Promise<IpcSellPmccShortResult>
       expirePmccShort: (payload: ExpirePmccShortPayload) => Promise<IpcExpirePmccShortResult>
       closePmccShortEarly: (payload: ClosePmccShortPayload) => Promise<IpcClosePmccShortResult>
+      closePmcc: (payload: ClosePmccPayload) => Promise<IpcClosePmccResult>
       saveAlertOverrides: (
         payload: SaveAlertOverridesPayload
       ) => Promise<IpcSaveAlertOverridesResult>

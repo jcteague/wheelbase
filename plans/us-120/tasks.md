@@ -223,7 +223,7 @@ Same agent as Area 4, after it.
 
 ### Area 6 — Service: `closePmccPosition`
 
-- [ ] **[Red]** Write failing tests in `src/main/services/close-pmcc-position.test.ts` _(depends on: Area 3 Green ✓, Area 5 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/services/close-pmcc-position.test.ts` _(depends on: Area 3 Green ✓, Area 5 Green ✓)_.
   - Seed with `seedPmccPosition` from `src/main/services/test-pmcc-seed.ts`. The fixture is the XYZ Background without cycle 9, with today `2027-07-19`.
   - Test cases (full list in `plan.md` Area 6 Red):
     - Happy path:
@@ -240,7 +240,7 @@ Same agent as Area 4, after it.
     - Storage failure through the `RAISE(ABORT)` trigger: no leg, still `PMCC_OPEN` / `ACTIVE`, `closed_date NULL`, and the ledger is still `8.5000`.
     - The INFO log `pmcc_position_closed`, with `finalPnl`.
   - Run `pnpm test src/main/services/close-pmcc-position.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/main/services/close-pmcc-position.ts`, plus `ClosePmccPayloadSchema`, `ClosePmccPayload` and `ClosePmccPositionResult` in `src/main/schemas.ts` _(depends on: Area 6 Red ✓)_.
+- [x] **[Green]** Implement `src/main/services/close-pmcc-position.ts`, plus `ClosePmccPayloadSchema`, `ClosePmccPayload` and `ClosePmccPositionResult` in `src/main/schemas.ts` _(depends on: Area 6 Red ✓)_.
   - Signature: `closePmccPosition(db, positionId, payload, { today })`.
   - Load, compute the defaults, `money4`:
     - `loadPmccRollContext`;
@@ -254,7 +254,7 @@ Same agent as Area 4, after it.
   - Log at INFO and DEBUG.
   - Payload money is numbers, with no `.positive()` (`contracts/positions-close-pmcc.md`).
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/services/close-pmcc-position.ts` _(depends on: Area 6 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/services/close-pmcc-position.ts` _(depends on: Area 6 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: move the "last short retired on" lookup into `pmcc-ledger.ts` beside `currentShortCallLeg`, where US-119 can use it.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -265,7 +265,7 @@ Same agent as Area 4, after it.
 
 ### Area 7 — IPC: `positions:close-pmcc` and preload
 
-- [ ] **[Red]** Write failing tests in `src/main/ipc/positions.test.ts` _(depends on: Area 6 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/ipc/positions.test.ts` _(depends on: Area 6 Green ✓)_.
   - Test cases:
     - The channel is registered.
     - With the clock at `2027-07-19T16:00:00Z` and no `fillDate`, the result is `ok: true` with `closedDate '2027-07-19'`.
@@ -274,11 +274,11 @@ Same agent as Area 4, after it.
     - `salePricePerShare: 0` → `must_be_positive`.
     - An open short → `short_call_open`.
   - Run `pnpm test src/main/ipc/positions.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/ipc/positions.ts`, `src/preload/index.ts` and `src/preload/index.d.ts` _(depends on: Area 7 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/ipc/positions.ts`, `src/preload/index.ts` and `src/preload/index.d.ts` _(depends on: Area 7 Red ✓)_.
   - `registerParsedPositionHandler(…'positions:close-pmcc'…)`, with the `today` closure on `etDateOf(getCurrentDate())`.
   - Add `closePmcc` to the preload and its typings.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 

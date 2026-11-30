@@ -5,6 +5,7 @@ import { handleIpcCall } from './utils'
 import {
   AssignCspPayloadSchema,
   CloseCcPayloadSchema,
+  ClosePmccPayloadSchema,
   ClosePmccShortPayloadSchema,
   CloseCspPayloadSchema,
   CreatePmccPositionPayloadSchema,
@@ -33,6 +34,7 @@ import {
   openCoveredCallPosition
 } from '../services/positions'
 import { closeCoveredCallPosition } from '../services/close-covered-call-position'
+import { closePmccPosition } from '../services/close-pmcc-position'
 import { closePmccShortEarlyPosition } from '../services/close-pmcc-short-early-position'
 import { expirePmccShortPosition } from '../services/expire-pmcc-short-position'
 import { recordCallAwayPosition } from '../services/record-call-away-position'
@@ -178,6 +180,15 @@ export function registerPositionsHandlers(
     'positions_roll_pmcc_leaps_unhandled_error',
     RollPmccLeapsPayloadSchema,
     rollPmccLeapsPosition
+  )
+
+  registerParsedPositionHandler(
+    db,
+    'positions:close-pmcc',
+    'positions_close_pmcc_unhandled_error',
+    ClosePmccPayloadSchema,
+    (db, positionId, payload) =>
+      closePmccPosition(db, positionId, payload, { today: easternToday() })
   )
 
   registerParsedPositionHandler(
