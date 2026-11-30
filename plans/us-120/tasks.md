@@ -414,16 +414,16 @@ Same agent as Area 4, after it.
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for the right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason:
+- [x] All Red tasks complete (tests written and failing for the right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason:
   - Area 1: vocabulary only;
   - Areas 2, 3 and 4: properties named in `plan.md`.
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint and typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in `settlePmccClose`, `pmccFillDateFloor`, `pmccLeapsCloseIssues` or `closePmccLeaps`
-- [ ] E2E tests cover every AC: 17 of 17 (14 scenarios, the outline as 4). The US-118-dependent clauses are named `it.todo`s.
-- [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
-- [ ] `/update-spec us-120` run before the plan directory is removed. It must cover:
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint and typecheck clean)
+- [x] No reproducible, non-equivalent surviving mutant in `settlePmccClose`, `pmccFillDateFloor`, `pmccLeapsCloseIssues` or `closePmccLeaps`
+- [x] E2E tests cover every AC: 17 of 17 (14 scenarios, the outline as 4). The US-118-dependent clauses are named `it.todo`s.
+- [x] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
+- [x] `/update-spec us-120` run before the plan directory is removed. It must cover:
   - `PMCC_CLOSED` in `docs/spec/domain/wheel-lifecycle.md`;
   - retiring `PMCC_LEAPS_ONLY` in the `pmcc-phase-and-leg-role-names` ADR;
   - the `LEAPS_CLOSE` exclusion in `pmcc-contributions-by-role-and-action`.
