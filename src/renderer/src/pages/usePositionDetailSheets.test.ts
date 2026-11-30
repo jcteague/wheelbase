@@ -4,7 +4,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { LegDetail, PositionDetail, RollPmccLeapsResponse } from '../api/positions'
+import { XYZ_TIMELINE } from '../components/position-cockpit/PmccLegTimeline.fixture'
 import { OPEN_LEAPS, UP_OUT_RESPONSE } from '../test-fixtures/pmcc-roll'
+import { SOLD_RESPONSE, XYZ_LEAPS, XYZ_LEDGER } from '../test-fixtures/pmcc-sell-short'
 import { legRecord, snapshotRecord } from '../test-fixtures/position-records'
 import { usePositionDetailSheets } from './usePositionDetailSheets'
 
@@ -420,6 +422,163 @@ describe('usePositionDetailSheets — sell short call sheet', () => {
     act(() => result.current.handlePmccShortSold())
     act(() => result.current.handleSellPmccShort())
 
+    expect(result.current.pmccSellShortOpen).toBe(true)
+    expect(result.current.pmccSellShortRecorded).toBe(false)
+  })
+})
+
+/** US-109's XYZ on 2027-08-13: the $85 LEAPS and cycle 9's $118 · 2027-08-20 short open. */
+const PMCC_SHORT_OPEN: PositionDetail = {
+  ...CSP_DETAIL,
+  position: { ...CSP_DETAIL.position, ticker: 'XYZ', phase: 'PMCC_OPEN', strategyType: 'PMCC' },
+  activeLeg: null,
+  costBasisSnapshot: null,
+  legs: [XYZ_LEAPS, SOLD_RESPONSE.shortLeg],
+  pmccLedger: XYZ_LEDGER,
+  pmccOpenLegs: { long: XYZ_LEAPS, short: SOLD_RESPONSE.shortLeg },
+  pmccTimeline: XYZ_TIMELINE
+}
+
+/** The same PMCC once cycle 9's short is retired: only the LEAPS left open. */
+const PMCC_LEAPS_ONLY: PositionDetail = {
+  ...PMCC_SHORT_OPEN,
+  legs: [XYZ_LEAPS],
+  pmccOpenLegs: { long: XYZ_LEAPS, short: null }
+}
+
+/** What both retire sheets open on: the live legs, the ledger, cycle 9 and the valuation day. */
+const CYCLE_9_RETIRE_CONTEXT = {
+  openShort: SOLD_RESPONSE.shortLeg,
+  leaps: XYZ_LEAPS,
+  ledger: XYZ_LEDGER,
+  cycle: XYZ_TIMELINE.cycles[8],
+  today: '2027-08-13'
+}
+
+// [US-119] The Record Expiration and Close Short Early sheets share the roll sheets' slot. Each
+// keeps the context it opened with, so its success view outlives the short it retired.
+describe('usePositionDetailSheets — PMCC retire sheets', () => {
+  it.each([
+    ['handleRecordPmccExpiration', 'expire'],
+    ['handleClosePmccShortEarly', 'close']
+  ] as const)('%s opens the %s sheet on the open cycle over the content', (open, sheet) => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current[open]())
+
+    expect(result.current.pmccRetireSheet).toBe(sheet)
+    expect(result.current.pmccRetireContext).toEqual(CYCLE_9_RETIRE_CONTEXT)
+    expect(result.current.overlayOpen).toBe(true)
+
+    act(() => result.current.handleClosePmccRetire())
+    expect(result.current.pmccRetireSheet).toBeNull()
+    expect(result.current.pmccRetireContext).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it('opens with no cycle when the timeline holds none for the open short', () => {
+    const result = hookFor({
+      ...PMCC_SHORT_OPEN,
+      pmccTimeline: { ...XYZ_TIMELINE, cycles: XYZ_TIMELINE.cycles.slice(0, 8) }
+    })
+
+    act(() => result.current.handleClosePmccShortEarly())
+
+    expect(result.current.pmccRetireSheet).toBe('close')
+    expect(result.current.pmccRetireContext).toEqual({ ...CYCLE_9_RETIRE_CONTEXT, cycle: null })
+  })
+
+  // Stand-in for a closed PMCC, as US-115's tests: a non-`PMCC_OPEN` phase with its legs set.
+  it.each([
+    ['no short call is open', PMCC_LEAPS_ONLY],
+    ['the PMCC has no timeline', { ...PMCC_SHORT_OPEN, pmccTimeline: null }],
+    [
+      'the ledger has no effective share cost',
+      {
+        ...PMCC_SHORT_OPEN,
+        pmccLedger: { ...XYZ_LEDGER, effectiveShareCost: null }
+      }
+    ],
+    [
+      'the PMCC is closed',
+      {
+        ...PMCC_SHORT_OPEN,
+        position: { ...PMCC_SHORT_OPEN.position, phase: 'WHEEL_COMPLETE' as const }
+      }
+    ],
+    ['the position is still loading', undefined]
+  ])('stays closed when %s', (_case, data) => {
+    const result = hookFor(data)
+
+    act(() => result.current.handleRecordPmccExpiration())
+    expect(result.current.pmccRetireSheet).toBeNull()
+    act(() => result.current.handleClosePmccShortEarly())
+    expect(result.current.pmccRetireSheet).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it('keeps the context it opened with once the refetched position has no open short', () => {
+    const { result, rerender } = renderHook(({ data }) => usePositionDetailSheets(data), {
+      initialProps: { data: PMCC_SHORT_OPEN }
+    })
+    act(() => result.current.handleRecordPmccExpiration())
+
+    rerender({ data: PMCC_LEAPS_ONLY })
+
+    expect(result.current.pmccRetireSheet).toBe('expire')
+    expect(result.current.pmccRetireContext).toEqual(CYCLE_9_RETIRE_CONTEXT)
+  })
+
+  it('opening one retire sheet closes the other', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handleRecordPmccExpiration())
+    act(() => result.current.handleClosePmccShortEarly())
+
+    expect(result.current.pmccRetireSheet).toBe('close')
+  })
+
+  it('opening a retire sheet closes an open roll sheet', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handleRollPmccShort())
+    act(() => result.current.handleClosePmccShortEarly())
+
+    expect(result.current.pmccRetireSheet).toBe('close')
+    expect(result.current.rollPmccShortOpen).toBe(false)
+  })
+
+  it.each([
+    ['handleRollPmccShort', 'rollPmccShortOpen'],
+    ['handleRollPmccLeaps', 'rollPmccLeapsOpen'],
+    ['handleSellPmccShort', 'pmccSellShortOpen']
+  ] as const)('%s closes an open retire sheet', (open, flag) => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handleRecordPmccExpiration())
+    act(() => result.current[open]())
+
+    expect(result.current[flag]).toBe(true)
+    expect(result.current.pmccRetireSheet).toBeNull()
+    expect(result.current.pmccRetireContext).toBeNull()
+  })
+
+  it('opening a retire sheet clears a recorded roll banner', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handlePmccShortRollRecorded(UP_OUT_RESPONSE))
+    act(() => result.current.handleClosePmccShortEarly())
+
+    expect(result.current.pmccRollRecorded).toBeNull()
+  })
+
+  it('selling the next short call from the success view closes the retire sheet and opens the sell sheet', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handleClosePmccShortEarly())
+    act(() => result.current.handleSellNextPmccShort())
+
+    expect(result.current.pmccRetireSheet).toBeNull()
     expect(result.current.pmccSellShortOpen).toBe(true)
     expect(result.current.pmccSellShortRecorded).toBe(false)
   })

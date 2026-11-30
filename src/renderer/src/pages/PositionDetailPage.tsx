@@ -4,8 +4,10 @@ import { AssignmentSheet } from '../components/AssignmentSheet'
 import { CallAwaySheet } from '../components/CallAwaySheet'
 import { CcExpirationSheet } from '../components/CcExpirationSheet'
 import { CloseCcEarlySheet } from '../components/CloseCcEarlySheet'
+import { ClosePmccShortEarlySheet } from '../components/ClosePmccShortEarlySheet'
 import { ExpirationSheet } from '../components/ExpirationSheet'
 import { OpenCoveredCallSheet } from '../components/OpenCoveredCallSheet'
+import { PmccExpirationSheet } from '../components/PmccExpirationSheet'
 import { RollCcSheet } from '../components/RollCcSheet'
 import { RollCspSheet } from '../components/RollCspSheet'
 import { PmccRollRecordedBanner } from '../components/PmccRollRecordedBanner'
@@ -24,9 +26,11 @@ import { buildOccSymbol } from '../../../shared/option-symbol'
 import { latestFillDate } from '../../../main/core/pmcc-rules'
 import { isOptionInstrument } from '../../../main/core/types'
 import { computeDte, fmtDate } from '../lib/format'
+import { isShortExpirationPassed } from '../lib/pmcc-retire'
 import { pmccLeapsLedger } from '../lib/pmcc-roll'
 import { lastEndedCycle } from '../lib/pmcc-sell-short'
 import { PositionDetailContent } from './PositionDetailContent'
+import { pmccRetireContext } from './usePmccSheets'
 import { usePositionDetailSheets } from './usePositionDetailSheets'
 
 const SNAPSHOT_STALE_THRESHOLD_MS = 5 * 60 * 1000
@@ -121,7 +125,13 @@ export function PositionDetailPage(): React.JSX.Element {
     handlePmccShortSold,
     pmccRollRecorded,
     handlePmccShortRollRecorded,
-    handlePmccLeapsRollRecorded
+    handlePmccLeapsRollRecorded,
+    pmccRetireSheet,
+    pmccRetireContext: retireCtx,
+    handleRecordPmccExpiration,
+    handleClosePmccShortEarly,
+    handleClosePmccRetire,
+    handleSellNextPmccShort
   } = usePositionDetailSheets(data)
 
   if (isLoading) {
@@ -149,6 +159,10 @@ export function PositionDetailPage(): React.JSX.Element {
     pmccOpenLegs !== null &&
     pmccLedger !== null &&
     (pmccOpenLegs.short === null || pmccSellShortRecorded)
+  const liveRetireCtx = pmccRetireContext(data)
+  const pmccShortExpired =
+    liveRetireCtx !== null &&
+    isShortExpirationPassed(liveRetireCtx.openShort.expiration, liveRetireCtx.today)
 
   return (
     <PageLayout
@@ -169,6 +183,7 @@ export function PositionDetailPage(): React.JSX.Element {
               }
               hasCostBasis={Boolean(costBasisSnapshot)}
               ccExpired={ccExpired}
+              pmccShortExpired={pmccShortExpired}
               onOpenCc={handleOpenCc}
               onRecordAssignment={handleRecordAssignment}
               onRecordExpiration={handleRecordExpiration}
@@ -180,6 +195,8 @@ export function PositionDetailPage(): React.JSX.Element {
               onRollPmccShort={handleRollPmccShort}
               onRollPmccLeaps={handleRollPmccLeaps}
               onSellPmccShort={handleSellPmccShort}
+              onClosePmccShortEarly={handleClosePmccShortEarly}
+              onRecordPmccExpiration={handleRecordPmccExpiration}
             />
           }
         />
@@ -339,6 +356,34 @@ export function PositionDetailPage(): React.JSX.Element {
           previousShortRetiredOn={data.pmccShortRetiredOn}
           onClose={handleCloseSellPmccShort}
           onRecorded={handlePmccShortSold}
+        />
+      )}
+      {/* The expiration sheet asks for the expiration-day close on mount: only once it has passed. */}
+      {pmccRetireSheet === 'expire' &&
+        retireCtx &&
+        isShortExpirationPassed(retireCtx.openShort.expiration, retireCtx.today) && (
+          <PmccExpirationSheet
+            positionId={position.id}
+            ticker={position.ticker}
+            openShort={retireCtx.openShort}
+            leaps={retireCtx.leaps}
+            cycle={retireCtx.cycle}
+            today={retireCtx.today}
+            onClose={handleClosePmccRetire}
+            onSellNextShort={handleSellNextPmccShort}
+          />
+        )}
+      {pmccRetireSheet === 'close' && retireCtx && (
+        <ClosePmccShortEarlySheet
+          positionId={position.id}
+          ticker={position.ticker}
+          openShort={retireCtx.openShort}
+          leaps={retireCtx.leaps}
+          ledger={retireCtx.ledger}
+          cycle={retireCtx.cycle}
+          today={retireCtx.today}
+          onClose={handleClosePmccRetire}
+          onSellNextShort={handleSellNextPmccShort}
         />
       )}
     </PageLayout>

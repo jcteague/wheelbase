@@ -9,6 +9,8 @@ type PositionDetailActionsProps = {
   pmccCoverage: PmccCoverageCounts | null
   hasCostBasis: boolean
   ccExpired: boolean
+  /** The open PMCC short's expiration date has passed (`isShortExpirationPassed`). */
+  pmccShortExpired: boolean
   onOpenCc: () => void
   onRollCc: () => void
   onCloseCcEarly: () => void
@@ -20,6 +22,8 @@ type PositionDetailActionsProps = {
   onRollPmccShort: () => void
   onRollPmccLeaps: () => void
   onSellPmccShort: () => void
+  onClosePmccShortEarly: () => void
+  onRecordPmccExpiration: () => void
 }
 
 type ActionButtonProps = {
@@ -46,6 +50,7 @@ export function PositionDetailActions({
   pmccCoverage,
   hasCostBasis,
   ccExpired,
+  pmccShortExpired,
   onOpenCc,
   onRollCc,
   onCloseCcEarly,
@@ -56,7 +61,9 @@ export function PositionDetailActions({
   onRecordExpiration,
   onRollPmccShort,
   onRollPmccLeaps,
-  onSellPmccShort
+  onSellPmccShort,
+  onClosePmccShortEarly,
+  onRecordPmccExpiration
 }: PositionDetailActionsProps): React.JSX.Element {
   const openPmcc = strategyType === 'PMCC' && phase === 'PMCC_OPEN'
   const hasOpenLeaps = pmccCoverage !== null
@@ -75,11 +82,25 @@ export function PositionDetailActions({
           onClick={onSellPmccShort}
         />
       )}
+      {openPmcc && hasOpenShortCall && pmccShortExpired && (
+        <ActionButton
+          testId="record-pmcc-expiration-btn"
+          label="Record Expiration →"
+          onClick={onRecordPmccExpiration}
+        />
+      )}
       {strategyType === 'PMCC' && hasOpenShortCall && (
         <ActionButton
           testId="roll-pmcc-short-btn"
           label="Roll Short Call →"
           onClick={onRollPmccShort}
+        />
+      )}
+      {openPmcc && hasOpenShortCall && (
+        <ActionButton
+          testId="close-pmcc-short-early-btn"
+          label="Close Short Early →"
+          onClick={onClosePmccShortEarly}
         />
       )}
       {strategyType === 'PMCC' && hasOpenLeaps && (

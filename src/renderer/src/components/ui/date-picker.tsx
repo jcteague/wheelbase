@@ -11,6 +11,7 @@ type DatePickerProps = {
   hasError?: boolean
   id?: string
   'aria-label'?: string
+  'aria-describedby'?: string
   'data-testid'?: string
 }
 
@@ -21,6 +22,7 @@ export function DatePicker({
   hasError,
   id,
   'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy,
   'data-testid': dataTestId
 }: DatePickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -43,6 +45,7 @@ export function DatePicker({
           data-testid={dataTestId}
           type="button"
           aria-label={ariaLabel ?? 'Pick a date'}
+          aria-describedby={ariaDescribedBy}
           aria-haspopup="dialog"
           onBlur={onBlur}
           className="font-wb-mono"

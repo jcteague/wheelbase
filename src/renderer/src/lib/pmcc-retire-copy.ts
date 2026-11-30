@@ -48,6 +48,11 @@ export function expiredCycleNetLine(cycle: PmccRetiredCycle): string {
   return `Cycle ${cycle.number} net ${net}${expiredPercent(cycle)}`
 }
 
+/** The expiration Net card's last line: `Credit $240.00 moves from open to realized · basis unchanged`. */
+export function expiredCreditLine({ netTotal }: Pick<PmccRetiredCycle, 'netTotal'>): string {
+  return `Credit ${minusMoneyGrouped(netTotal)} moves from open to realized · basis unchanged`
+}
+
 /** `+$1.65 / share (+$165.00) · 75.0% of max captured · 18 days held`. */
 export function closedCycleNetLine(cycle: PmccRetiredCycle): string {
   const net = signedPerShareAndTotal(cycle.netPerShare, cycle.netTotal)

@@ -238,14 +238,14 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 8 Green ✓, Area 9 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/components/PmccExpirationSheet.test.tsx` _(depends on: Areas 8 and 9 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/components/PmccExpirationSheet.test.tsx` _(depends on: Areas 8 and 9 Green ✓)_
   - Test cases (full list in `plan.md` Area 10 Red): eyebrow, title, coverage card, this-cycle card and net line; no textbox or date picker; rolled cycle 2 card shows the expiring `$112.00 · 2026-12-18 · sold at $2.40` contract plus `opened 2026-10-23 · rolled 1× · cycle net +$1.20 / share` and `100% of cycle net credit`, not the 1.80 opening sale; `at_or_above_strike` warning `AlertBox` (`XYZ closed at $114.30 on 2027-07-16, at or above the $112.00 strike — …`) with Confirm enabled; muted no-close and below-strike lines; Confirm sends `{ positionId }` once, disabled while pending; `Could not record the expiration. Try again.`; success badge `Expired worthless`, net, `Sell the next short call →` → `onSellNextShort`, `Done` → `onClose`; `cycle: null` → `—`
   - Run `pnpm test src/renderer/src/components/PmccExpirationSheet.test.tsx` — all new tests must fail
-- [ ] **[Green]** Implement — `src/renderer/src/components/PmccExpirationSheet.tsx`, `PmccCoverageContextCard.tsx`, `PmccRetireSuccess.tsx` _(depends on: Area 10 Red ✓)_
+- [x] **[Green]** Implement — `src/renderer/src/components/PmccExpirationSheet.tsx`, `PmccCoverageContextCard.tsx`, `PmccRetireSuccess.tsx` _(depends on: Area 10 Red ✓)_
   - Mockup `RetireShortSheet` in `expire` mode: `PmccRollSheetDialog` frame (440 px) labelled `Record Expiration`; eyebrow `RECORD EXPIRATION`; `Coverage · stays open` card; `This cycle · N` card showing the expiring contract (+ `rolledCycleLine` on a rolled cycle); advisory (`AlertBox variant="warning"` or muted line, never disabling Confirm); emphasized Net card with `Credit … moves from open to realized · basis unchanged`; footer `Cancel` · `Confirm Expiration`
   - No form; step union `{ step: 'form' } | { step: 'success'; result: ExpirePmccShortResult }`
   - Run `pnpm test src/renderer/src/components/PmccExpirationSheet.test.tsx` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 10 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 10 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 
@@ -253,14 +253,14 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 8 Green ✓, Area 9 Green ✓ (Green also needs Area 10 Green ✓)
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/components/ClosePmccShortEarlySheet.test.tsx` _(depends on: Areas 8 and 9 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/components/ClosePmccShortEarlySheet.test.tsx` _(depends on: Areas 8 and 9 Green ✓)_
   - Test cases (full list in `plan.md` Area 11 Red): eyebrow, title, coverage card `$80.00 · 2027-09-17 · 168 DTE`, current short card (14 DTE); inputs and defaults; live preview at 0.55 (three lines) and 3.10 (loss colour + note, no percentage, Confirm enabled); each invalid row beside its field with Confirm disabled; submit payload; server field error routed; `Could not record the close. Your entries are preserved. Try again.` with values kept; success `Closed early` and the net line
   - Run `pnpm test src/renderer/src/components/ClosePmccShortEarlySheet.test.tsx` — all new tests must fail
-- [ ] **[Green]** Implement — `src/renderer/src/components/ClosePmccShortEarlySheet.tsx`, `ClosePmccShortEarlyForm.tsx`, `PmccRetireNetCard.tsx` _(depends on: Area 11 Red ✓, Area 10 Green ✓)_
+- [x] **[Green]** Implement — `src/renderer/src/components/ClosePmccShortEarlySheet.tsx`, `ClosePmccShortEarlyForm.tsx`, `PmccRetireNetCard.tsx` _(depends on: Area 11 Red ✓, Area 10 Green ✓)_
   - Mockup `RetireShortSheet` in `close` mode: `PmccRollSheetDialog` labelled `Close Short Early`; eyebrow `CLOSE SHORT EARLY`; coverage + current short cards; `NumberInput` (`$`), `DatePicker`, optional Fees; `useWatch` → `closeEarlyPreview` → `PmccRetireNetCard` (emphasized); footer `Cancel` · `Confirm Close` disabled when invalid or pending; `useRollSheetSubmit` for server errors
   - Step union `{ step: 'form' } | { step: 'success'; result: ClosePmccShortResult }`; success via `PmccRetireSuccess`
   - Run `pnpm test src/renderer/src/components/ClosePmccShortEarlySheet.test.tsx` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 11 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 11 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Compare `PmccRetireNetCard` with `PmccRollNetPreview`; merge only with narrow props
   - Run `pnpm test && pnpm lint && pnpm typecheck`
@@ -273,15 +273,15 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 8 Green ✓, Area 10 Green ✓, Area 11 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/components/PositionDetailActions.test.tsx`, page test beside `PositionDetailPage.tsx` _(depends on: Areas 10 and 11 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/components/PositionDetailActions.test.tsx`, page test beside `PositionDetailPage.tsx` _(depends on: Areas 10 and 11 Green ✓)_
   - Test cases: open short at 2027-07-19 → `close-pmcc-short-early-btn`, `record-pmcc-expiration-btn`, `roll-pmcc-short-btn`, no `sell-pmcc-short-btn`; at 2027-07-15 and 2027-07-16 → no `Record Expiration →`; LEAPS-only → `Sell Short Call →`, `Roll LEAPS →`, badge `LEAPS open · no short call`, none of the short actions; open short badge `LEAPS + short call open`; wheel `CC_OPEN` tests unchanged; page opens the right dialog and one sheet at a time
   - Run `pnpm test src/renderer/src/components/PositionDetailActions.test.tsx src/renderer/src/pages` — all new tests must fail
-- [ ] **[Green]** Implement — `src/renderer/src/components/PositionDetailActions.tsx`, `src/renderer/src/pages/usePositionDetailSheets.ts`, `src/renderer/src/pages/PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_
+- [x] **[Green]** Implement — `src/renderer/src/components/PositionDetailActions.tsx`, `src/renderer/src/pages/usePositionDetailSheets.ts`, `src/renderer/src/pages/PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_
   - Mockup header map (`leaps-only` preset for the no-short state); `PhaseBadge label={pmccCoverageLabel({ shortCount, shortContracts, leapsContracts })}` for a PMCC
   - `pmccShortExpired` from `isShortExpirationPassed(short.expiration, pmccTimeline.valuationDate)`; `today = pmccTimeline.valuationDate`; open cycle via `findOpenCycle`
   - `PmccRetireSheet` (`'expire' | 'close' | null`); `onSellNextShort` → close sheet + `handleSellPmccShort` (add `Sell Short Call →` / `sell-pmcc-short-btn` / `sellPmccShortOpen` with these names if US-115 has not)
   - Run `pnpm test src/renderer` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 12 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 12 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Split PMCC sheet state into `usePmccSheets` if `usePositionDetailSheets` passes ~300 lines
   - Run `pnpm test && pnpm lint && pnpm typecheck`

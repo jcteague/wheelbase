@@ -11,6 +11,7 @@ import { useRollPmccShortCall } from '../hooks/useRollPmccShortCall'
 import { useRollPmccShortCallForm } from '../hooks/useRollPmccShortCallForm'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
 import { newYorkToday } from '../lib/dates'
+import { fieldTargetFrom } from '../lib/ipc-field-errors'
 import { toRollPmccShortCallPayload } from '../schemas/roll-pmcc-short-call'
 import { PmccRollSheetDialog } from './PmccRollSheetDialog'
 import { RollPmccShortCallForm } from './RollPmccShortCallForm'
@@ -33,22 +34,16 @@ const SAVE_FAILED = 'Could not record the roll. Your entries are preserved. Try 
 type RollErrorField = Exclude<keyof RollPmccShortCallPayload, 'positionId'> | PmccShortRollField
 
 // The form's fields carry the payload's names, so each lands on the field of the same name;
-// keyed by `RollErrorField` so a missing or misspelled field fails to compile.
-const FORM_FIELDS: Record<RollErrorField, true> = {
-  costToClosePerContract: true,
-  newPremiumPerContract: true,
-  newStrike: true,
-  newExpiration: true,
-  fillDate: true,
-  __roll__: true
-}
-
-const isRollErrorField = (field: string): field is RollErrorField =>
-  Object.hasOwn(FORM_FIELDS, field)
-
-/** The form path a server field error lands on; `null` (`__root__`, `__phase__`) is the save alert. */
-const errorTarget = (field: string): RollErrorField | null =>
-  isRollErrorField(field) ? field : null
+// keyed by `RollErrorField` so a missing or misspelled field fails to compile. Any other field
+// (`__root__`, `__phase__`) is the save alert.
+const errorTarget = fieldTargetFrom<RollErrorField, RollErrorField>({
+  costToClosePerContract: 'costToClosePerContract',
+  newPremiumPerContract: 'newPremiumPerContract',
+  newStrike: 'newStrike',
+  newExpiration: 'newExpiration',
+  fillDate: 'fillDate',
+  __roll__: '__roll__'
+})
 
 export function RollPmccShortCallSheet({
   positionId,

@@ -7,6 +7,7 @@ import { useRollPmccLeaps } from '../hooks/useRollPmccLeaps'
 import { useRollPmccLeapsForm } from '../hooks/useRollPmccLeapsForm'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
 import { newYorkToday } from '../lib/dates'
+import { fieldTargetFrom } from '../lib/ipc-field-errors'
 import type { PmccLeapsLedger } from '../lib/pmcc-roll'
 import { toRollPmccLeapsPayload, type RollPmccLeapsFormValues } from '../schemas/roll-pmcc-leaps'
 import { PmccRollSheetDialog } from './PmccRollSheetDialog'
@@ -31,22 +32,16 @@ const SAVE_FAILED = 'Could not record the roll. Your entries are preserved. Try 
 type RollErrorField = Exclude<keyof RollPmccLeapsPayload, 'positionId'> | PmccLeapsRollField
 
 // The payload's cash fields are named for the IPC; the form's for the trader. Keyed by
-// `RollErrorField` so a missing or misspelled field fails to compile.
-const FORM_FIELD: Record<RollErrorField, keyof RollPmccLeapsFormValues> = {
+// `RollErrorField` so a missing or misspelled field fails to compile. Any other field
+// (`__root__`, `__phase__`) is the save alert.
+const errorTarget = fieldTargetFrom<RollErrorField, keyof RollPmccLeapsFormValues>({
   proceedsPerContract: 'proceeds',
   replacementDebitPerContract: 'newDebit',
   newStrike: 'newStrike',
   newExpiration: 'newExpiration',
   fillDate: 'fillDate',
   __roll__: '__roll__'
-}
-
-const isRollErrorField = (field: string): field is RollErrorField =>
-  Object.hasOwn(FORM_FIELD, field)
-
-/** The form path a server field error lands on; `null` (`__root__`, `__phase__`) is the save alert. */
-const errorTarget = (field: string): keyof RollPmccLeapsFormValues | null =>
-  isRollErrorField(field) ? FORM_FIELD[field] : null
+})
 
 export function RollPmccLeapsSheet({
   positionId,

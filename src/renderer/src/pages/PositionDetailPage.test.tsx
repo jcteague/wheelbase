@@ -6,7 +6,10 @@ import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
 import { PositionDetail } from '../api/positions'
 import type { OptionSnapshotsBySymbol, StockQuotesByTicker } from '../api/market-data'
-import { XYZ_TIMELINE } from '../components/position-cockpit/PmccLegTimeline.fixture'
+import {
+  XYZ_TIMELINE,
+  XYZ_UNRECORDED_TIMELINE
+} from '../components/position-cockpit/PmccLegTimeline.fixture'
 import { OPEN_LEAPS, OPEN_LEGS, OPEN_SHORT } from '../test-fixtures/pmcc-roll'
 import {
   SELL_PMCC_ID,
@@ -172,6 +175,66 @@ vi.mock('../components/SellPmccShortSheet', async () => {
     )
   }
 })
+
+// [US-119] Stand-ins for the two retire sheets: dialogs of the same name reporting what they
+// were opened with, whose buttons take the success view's next step or close them.
+vi.mock('../components/PmccExpirationSheet', () => ({
+  PmccExpirationSheet: ({
+    openShort,
+    cycle,
+    today,
+    onClose,
+    onSellNextShort
+  }: {
+    openShort: { strike: string }
+    cycle: { number: number } | null
+    today: string
+    onClose: () => void
+    onSellNextShort: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label="Record Expiration"
+      data-short-strike={openShort.strike}
+      data-cycle={cycle?.number ?? 'none'}
+      data-today={today}
+    >
+      <button onClick={onSellNextShort}>sell next short from expiration</button>
+      <button onClick={onClose}>close expiration sheet</button>
+    </div>
+  )
+}))
+
+vi.mock('../components/ClosePmccShortEarlySheet', () => ({
+  ClosePmccShortEarlySheet: ({
+    openShort,
+    ledger,
+    cycle,
+    today,
+    onClose,
+    onSellNextShort
+  }: {
+    openShort: { strike: string }
+    ledger: { basisPerShare: string; effectiveShareCost: string }
+    cycle: { number: number } | null
+    today: string
+    onClose: () => void
+    onSellNextShort: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label="Close Short Early"
+      data-short-strike={openShort.strike}
+      data-basis={ledger.basisPerShare}
+      data-effective-cost={ledger.effectiveShareCost}
+      data-cycle={cycle?.number ?? 'none'}
+      data-today={today}
+    >
+      <button onClick={onSellNextShort}>sell next short from close</button>
+      <button onClick={onClose}>close close-early sheet</button>
+    </div>
+  )
+}))
 
 // Mock PositionAlertOverridesForm to avoid testing it in isolation here
 vi.mock('../components/PositionAlertOverridesForm', () => ({
@@ -1541,6 +1604,124 @@ describe('PositionDetailPage — Sell Short Call', () => {
     expect(screen.getByText('LEAPS + short call open · 1 of 3 covered')).toBeInTheDocument()
     expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
   })
+})
+
+// ---------------------------------------------------------------------------
+// [US-119] Retire the open short call — header actions and the two sheets
+// ---------------------------------------------------------------------------
+
+/** Cycle 9's $118 · 2027-08-20 short valued on `valuationDate`, its cycle as the timeline holds it. */
+const shortOpenOn = (valuationDate: string): PositionDetail => ({
+  ...SHORT_OPEN_DETAIL,
+  pmccTimeline: { ...XYZ_TIMELINE, valuationDate }
+})
+
+/** Valued 2027-08-24: cycle 9's expiration has passed with no outcome recorded. */
+const SHORT_EXPIRED_DETAIL: PositionDetail = {
+  ...SHORT_OPEN_DETAIL,
+  pmccTimeline: XYZ_UNRECORDED_TIMELINE
+}
+
+const expirationSheet = (): HTMLElement | null =>
+  screen.queryByRole('dialog', { name: 'Record Expiration' })
+const closeEarlySheet = (): HTMLElement | null =>
+  screen.queryByRole('dialog', { name: 'Close Short Early' })
+
+describe('PositionDetailPage — retire the short call', () => {
+  it.each([
+    ['2027-08-19', false],
+    ['2027-08-20', false],
+    ['2027-08-21', true]
+  ])(
+    'valued %s against the 2027-08-20 expiration, Record Expiration shown: %s',
+    (valuationDate, shown) => {
+      renderPmcc(shortOpenOn(valuationDate))
+      expect(screen.getByRole('button', { name: 'Close Short Early →' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Record Expiration →' }) !== null).toBe(shown)
+    }
+  )
+
+  it('Record Expiration → opens its sheet on the open short, cycle 9 and the valuation day', async () => {
+    const user = userEvent.setup()
+    renderPmcc(SHORT_EXPIRED_DETAIL)
+    expect(expirationSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+
+    const sheet = screen.getByRole('dialog', { name: 'Record Expiration' })
+    expect(sheet).toHaveAttribute('data-short-strike', '118.0000')
+    expect(sheet).toHaveAttribute('data-cycle', '9')
+    expect(sheet).toHaveAttribute('data-today', '2027-08-24')
+  })
+
+  it('Close Short Early → opens its sheet on the open short, the ledger, cycle 9 and the valuation day', async () => {
+    const user = userEvent.setup()
+    renderPmcc(shortOpenOn('2027-08-13'))
+    expect(closeEarlySheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
+
+    const sheet = screen.getByRole('dialog', { name: 'Close Short Early' })
+    expect(sheet).toHaveAttribute('data-short-strike', '118.0000')
+    expect(sheet).toHaveAttribute('data-basis', '8.5000')
+    expect(sheet).toHaveAttribute('data-effective-cost', '93.5000')
+    expect(sheet).toHaveAttribute('data-cycle', '9')
+    expect(sheet).toHaveAttribute('data-today', '2027-08-13')
+  })
+
+  it.each([
+    ['close expiration sheet', 'Record Expiration →', expirationSheet],
+    ['close close-early sheet', 'Close Short Early →', closeEarlySheet]
+  ])('"%s" closes the sheet', async (closeLabel, openLabel, sheet) => {
+    const user = userEvent.setup()
+    renderPmcc(SHORT_EXPIRED_DETAIL)
+    await user.click(screen.getByRole('button', { name: openLabel }))
+    expect(sheet()).toBeInTheDocument()
+
+    await user.click(screen.getByText(closeLabel))
+
+    expect(sheet()).not.toBeInTheDocument()
+  })
+
+  it('opening one sheet closes any other: one retire or roll sheet at a time', async () => {
+    const user = userEvent.setup()
+    renderPmcc(SHORT_EXPIRED_DETAIL)
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
+    expect(closeEarlySheet()).toBeInTheDocument()
+    expect(expirationSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Roll Short Call →' }))
+    expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
+    expect(closeEarlySheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    expect(expirationSheet()).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Roll Short Call' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Record Expiration →', 'sell next short from expiration', expirationSheet],
+    ['Close Short Early →', 'sell next short from close', closeEarlySheet]
+  ])(
+    'the %s sheet outlives its retired short, and Sell the next short call opens Sell Short Call',
+    async (openLabel, sellLabel, sheet) => {
+      const user = userEvent.setup()
+      const { rerender } = renderPmcc(SHORT_EXPIRED_DETAIL)
+      await user.click(screen.getByRole('button', { name: openLabel }))
+
+      // The recorded retirement refetches the position: the short is gone.
+      mockPmccDetail(LEAPS_ONLY_DETAIL)
+      rerender(<PositionDetailPage />)
+      expect(sheet()).toBeInTheDocument()
+
+      await user.click(screen.getByText(sellLabel))
+
+      expect(sheet()).not.toBeInTheDocument()
+      expect(sellSheet()).toBeInTheDocument()
+    }
+  )
 })
 
 // ---------------------------------------------------------------------------

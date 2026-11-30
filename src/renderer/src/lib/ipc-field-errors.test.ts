@@ -1,7 +1,7 @@
 import { vi } from 'vitest'
 import type { UseFormSetError } from 'react-hook-form'
 import { apiError } from '../api/error'
-import { applyIpcFieldErrors } from './ipc-field-errors'
+import { applyIpcFieldErrors, fieldTargetFrom } from './ipc-field-errors'
 
 type Values = { amount: string; date: string }
 
@@ -79,5 +79,23 @@ describe('applyIpcFieldErrors', () => {
         ['root.save', { message: SAVE }]
       ])
     })
+  })
+})
+
+describe('fieldTargetFrom', () => {
+  const target = (field: string): string | null =>
+    fieldTargetFrom({ amountPerContract: 'amount', date: 'date' })(field)
+
+  it('maps a field the map names to its form path', () => {
+    expect(target('amountPerContract')).toBe('amount')
+    expect(target('date')).toBe('date')
+  })
+
+  it.each(['__root__', '__phase__', 'amount'])('has no target for %j', (field) => {
+    expect(target(field)).toBeNull()
+  })
+
+  it('ignores inherited object keys', () => {
+    expect(target('toString')).toBeNull()
   })
 })

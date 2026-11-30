@@ -8,6 +8,7 @@ const BASE_PROPS = {
   pmccCoverage: null,
   hasCostBasis: true,
   ccExpired: false,
+  pmccShortExpired: false,
   onOpenCc: vi.fn(),
   onRecordAssignment: vi.fn(),
   onRecordExpiration: vi.fn(),
@@ -18,7 +19,9 @@ const BASE_PROPS = {
   onRollCc: vi.fn(),
   onRollPmccShort: vi.fn(),
   onRollPmccLeaps: vi.fn(),
-  onSellPmccShort: vi.fn()
+  onSellPmccShort: vi.fn(),
+  onClosePmccShortEarly: vi.fn(),
+  onRecordPmccExpiration: vi.fn()
 }
 
 const LEAPS_ONLY = { leapsContracts: 1, shortContracts: [] }
@@ -47,6 +50,8 @@ beforeEach(() => {
   BASE_PROPS.onRollPmccShort.mockReset()
   BASE_PROPS.onRollPmccLeaps.mockReset()
   BASE_PROPS.onSellPmccShort.mockReset()
+  BASE_PROPS.onClosePmccShortEarly.mockReset()
+  BASE_PROPS.onRecordPmccExpiration.mockReset()
 })
 
 it('renders "Close CC Early →" button when phase=CC_OPEN', () => {
@@ -205,6 +210,7 @@ describe('PMCC roll short call action', () => {
     )
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Roll Short Call →',
+      'Close Short Early →',
       'Roll LEAPS →'
     ])
     WHEEL_TEST_IDS.forEach((testId) => expect(screen.queryByTestId(testId)).not.toBeInTheDocument())
@@ -257,6 +263,7 @@ describe('PMCC roll LEAPS action', () => {
     )
     expect(screen.getAllByRole('button').map((b) => b.dataset.testid)).toEqual([
       'roll-pmcc-short-btn',
+      'close-pmcc-short-early-btn',
       'roll-pmcc-leaps-btn'
     ])
     expect(screen.getByTestId('roll-pmcc-leaps-btn')).toHaveTextContent('Roll LEAPS →')
@@ -411,5 +418,118 @@ describe('PMCC sell short call action and coverage badge', () => {
     expect(screen.getByText('Holding Shares')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open Covered Call →' })).toBeInTheDocument()
     expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
+  })
+})
+
+// [US-119] Retire the open short call: buy it back early, or record its expiration once passed
+describe('PMCC retire short call actions', () => {
+  const PMCC_RETIRE_TEST_IDS = ['close-pmcc-short-early-btn', 'record-pmcc-expiration-btn']
+
+  it('an open short past its expiration offers Record Expiration first, and keeps Roll and Close Short Early', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Record Expiration →',
+      'Roll Short Call →',
+      'Close Short Early →',
+      'Roll LEAPS →'
+    ])
+    expect(screen.getByRole('button', { name: 'Record Expiration →' })).toHaveAttribute(
+      'data-testid',
+      'record-pmcc-expiration-btn'
+    )
+    expect(screen.getByRole('button', { name: 'Close Short Early →' })).toHaveAttribute(
+      'data-testid',
+      'close-pmcc-short-early-btn'
+    )
+    expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
+  })
+
+  it('an open short not yet past its expiration offers Close Short Early and no Record Expiration', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Close Short Early →' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Record Expiration →' })).not.toBeInTheDocument()
+  })
+
+  it('calls onClosePmccShortEarly when "Close Short Early →" is clicked', async () => {
+    const user = userEvent.setup()
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
+    expect(BASE_PROPS.onClosePmccShortEarly).toHaveBeenCalledOnce()
+    expect(BASE_PROPS.onRecordPmccExpiration).not.toHaveBeenCalled()
+  })
+
+  it('calls onRecordPmccExpiration when "Record Expiration →" is clicked', async () => {
+    const user = userEvent.setup()
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    expect(BASE_PROPS.onRecordPmccExpiration).toHaveBeenCalledOnce()
+    expect(BASE_PROPS.onRecordExpiration).not.toHaveBeenCalled()
+    expect(BASE_PROPS.onClosePmccShortEarly).not.toHaveBeenCalled()
+  })
+
+  // Stand-in for a closed PMCC, as above: its last short still set, nothing left to retire.
+  it('closed PMCC with its short still set offers neither retire action', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="WHEEL_COMPLETE"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    expect(screen.getByText('Wheel Complete')).toBeInTheDocument()
+    PMCC_RETIRE_TEST_IDS.forEach((testId) =>
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument()
+    )
+  })
+
+  it('WHEEL in CC_OPEN keeps its own close-early and expiration buttons and no PMCC retire action', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="WHEEL"
+        phase="CC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        ccExpired
+        pmccShortExpired
+      />
+    )
+    expect(screen.getByTestId('close-cc-early-btn')).toHaveTextContent('Close CC Early →')
+    expect(screen.getByTestId('record-cc-expiration-btn')).toHaveTextContent('Record Expiration →')
+    PMCC_RETIRE_TEST_IDS.forEach((testId) =>
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument()
+    )
   })
 })

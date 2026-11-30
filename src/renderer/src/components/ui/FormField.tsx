@@ -1,3 +1,5 @@
+import { fieldErrorId } from '../../lib/field-error-id'
+
 type FieldLabelProps = { children: React.ReactNode; htmlFor?: string }
 
 export function FieldLabel({ children, htmlFor }: FieldLabelProps): React.JSX.Element {
@@ -26,7 +28,11 @@ export function Field({ label, htmlFor, error, hint, children }: FieldProps): Re
       {children}
       {hint && !error && <span className="text-xs text-wb-text-muted mt-1">{hint}</span>}
       {error && (
-        <span className="text-xs text-wb-red mt-1 font-wb-mono" role="alert">
+        <span
+          id={htmlFor ? fieldErrorId(htmlFor) : undefined}
+          className="text-xs text-wb-red mt-1 font-wb-mono"
+          role="alert"
+        >
           {error}
         </span>
       )}
