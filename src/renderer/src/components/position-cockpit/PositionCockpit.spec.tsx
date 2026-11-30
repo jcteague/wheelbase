@@ -435,6 +435,20 @@ describe('PMCC position', () => {
     expect(screen.queryByText('Cost basis & history')).not.toBeInTheDocument()
   })
 
+  // [US-120] A closed PMCC's drawer reads the basis it closed at.
+  it('a closed PMCC labels the basis "Cost basis at close / share"', () => {
+    render(
+      <PositionCockpit
+        detail={{
+          ...pmccLedgerDetail,
+          position: { ...pmccLedgerDetail.position, phase: 'PMCC_CLOSED', status: 'CLOSED' }
+        }}
+      />
+    )
+    expect(screen.getByText('Cost basis at close / share')).toBeVisible()
+    expect(screen.queryByText('Cost basis / share')).not.toBeInTheDocument()
+  })
+
   it('renders no Cost basis drawer when pmccLedger is null', () => {
     render(<PositionCockpit detail={pmccDetail} />)
     expect(screen.queryByRole('button', { name: /Cost basis\s*6 fields/ })).not.toBeInTheDocument()

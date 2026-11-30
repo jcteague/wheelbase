@@ -1064,6 +1064,37 @@ describe('derivePmccCardDisplay — a closed PMCC', () => {
   })
 })
 
+// [US-120] PMCC_CLOSED is a known phase, so `isKnownPmccPhase` no longer routes it to the
+// neutral card: the phase itself must keep it off the live branch.
+describe('derivePmccCardDisplay — a PMCC closed by selling its LEAPS', () => {
+  it('a PMCC_CLOSED item renders closed, with no live marks, even when not flagged closed', () => {
+    const item: PmccListItem = { ...XYZ_BACKGROUND, phase: 'PMCC_CLOSED' }
+    const display = derivePmccCardDisplay(
+      item,
+      pmccSnapshots(item, BG_SNAPSHOTS),
+      xyzQuote('106.10'),
+      OPEN
+    )
+    expect(display).toMatchObject({
+      kind: 'closed',
+      price: null,
+      priceSubline: 'closed',
+      state: 'Closed',
+      pnl: 'closed — no live marks'
+    })
+  })
+
+  it('the same item open renders open (positive control)', () => {
+    const display = derivePmccCardDisplay(
+      XYZ_BACKGROUND,
+      pmccSnapshots(XYZ_BACKGROUND, BG_SNAPSHOTS),
+      xyzQuote('106.10'),
+      OPEN
+    )
+    expect(display.kind).toBe('open')
+  })
+})
+
 describe('derivePmccCardDisplay — a PMCC phase this card does not know', () => {
   // A later story's phase reaches the renderer as data first.
   let UNKNOWN: PmccListItem

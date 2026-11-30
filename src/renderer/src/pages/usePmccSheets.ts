@@ -1,10 +1,12 @@
 // The PMCC sheets of the position detail page: Roll Short Call [US-104], Roll LEAPS [US-105],
-// Sell Short Call [US-115] and the two retire sheets [US-119], with the roll confirmation banner.
+// Sell Short Call [US-115], the two retire sheets [US-119] and Close Position [US-120], with the
+// roll confirmation banner.
 // They share the page's one sheet slot, so opening one closes any other.
 import { useState } from 'react'
 import { findOpenCycle, type PmccUnendedCycle } from '../../../main/core/pmcc-cycle'
 import type {
   LegDetail,
+  PmccLedgerResult,
   PositionDetail,
   RollPmccLeapsResponse,
   RollPmccShortCallResponse
@@ -12,7 +14,13 @@ import type {
 import { pmccLeapsLedger, type PmccLeapsLedger } from '../lib/pmcc-roll'
 import type { PmccRecordedRoll } from '../lib/pmcc-roll-recorded'
 
-type PmccSheet = 'pmccShort' | 'pmccLeaps' | 'pmccSellShort' | 'pmccExpire' | 'pmccClose'
+type PmccSheet =
+  | 'pmccShort'
+  | 'pmccLeaps'
+  | 'pmccSellShort'
+  | 'pmccExpire'
+  | 'pmccClose'
+  | 'pmccClosePosition'
 
 /** The page's one sheet slot: the wheel's roll sheets and every PMCC sheet. */
 export type SheetSlot = 'csp' | 'cc' | PmccSheet | null
@@ -24,6 +32,18 @@ export type PmccRetireContext = {
   ledger: PmccLeapsLedger
   /** The timeline's cycle holding `openShort` (`findOpenCycle`); null when none does. */
   cycle: PmccUnendedCycle | null
+  /** The Eastern valuation day (`pmccTimeline.valuationDate`). */
+  today: string
+}
+
+/** [US-120] What the Close Position sheet opens on: the held LEAPS and what its sale settles
+ *  against. Captured at open, so the success view outlives the close's refetch. */
+export type PmccClosePositionContext = {
+  leaps: LegDetail
+  ledger: PmccLedgerResult
+  timeline: NonNullable<PositionDetail['pmccTimeline']>
+  /** `pmccShortRetiredOn`: with the LEAPS fill, the sale's fill-date floor. */
+  previousShortRetiredOn: string | null
   /** The Eastern valuation day (`pmccTimeline.valuationDate`). */
   today: string
 }
@@ -56,6 +76,30 @@ export type PmccSheetsResult = {
   handleClosePmccRetire: () => void
   /** The retire success view's `Sell the next short call →`. */
   handleSellNextPmccShort: () => void
+  /** [US-120] The context the open Close Position sheet was opened with; null when it is shut. */
+  closePmccContext: PmccClosePositionContext | null
+  handleClosePmcc: () => void
+  handleCloseClosePmcc: () => void
+}
+
+/** [US-120] An open PMCC holding only its LEAPS, with what the Close Position sheet needs; null
+ *  otherwise. */
+export function pmccClosePositionContext(
+  data: PositionDetail | undefined
+): PmccClosePositionContext | null {
+  const legs = data?.pmccOpenLegs
+  const ledger = data?.pmccLedger
+  const timeline = data?.pmccTimeline
+  if (data?.position.phase !== 'PMCC_OPEN' || !legs || legs.short || !ledger || !timeline) {
+    return null
+  }
+  return {
+    leaps: legs.long,
+    ledger,
+    timeline,
+    previousShortRetiredOn: data.pmccShortRetiredOn,
+    today: timeline.valuationDate
+  }
 }
 
 /** The open PMCC's short to retire, with what the retire sheets need; null when there is none. */
@@ -81,6 +125,7 @@ export function usePmccSheets(
   const [pmccRollRecorded, setPmccRollRecorded] = useState<PmccRecordedRoll | null>(null)
   const [pmccSellShortRecorded, setPmccSellShortRecorded] = useState(false)
   const [retireCtx, setRetireCtx] = useState<PmccRetireContext | null>(null)
+  const [closeCtx, setCloseCtx] = useState<PmccClosePositionContext | null>(null)
 
   const closeSheet = (): void => {
     setSheet(null)
@@ -100,6 +145,14 @@ export function usePmccSheets(
     if (!ctx) return
     setRetireCtx(ctx)
     openSheet(next)
+  }
+  // Like a retire sheet, Close Position keeps its context: its success view stays up once the
+  // refetched position is closed.
+  const openClosePosition = (): void => {
+    const ctx = pmccClosePositionContext(data)
+    if (!ctx) return
+    setCloseCtx(ctx)
+    openSheet('pmccClosePosition')
   }
   const recordPmccRoll = (recorded: PmccRecordedRoll): void => {
     setPmccRollRecorded(recorded)
@@ -128,6 +181,9 @@ export function usePmccSheets(
     handleRecordPmccExpiration: () => openRetireSheet('pmccExpire'),
     handleClosePmccShortEarly: () => openRetireSheet('pmccClose'),
     handleClosePmccRetire: closeSheet,
-    handleSellNextPmccShort: () => openSheet('pmccSellShort')
+    handleSellNextPmccShort: () => openSheet('pmccSellShort'),
+    closePmccContext: sheet === 'pmccClosePosition' ? closeCtx : null,
+    handleClosePmcc: openClosePosition,
+    handleCloseClosePmcc: closeSheet
   }
 }

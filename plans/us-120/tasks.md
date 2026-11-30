@@ -343,7 +343,7 @@ Same agent as Area 4, after it.
 
 ### Area 11 — Header action and page wiring
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, `src/renderer/src/pages/PositionDetailPage.test.tsx` and `src/renderer/src/pages/PositionDetailContent.test.tsx` _(depends on: Area 10 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, `src/renderer/src/pages/PositionDetailPage.test.tsx` and `src/renderer/src/pages/PositionDetailContent.test.tsx` _(depends on: Area 10 Green ✓)_.
   - Test cases:
     - LEAPS-only `PMCC_OPEN` shows `close-pmcc-btn` and `roll-pmcc-leaps-btn`.
     - With a short open there is no `close-pmcc-btn`; `roll-pmcc-short-btn` is the positive control.
@@ -354,7 +354,7 @@ Same agent as Area 4, after it.
     - Badge: LEAPS-only `PMCC_OPEN` reads `LEAPS open · no short call` via `pmccCoverageLabel`; with a short open, `LEAPS + short call open`.
     - Closed labels: `PmccCostBasis` `closed` → `Cost basis at close / share`; closed `PmccCard` → `Cost basis at close`; open ones keep `Cost basis / share` / `Cost basis`.
   - Run `pnpm test src/renderer/src/components/PositionDetailActions.test.tsx src/renderer/src/components/position-cockpit/PmccCostBasis.spec.tsx src/renderer/src/components/position-card src/renderer/src/pages`. Every new test must fail.
-- [ ] **[Green]** Implement in `PositionDetailActions.tsx`, `usePositionDetailSheets.ts`, `PositionDetailPage.tsx`, `PositionDetailContent.tsx`, `PmccCostBasis.tsx` and `PmccCard.tsx` _(depends on: Area 11 Red ✓)_.
+- [x] **[Green]** Implement in `PositionDetailActions.tsx`, `usePositionDetailSheets.ts`, `PositionDetailPage.tsx`, `PositionDetailContent.tsx`, `PmccCostBasis.tsx` and `PmccCard.tsx` _(depends on: Area 11 Red ✓)_.
   - `PhaseBadge label={pmccCoverageLabel({ shortCount, shortContracts, leapsContracts })}` for `PMCC_OPEN` (create `lib/pmcc-coverage.ts` per US-115 Area 9 if absent); `PMCC_CLOSED` keeps `PHASE_LABEL`.
   - The "at close" basis labels on closed surfaces.
   - Gate every PMCC button on `phase === 'PMCC_OPEN'`.
@@ -362,7 +362,7 @@ Same agent as Area 4, after it.
   - Pass `pmccOpenLegs.long`, `pmccLedger`, `pmccTimeline` and `underlyingPrice`.
   - Do not change `pmccOpenLegs`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: one `strategyType === 'PMCC' && phase === 'PMCC_OPEN'` fragment, as the precursor of US-118's `pmccActionsFor`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.

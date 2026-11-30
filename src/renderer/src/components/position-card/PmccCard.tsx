@@ -22,7 +22,7 @@ export type PmccCardProps = {
   item: PmccListItem
   quote?: StockQuote
   session?: MarketStatus['session']
-  /** Renders the card closed; defaults to whether the item's status is CLOSED. */
+  /** Renders the card closed; defaults to whether the item is CLOSED or in PMCC_CLOSED. */
   isClosed?: boolean
   /** Option snapshots by OCC symbol; each open leg reads its own. */
   snapshots?: OptionSnapshotsBySymbol
@@ -45,7 +45,7 @@ export function PmccCard({
   snapshots,
   profitTargetDefault
 }: PmccCardProps): React.JSX.Element {
-  const closed = isClosed ?? item.status === 'CLOSED'
+  const closed = isClosed ?? (item.status === 'CLOSED' || item.phase === 'PMCC_CLOSED')
   const display = derivePmccCardDisplay(item, snapshots, quote, { closed, profitTargetDefault })
   const open = display.kind === 'open' ? display : null
   const [tier2Requested, setTier2Requested] = useState(false)
@@ -100,7 +100,7 @@ export function PmccCard({
       </div>
       <CardFooter>
         <CardFooterCell
-          label="Cost basis"
+          label={display.kind === 'closed' ? 'Cost basis at close' : 'Cost basis'}
           valueClassName={basis.paidFor ? 'text-wb-gold' : 'text-wb-sky'}
           sub={basis.paidFor ? <span className="text-wb-gold">{basis.sub}</span> : basis.sub}
         >

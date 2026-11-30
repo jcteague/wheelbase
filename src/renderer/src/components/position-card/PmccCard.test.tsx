@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OptionSnapshot } from '../../api/market-data'
 import type { PmccListItem } from '../../api/positions'
 import { toPmccListPhase } from '../../../../main/pmcc-phase'
+import type { PmccLongLegSummary } from '../../api/positions'
 import {
   XYZ_BACKGROUND,
   XYZ_LEAPS_LEG,
@@ -700,7 +701,7 @@ describe('PmccCard — closed', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(awarenessTags()).toEqual([])
     expect(screen.queryByRole('button', { name: DETAIL_BAR })).not.toBeInTheDocument()
-    expect(footerCell('Cost basis')).toHaveTextContent('$2,120.00')
+    expect(footerCell('Cost basis at close')).toHaveTextContent('$2,120.00')
     expect(footerCell('Credits collected')).toHaveTextContent('$380.00')
   })
 
@@ -742,5 +743,76 @@ describe('PmccCard — a PMCC phase the card does not know', () => {
     expect(screen.queryByRole('button', { name: DETAIL_BAR })).not.toBeInTheDocument()
     expect(screen.queryByText('CC Open')).not.toBeInTheDocument()
     expect(screen.queryByText(/of max profit/)).not.toBeInTheDocument()
+  })
+})
+
+// [US-120] A PMCC closed by selling its LEAPS: US-109's XYZ with cycle 9 removed, sold 2027-07-19.
+const XYZ_CLOSED_LEAPS: PmccLongLegSummary = {
+  legId: 'leg-leaps-85',
+  side: 'LONG',
+  strike: '85.0000',
+  expiration: '2028-01-21',
+  dte: 186,
+  contracts: 1,
+  fillPerShare: '23.5000'
+}
+
+const XYZ_SOLD_TO_CLOSE: PmccListItem = {
+  ...XYZ_BACKGROUND,
+  phase: 'PMCC_CLOSED',
+  status: 'CLOSED',
+  pmcc: {
+    ...XYZ_BACKGROUND.pmcc,
+    legs: [XYZ_CLOSED_LEAPS],
+    cycles: 8,
+    openedAt: '2026-09-14',
+    basisPerShare: '8.5000',
+    basisTotal: '850.0000',
+    leapsCostPerShare: '22.5000',
+    shortCreditsPerShare: '14.0000',
+    shortCreditsTotal: '1400.0000',
+    premiumRecoveredPercent: '62.2222'
+  },
+  premiumCollected: '1400.0000',
+  effectiveCostBasis: '850.0000'
+}
+
+describe('PmccCard — closed by selling the LEAPS', () => {
+  it('renders the closed card with no live marks and the cost basis at close, even with live quotes', () => {
+    // Live quotes reach the card; a closed PMCC must not mark against them.
+    renderCard(
+      XYZ_SOLD_TO_CLOSE,
+      { 'leg-leaps-85': optionSnapshot('23.80', '24.40', '24.10', '0.8100') },
+      '103.10'
+    )
+
+    expect(screen.getByTestId('position-card-closed')).toHaveClass('opacity-50')
+    expect(screen.getByText('Closed')).toBeInTheDocument()
+    expect(price()).toHaveTextContent(/^—closed$/)
+    expect(pnl()).toHaveTextContent(/^—closed — no live marks$/)
+    const [leaps] = legBlocks()
+    expect(leaps).toHaveTextContent(/^L\$85\.00 LEAPS · 2028-01-21——$/)
+    expect(screen.queryByText('$24.10')).not.toBeInTheDocument()
+    expect(footerCell('Cost basis at close')).toHaveTextContent(
+      /^Cost basis at close\$850\.00\$8\.50 \/ share$/
+    )
+    expect(screen.queryByText('Cost basis')).not.toBeInTheDocument()
+    expect(footerCell('Credits collected')).toHaveTextContent('$1,400.00')
+    expect(screen.queryByRole('button', { name: DETAIL_BAR })).not.toBeInTheDocument()
+  })
+
+  it('a closed phase reads closed even when the caller does not say so', () => {
+    renderCard({ ...XYZ_SOLD_TO_CLOSE, status: 'ACTIVE' }, {}, '103.10', { isClosed: undefined })
+
+    expect(screen.getByTestId('position-card-closed')).toBeInTheDocument()
+    expect(pnl()).toHaveTextContent(/^—closed — no live marks$/)
+    expect(footerCell('Cost basis at close')).toHaveTextContent('$850.00')
+  })
+
+  it('an open card keeps the "Cost basis" label (positive control)', () => {
+    renderCard()
+
+    expect(footerCell('Cost basis')).toHaveTextContent('$2,120.00')
+    expect(screen.queryByText('Cost basis at close')).not.toBeInTheDocument()
   })
 })

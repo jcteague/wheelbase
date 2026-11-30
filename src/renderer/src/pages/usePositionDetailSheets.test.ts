@@ -488,7 +488,7 @@ describe('usePositionDetailSheets — PMCC retire sheets', () => {
     expect(result.current.pmccRetireContext).toEqual({ ...CYCLE_9_RETIRE_CONTEXT, cycle: null })
   })
 
-  // Stand-in for a closed PMCC, as US-115's tests: a non-`PMCC_OPEN` phase with its legs set.
+  // A closed PMCC keeps its legs set [US-120].
   it.each([
     ['no short call is open', PMCC_LEAPS_ONLY],
     ['the PMCC has no timeline', { ...PMCC_SHORT_OPEN, pmccTimeline: null }],
@@ -503,7 +503,7 @@ describe('usePositionDetailSheets — PMCC retire sheets', () => {
       'the PMCC is closed',
       {
         ...PMCC_SHORT_OPEN,
-        position: { ...PMCC_SHORT_OPEN.position, phase: 'WHEEL_COMPLETE' as const }
+        position: { ...PMCC_SHORT_OPEN.position, phase: 'PMCC_CLOSED' as const }
       }
     ],
     ['the position is still loading', undefined]
@@ -581,5 +581,112 @@ describe('usePositionDetailSheets — PMCC retire sheets', () => {
     expect(result.current.pmccRetireSheet).toBeNull()
     expect(result.current.pmccSellShortOpen).toBe(true)
     expect(result.current.pmccSellShortRecorded).toBe(false)
+  })
+})
+
+/** [US-120] The LEAPS-only XYZ on 2027-07-19: cycle 8 retired 2027-07-16, nothing else open. */
+const CLOSE_TIMELINE = {
+  ...XYZ_TIMELINE,
+  valuationDate: '2027-07-19',
+  cycles: XYZ_TIMELINE.cycles.slice(0, 8)
+}
+const PMCC_TO_CLOSE: PositionDetail = {
+  ...PMCC_SHORT_OPEN,
+  legs: [XYZ_LEAPS],
+  pmccOpenLegs: { long: XYZ_LEAPS, short: null },
+  pmccShortRetiredOn: '2027-07-16',
+  pmccTimeline: CLOSE_TIMELINE
+}
+
+/** The same PMCC as the close's refetch returns it. */
+const PMCC_CLOSED_DETAIL: PositionDetail = {
+  ...PMCC_TO_CLOSE,
+  position: {
+    ...PMCC_TO_CLOSE.position,
+    phase: 'PMCC_CLOSED',
+    status: 'CLOSED',
+    closedDate: '2027-07-19'
+  }
+}
+
+const CLOSE_CONTEXT = {
+  leaps: XYZ_LEAPS,
+  ledger: XYZ_LEDGER,
+  timeline: CLOSE_TIMELINE,
+  previousShortRetiredOn: '2027-07-16',
+  today: '2027-07-19'
+}
+
+// [US-120] The Close Position sheet shares the PMCC slot and keeps the context it opened with, so
+// its success view outlives the refetch that turns the position closed.
+describe('usePositionDetailSheets — Close Position sheet', () => {
+  it('opens on the held LEAPS, the ledger, the timeline, the fill floor and the valuation day', () => {
+    const result = hookFor(PMCC_TO_CLOSE)
+    expect(result.current.closePmccContext).toBeNull()
+
+    act(() => result.current.handleClosePmcc())
+
+    expect(result.current.closePmccContext).toEqual(CLOSE_CONTEXT)
+    expect(result.current.overlayOpen).toBe(true)
+
+    act(() => result.current.handleCloseClosePmcc())
+    expect(result.current.closePmccContext).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it.each([
+    ['a short call is open', PMCC_SHORT_OPEN],
+    ['the PMCC has no open LEAPS', { ...PMCC_TO_CLOSE, pmccOpenLegs: null }],
+    ['the PMCC has no ledger', { ...PMCC_TO_CLOSE, pmccLedger: null }],
+    ['the PMCC has no timeline', { ...PMCC_TO_CLOSE, pmccTimeline: null }],
+    ['the PMCC is closed', PMCC_CLOSED_DETAIL],
+    ['the position is a wheel', CSP_DETAIL],
+    ['the position is still loading', undefined]
+  ])('stays closed when %s', (_case, data) => {
+    const result = hookFor(data)
+
+    act(() => result.current.handleClosePmcc())
+
+    expect(result.current.closePmccContext).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it('keeps the context it opened with once the refetched position is closed', () => {
+    const { result, rerender } = renderHook(({ data }) => usePositionDetailSheets(data), {
+      initialProps: { data: PMCC_TO_CLOSE }
+    })
+    act(() => result.current.handleClosePmcc())
+
+    rerender({ data: PMCC_CLOSED_DETAIL })
+
+    expect(result.current.closePmccContext).toEqual(CLOSE_CONTEXT)
+  })
+
+  it.each([
+    ['handleRollPmccLeaps', 'rollPmccLeapsOpen'],
+    ['handleSellPmccShort', 'pmccSellShortOpen']
+  ] as const)(
+    '%s and the Close Position sheet replace each other in the slot (%s)',
+    (open, flag) => {
+      const result = hookFor(PMCC_TO_CLOSE)
+
+      act(() => result.current[open]())
+      act(() => result.current.handleClosePmcc())
+      expect(result.current[flag]).toBe(false)
+      expect(result.current.closePmccContext).toEqual(CLOSE_CONTEXT)
+
+      act(() => result.current[open]())
+      expect(result.current[flag]).toBe(true)
+      expect(result.current.closePmccContext).toBeNull()
+    }
+  )
+
+  it('opening it clears a recorded roll banner', () => {
+    const result = hookFor(PMCC_TO_CLOSE)
+
+    act(() => result.current.handlePmccShortRollRecorded(UP_OUT_RESPONSE))
+    act(() => result.current.handleClosePmcc())
+
+    expect(result.current.pmccRollRecorded).toBeNull()
   })
 })

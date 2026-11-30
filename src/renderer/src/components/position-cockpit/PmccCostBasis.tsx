@@ -6,10 +6,14 @@ import { DrawerCaption } from './DrawerCaption'
 import { StatGrid } from '../ui/Stat'
 import { money4 } from '../../../../shared/decimal-text'
 
-type PmccCostBasisProps = { ledger: PmccLedgerResult }
+type PmccCostBasisProps = {
+  ledger: PmccLedgerResult
+  /** [US-120] The PMCC is closed: the basis is the one it closed at. */
+  closed?: boolean
+}
 
 /** The PMCC running cash ledger. Credits stay neutral: a credit is cash in, not profit. */
-export function PmccCostBasis({ ledger }: PmccCostBasisProps): React.JSX.Element {
+export function PmccCostBasis({ ledger, closed = false }: PmccCostBasisProps): React.JSX.Element {
   return (
     <CollapsedDrawer title="Cost basis" fieldCount={6} defaultOpen>
       <DrawerCaption>US-103 · cash ledger, never a quote</DrawerCaption>
@@ -17,7 +21,7 @@ export function PmccCostBasis({ ledger }: PmccCostBasisProps): React.JSX.Element
         minWidth={150}
         items={[
           {
-            label: 'Cost basis / share',
+            label: closed ? 'Cost basis at close / share' : 'Cost basis / share',
             value: <span className="text-wb-sky">{fmtMoneyGrouped(ledger.basisPerShare)}</span>
           },
           { label: 'Total', value: fmtMoneyGrouped(ledger.basisTotal) },

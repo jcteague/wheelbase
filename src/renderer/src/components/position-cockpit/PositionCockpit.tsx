@@ -58,7 +58,9 @@ export function PositionCockpit({
         {pmccOpenLegs ? (
           <PmccLegReference openLegs={pmccOpenLegs} initialNetDebit={initialNetDebit} />
         ) : null}
-        {pmccLedger ? <PmccCostBasis ledger={pmccLedger} /> : null}
+        {pmccLedger ? (
+          <PmccCostBasis ledger={pmccLedger} closed={position.phase === 'PMCC_CLOSED'} />
+        ) : null}
         {pmccTimeline ? <PmccTimelineSummary timeline={pmccTimeline} /> : null}
         {pmccTimeline ? <PmccLegTimeline timeline={pmccTimeline} /> : null}
       </div>

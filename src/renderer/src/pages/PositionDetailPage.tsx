@@ -4,6 +4,7 @@ import { AssignmentSheet } from '../components/AssignmentSheet'
 import { CallAwaySheet } from '../components/CallAwaySheet'
 import { CcExpirationSheet } from '../components/CcExpirationSheet'
 import { CloseCcEarlySheet } from '../components/CloseCcEarlySheet'
+import { ClosePmccSheet } from '../components/ClosePmccSheet'
 import { ClosePmccShortEarlySheet } from '../components/ClosePmccShortEarlySheet'
 import { ExpirationSheet } from '../components/ExpirationSheet'
 import { OpenCoveredCallSheet } from '../components/OpenCoveredCallSheet'
@@ -131,7 +132,10 @@ export function PositionDetailPage(): React.JSX.Element {
     handleRecordPmccExpiration,
     handleClosePmccShortEarly,
     handleClosePmccRetire,
-    handleSellNextPmccShort
+    handleSellNextPmccShort,
+    closePmccContext,
+    handleClosePmcc,
+    handleCloseClosePmcc
   } = usePositionDetailSheets(data)
 
   if (isLoading) {
@@ -197,6 +201,7 @@ export function PositionDetailPage(): React.JSX.Element {
               onSellPmccShort={handleSellPmccShort}
               onClosePmccShortEarly={handleClosePmccShortEarly}
               onRecordPmccExpiration={handleRecordPmccExpiration}
+              onClosePmcc={handleClosePmcc}
             />
           }
         />
@@ -384,6 +389,20 @@ export function PositionDetailPage(): React.JSX.Element {
           today={retireCtx.today}
           onClose={handleClosePmccRetire}
           onSellNextShort={handleSellNextPmccShort}
+        />
+      )}
+      {/* Rendered from the context captured at open: it stays on its success view once closed. */}
+      {closePmccContext && (
+        <ClosePmccSheet
+          positionId={position.id}
+          ticker={position.ticker}
+          leaps={closePmccContext.leaps}
+          ledger={closePmccContext.ledger}
+          timeline={closePmccContext.timeline}
+          previousShortRetiredOn={closePmccContext.previousShortRetiredOn}
+          underlyingPrice={underlyingPrice}
+          today={closePmccContext.today}
+          onClose={handleCloseClosePmcc}
         />
       )}
     </PageLayout>

@@ -24,6 +24,8 @@ type PositionDetailActionsProps = {
   onSellPmccShort: () => void
   onClosePmccShortEarly: () => void
   onRecordPmccExpiration: () => void
+  /** [US-120] `Close Position →`: sell the LEAPS and end the PMCC. */
+  onClosePmcc: () => void
 }
 
 type ActionButtonProps = {
@@ -63,11 +65,14 @@ export function PositionDetailActions({
   onRollPmccLeaps,
   onSellPmccShort,
   onClosePmccShortEarly,
-  onRecordPmccExpiration
+  onRecordPmccExpiration,
+  onClosePmcc
 }: PositionDetailActionsProps): React.JSX.Element {
   const openPmcc = strategyType === 'PMCC' && phase === 'PMCC_OPEN'
   const hasOpenLeaps = pmccCoverage !== null
   const hasOpenShortCall = (pmccCoverage?.shortContracts.length ?? 0) > 0
+  // Only the LEAPS is held: a short call can be sold, or the position closed by selling it.
+  const leapsOnly = hasOpenLeaps && !hasOpenShortCall
   // An open PMCC's badge reads its coverage from the open legs; every other phase keeps
   // PHASE_LABEL (the positions list still reads PHASE_LABEL.PMCC_OPEN).
   const coverageLabel = openPmcc && pmccCoverage ? pmccCoverageLabel(pmccCoverage) : undefined
@@ -75,36 +80,48 @@ export function PositionDetailActions({
     <div className="flex items-center gap-2.5">
       <PhaseBadge phase={phase} label={coverageLabel} />
       <div className="w-px h-4 bg-wb-border mx-1" />
-      {openPmcc && hasOpenLeaps && !hasOpenShortCall && (
-        <ActionButton
-          testId="sell-pmcc-short-btn"
-          label="Sell Short Call →"
-          onClick={onSellPmccShort}
-        />
-      )}
-      {openPmcc && hasOpenShortCall && pmccShortExpired && (
-        <ActionButton
-          testId="record-pmcc-expiration-btn"
-          label="Record Expiration →"
-          onClick={onRecordPmccExpiration}
-        />
-      )}
-      {strategyType === 'PMCC' && hasOpenShortCall && (
-        <ActionButton
-          testId="roll-pmcc-short-btn"
-          label="Roll Short Call →"
-          onClick={onRollPmccShort}
-        />
-      )}
-      {openPmcc && hasOpenShortCall && (
-        <ActionButton
-          testId="close-pmcc-short-early-btn"
-          label="Close Short Early →"
-          onClick={onClosePmccShortEarly}
-        />
-      )}
-      {strategyType === 'PMCC' && hasOpenLeaps && (
-        <ActionButton testId="roll-pmcc-leaps-btn" label="Roll LEAPS →" onClick={onRollPmccLeaps} />
+      {/* Every PMCC action needs an open PMCC: a closed one keeps its legs set [US-120]. */}
+      {openPmcc && (
+        <>
+          {leapsOnly && (
+            <ActionButton
+              testId="sell-pmcc-short-btn"
+              label="Sell Short Call →"
+              onClick={onSellPmccShort}
+            />
+          )}
+          {hasOpenShortCall && pmccShortExpired && (
+            <ActionButton
+              testId="record-pmcc-expiration-btn"
+              label="Record Expiration →"
+              onClick={onRecordPmccExpiration}
+            />
+          )}
+          {hasOpenShortCall && (
+            <>
+              <ActionButton
+                testId="roll-pmcc-short-btn"
+                label="Roll Short Call →"
+                onClick={onRollPmccShort}
+              />
+              <ActionButton
+                testId="close-pmcc-short-early-btn"
+                label="Close Short Early →"
+                onClick={onClosePmccShortEarly}
+              />
+            </>
+          )}
+          {hasOpenLeaps && (
+            <ActionButton
+              testId="roll-pmcc-leaps-btn"
+              label="Roll LEAPS →"
+              onClick={onRollPmccLeaps}
+            />
+          )}
+          {leapsOnly && (
+            <ActionButton testId="close-pmcc-btn" label="Close Position →" onClick={onClosePmcc} />
+          )}
+        </>
       )}
       {phase === 'CC_OPEN' && (
         <>
