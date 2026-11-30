@@ -17,6 +17,7 @@ import {
   XYZ_LEAPS_SNAPSHOT
 } from '../test-fixtures/pmcc-close'
 import { XYZ_LEAPS, XYZ_LEDGER } from '../test-fixtures/pmcc-sell-short'
+import type { LegDetail } from '../api/positions'
 import { CloseCspForm } from './CloseCspForm'
 import { ClosePmccSheet } from './ClosePmccSheet'
 import { PmccRollSheetDialog } from './PmccRollSheetDialog'
@@ -77,13 +78,14 @@ function newQueryClient(): QueryClient {
   })
 }
 
-function renderSheet(): void {
+/** `leaps` defaults to the held $85 · 2028-01-21 XYZ LEAPS. */
+function renderSheet(leaps: LegDetail = XYZ_LEAPS): void {
   render(
     <QueryClientProvider client={newQueryClient()}>
       <ClosePmccSheet
         positionId={CLOSE_PMCC_ID}
         ticker="XYZ"
-        leaps={XYZ_LEAPS}
+        leaps={leaps}
         ledger={XYZ_LEDGER}
         timeline={XYZ_CLOSE_TIMELINE}
         previousShortRetiredOn="2027-07-16"
@@ -99,6 +101,11 @@ const confirm = (): HTMLElement => screen.getByRole('button', { name: 'Confirm C
 const saleInput = (): HTMLElement => screen.getByLabelText('Sale price / share')
 const fillDateInput = (): HTMLElement => screen.getByLabelText('Fill date')
 const feesInput = (): HTMLElement => screen.getByLabelText('Fees')
+
+/** The value shown beside `label` in a card's stat. */
+function valueOf(card: HTMLElement, label: string): string | null {
+  return within(card).getByText(label).nextElementSibling?.textContent ?? null
+}
 
 async function replaceText(input: HTMLElement, text: string): Promise<void> {
   const user = userEvent.setup()
@@ -175,6 +182,24 @@ describe('ClosePmccSheet — the LEAPS quote', () => {
 
     expect(screen.getByText('+$1,560.00')).toBeInTheDocument()
     await waitFor(() => expect(confirm()).toBeEnabled())
+  })
+})
+
+describe('ClosePmccSheet — a LEAPS with no OCC symbol', () => {
+  // An expiration carrying a time is not `yyyy-MM-dd`, so no OCC symbol, and no quote, exists.
+  const UNQUOTABLE_LEAPS: LegDetail = { ...XYZ_LEAPS, expiration: '2028-01-21T00:00:00' }
+
+  it('asks for no quote, reads the quote figures as — and leaves the sale price empty', async () => {
+    renderSheet(UNQUOTABLE_LEAPS)
+    const card = screen.getByRole('group', { name: 'Your LEAPS' })
+    // Positive control: the sheet rendered the held LEAPS.
+    expect(valueOf(card, 'Strike')).toBe('$85.00')
+    expect(await screen.findByText('no quote — type your fill')).toBeInTheDocument()
+    expect(valueOf(card, 'Mid')).toBe('—')
+    expect(valueOf(card, 'Δ')).toBe('—')
+    expect(valueOf(card, 'Intrinsic · extrinsic')).toBe('—')
+    expect(saleInput()).toHaveValue('')
+    expect(mockGetOptionSnapshots).not.toHaveBeenCalled()
   })
 })
 
