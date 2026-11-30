@@ -87,10 +87,10 @@ const sumOf = (amounts: string[]): Decimal =>
 type SummaryInput = {
   cycles: PmccCycle[]
   gaps: PmccGap[]
-  /** Signed dollars of every LEAPS roll; null when there is none. */
-  leapsRollNet: Decimal | null
-  /** Signed dollars of the short rolls and ends no cycle took; null when there is none. */
-  unattributedShort: Decimal | null
+  /** Signed per-share net of every LEAPS roll; null when there is none. */
+  leapsRollNetPerShare: string | null
+  /** Signed per-share net of the short rolls and ends no cycle took; null when there is none. */
+  unattributedShortPerShare: string | null
   /** Shares the LEAPS covers: the per-share divisor. */
   shares: number
   final: PmccLedgerResult
@@ -101,8 +101,8 @@ type SummaryInput = {
 export function timelineSummary({
   cycles,
   gaps,
-  leapsRollNet,
-  unattributedShort,
+  leapsRollNetPerShare,
+  unattributedShortPerShare,
   shares,
   final,
   totalDays
@@ -132,8 +132,8 @@ export function timelineSummary({
             perShare: money4(realized.dividedBy(shares * ended.length)),
             total: money4(realized.dividedBy(ended.length))
           },
-    leapsRollNetPerShare: leapsRollNet === null ? null : perShare(leapsRollNet),
-    unattributedShortPerShare: unattributedShort === null ? null : perShare(unattributedShort),
+    leapsRollNetPerShare,
+    unattributedShortPerShare,
     totalDays,
     uncoveredDays,
     coveredDays: totalDays - uncoveredDays,

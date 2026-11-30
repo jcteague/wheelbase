@@ -3,7 +3,10 @@
 // shortfall, and the LEAPS coverage change.
 import Decimal from 'decimal.js'
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import { calculatePmccLedger, type PmccContribution } from '../../../main/core/costbasis'
+import { xyzBackground } from '../../../main/core/test-fixtures/pmcc-timeline-events'
 import {
+  pmccBasisAfter,
   pmccPostRollEffectiveCost,
   type PmccPostRoll,
   pmccRollLabel,
@@ -212,6 +215,51 @@ describe('pmccRollLabel', () => {
         'Roll Up & Out: $80 to $112.5 strike, Sep 2027 to Jan 2028 expiration'
       )
     })
+  })
+})
+
+describe('pmccBasisAfter', () => {
+  const XYZ_LEAPS = { strike: '80.0000', contracts: 1 }
+  /** [US-119] Cycle 5's buyback at 0.55 on the Background's $80 LEAPS. */
+  const CYCLE_5_BUYBACK: PmccContribution = {
+    side: 'SHORT',
+    cashPerShare: '0.5500',
+    contracts: 1,
+    fees: '0.0000'
+  }
+
+  it('raises the basis and the effective share cost by a buyback debit', () => {
+    expect(pmccBasisAfter({ basisPerShare: '16.3500', leaps: XYZ_LEAPS }, CYCLE_5_BUYBACK)).toEqual(
+      { basisPerShare: '16.9000', effectiveShareCost: '96.9000' }
+    )
+  })
+
+  it('counts the contribution’s fees in dollars, spread over the LEAPS shares', () => {
+    expect(
+      pmccBasisAfter(
+        { basisPerShare: '16.3500', leaps: XYZ_LEAPS },
+        { ...CYCLE_5_BUYBACK, fees: '1.0000' }
+      )
+    ).toEqual({ basisPerShare: '16.9100', effectiveShareCost: '96.9100' })
+  })
+
+  it('matches the ledger over every contribution up to cycle 5’s buyback', () => {
+    // Oracle: the Background's legs through cycle 5's sale (seq ≤ 10), then the buyback.
+    const before = xyzBackground()
+      .events.filter((event) => event.seq <= 10)
+      .flatMap((event) => ('contribution' in event ? [event.contribution] : []))
+    const ledger = (contributions: PmccContribution[]): ReturnType<typeof pmccBasisAfter> => {
+      const { basisPerShare, effectiveShareCost } = calculatePmccLedger({
+        leapsContracts: 1,
+        longStrike: XYZ_LEAPS.strike,
+        contributions
+      })
+      return { basisPerShare, effectiveShareCost }
+    }
+    const { basisPerShare } = ledger(before)
+    expect(pmccBasisAfter({ basisPerShare, leaps: XYZ_LEAPS }, CYCLE_5_BUYBACK)).toEqual(
+      ledger([...before, CYCLE_5_BUYBACK])
+    )
   })
 })
 

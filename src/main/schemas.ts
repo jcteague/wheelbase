@@ -35,6 +35,7 @@ import type {
   PmccLedgerWithStrike,
   PmccOpeningDebitResult
 } from './core/costbasis'
+import type { PmccRetiredCycle, PmccRetireOutcome } from './core/pmcc-cycle'
 import type { PmccTimeline } from './core/pmcc-timeline'
 import type { PmccListPhase } from './pmcc-phase'
 import type { AppendPmccSnapshotResult, PmccOpenLegs } from './services/pmcc-ledger'
@@ -42,6 +43,7 @@ export type { PmccOpenLegs }
 import { LegAction, LegRole } from './core/types'
 import type {
   InstrumentType,
+  PmccLegRole,
   StrategyPhase,
   StrategyType,
   WheelPhase,
@@ -627,6 +629,59 @@ export type SellPmccShortResult = {
 } & AppendPmccSnapshotResult<'PMCC_SHORT_OPEN'>
 
 // ---------------------------------------------------------------------------
+// Retire PMCC short call schemas (US-119)
+// ---------------------------------------------------------------------------
+
+// [US-119] Retire the open short call: it expired worthless, or it was bought back early. Only
+// types and ISO dates are checked here; every range (cost > 0, fees ≥ 0, the fill-date window)
+// is the engine's rule, so a bypass still gets the domain message.
+
+/** No date: an expiration is always recorded on the contract's own expiration day. */
+export const ExpirePmccShortPayloadSchema = z.object({ positionId: PositionIdSchema })
+
+export type ExpirePmccShortPayload = z.infer<typeof ExpirePmccShortPayloadSchema>
+
+export const ClosePmccShortPayloadSchema = z.object({
+  positionId: PositionIdSchema,
+  /** Per-share buyback price. */
+  costToClosePerContract: z.number(),
+  /** Defaults to the service's Eastern `today`. */
+  fillDate: IsoDateSchema.optional(),
+  /** Total fees for the buyback; defaults to 0 in the service. */
+  fees: z.number().optional()
+})
+
+export type ClosePmccShortPayload = z.infer<typeof ClosePmccShortPayloadSchema>
+
+/** The terminal leg just written, the snapshot and ledger from `appendPmccSnapshot`, and what the
+ *  retired cycle netted (null when no timeline cycle holds the short). The phase stays
+ *  `PMCC_OPEN` with only the LEAPS open. */
+type RetirePmccShortResultBase<
+  Role extends PmccLegRole,
+  Action extends LegAction,
+  Trigger extends PmccTriggerEvent,
+  Outcome extends PmccRetireOutcome
+> = {
+  position: Pick<PositionRecord, 'id'> & { phase: 'PMCC_OPEN' }
+  leg: LegRecord & { legRole: Role; action: Action }
+  cycle: PmccRetiredCycle<Outcome> | null
+} & AppendPmccSnapshotResult<Trigger>
+
+export type ExpirePmccShortResult = RetirePmccShortResultBase<
+  'SHORT_CALL_EXPIRED',
+  'EXPIRE',
+  'PMCC_SHORT_EXPIRED',
+  'EXPIRED'
+>
+
+export type ClosePmccShortResult = RetirePmccShortResultBase<
+  'SHORT_CALL_CLOSE',
+  'BUY',
+  'PMCC_SHORT_CLOSED',
+  'CLOSED'
+>
+
+// ---------------------------------------------------------------------------
 // Market data schemas
 // ---------------------------------------------------------------------------
 
@@ -641,6 +696,17 @@ export const GetStockQuotesPayloadSchema = z.object({
   tickers: TickerListSchema
 })
 export type GetStockQuotesPayload = z.infer<typeof GetStockQuotesPayloadSchema>
+
+// [US-119] The underlying's official close on one past session (the short call's expiration),
+// for the expiration sheet's assignment advisory.
+export const GetStockClosePayloadSchema = z.object({
+  ticker: z.string().min(1).max(MAX_TICKER_LENGTH),
+  date: IsoDateSchema
+})
+export type GetStockClosePayload = z.infer<typeof GetStockClosePayloadSchema>
+
+/** 4-dp close, e.g. '114.3000'; null when there is no bar or the provider is unavailable. */
+export type StockCloseResult = { close: string | null }
 
 export const SetStockQuoteTickersPayloadSchema = GetStockQuotesPayloadSchema
 export type SetStockQuoteTickersPayload = z.infer<typeof SetStockQuoteTickersPayloadSchema>

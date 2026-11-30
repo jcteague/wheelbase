@@ -2,7 +2,11 @@
 // the shared pure `pmccCrossLegIssues`, so the form rejects before the IPC round-trip with
 // the engine's own messages and paths; the engine stays the authority at the boundary.
 import { z } from 'zod'
-import { pmccCrossLegIssues, type PmccCrossLegValues } from '../../../main/core/pmcc-rules'
+import {
+  FEES_NOT_NEGATIVE,
+  pmccCrossLegIssues,
+  type PmccCrossLegValues
+} from '../../../main/core/pmcc-rules'
 import type { CreatePmccPositionPayload } from '../../../main/schemas'
 import { parseInputDecimal } from '../lib/decimal-input'
 import { decidedDate, inputToNumber, isoDateSchema, moneySchema, tickerSchema } from './common'
@@ -21,7 +25,7 @@ const pmccLegSchema = z.object({
   fillPrice: z.string(),
   fees: required(
     'Enter the fees.',
-    moneySchema('Fees cannot be negative.', (v) => v >= 0)
+    moneySchema(FEES_NOT_NEGATIVE.message, (v) => v >= 0)
   ),
   fillDate: isoDateSchema
 })

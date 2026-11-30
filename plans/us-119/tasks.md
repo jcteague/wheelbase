@@ -39,7 +39,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 1 — Core engine: the shared cycle fold
 
-- [ ] **[Red]** Write failing tests — `src/main/core/pmcc-cycle.test.ts`
+- [x] **[Red]** Write failing tests — `src/main/core/pmcc-cycle.test.ts`
   - Test cases (full list in `plan.md` Area 1 Red):
     - `cycleNet`: cycle 5 sale `2.2000`/`220.0000`; with the 0.55 buyback `1.6500`/`165.0000`; with a $1.00 fee `1.6400`/`164.0000`; cycle 2 `1.2000`/`120.0000`
     - `cycleDaysHeld`: `24` (2027-06-22 → 07-16), `18` (2027-03-15 → 04-02), `0` same day
@@ -50,30 +50,30 @@ Shared files to watch when areas run in parallel:
   - Property cases — `src/main/core/pmcc-cycle.property.test.ts`: fold law `extendCycleNet(cycleNet(cs), c) = cycleNet([...cs, c])`; `netTotal = netPerShare × shares` and order independence; zero contribution keeps the net and yields `100.0000`; `0 ≤ percentOfMaxCaptured ≤ 100` when `0 < max`, `0 ≤ net ≤ max`, and `null` iff `max ≤ 0` or `net < 0`; `cycleDaysHeld` oracle against `differenceInCalendarDays`
   - Add `pmccCycleNet` and `shortCallTerms` arbitraries to `src/main/core/test-fixtures/arbitraries.ts`
   - Run `pnpm test src/main/core/pmcc-cycle` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/pmcc-cycle.ts`, `src/main/core/pmcc-timeline.ts` _(depends on: Area 1 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/pmcc-cycle.ts`, `src/main/core/pmcc-timeline.ts` _(depends on: Area 1 Red ✓)_
   - Types per `data-model.md` § Type Design: `PmccCycleNet` (`Pick` of `PmccCycleCommon`), `PmccRetireOutcome` (`Extract` of `PmccShortOutcome`), `PmccRetiredCycle<O>` (intersection of `Pick` slices incl. `rollCount`, with `outcome: O`, `percentOfMax`)
   - `cycleNet`, `extendCycleNet`, `cycleDaysHeld`, `percentOfMaxCaptured`, `findOpenCycle` (returns `Extract<PmccCycle, { status: 'OPEN' | 'UNRECORDED' }> | null`), `retireCycle` — signatures in `data-model.md` § 3
   - `pmcc-timeline.ts`: delete `netDollars`; `toCycle` calls `cycleNet`; `cycleStatus` calls `cycleDaysHeld`
   - Run `pnpm test src/main/core/pmcc-cycle src/main/core/pmcc-timeline` — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/core/pmcc-cycle.ts` _(depends on: Area 1 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/pmcc-cycle.ts` _(depends on: Area 1 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - `pnpm test:mutation --mutate src/main/core/pmcc-cycle.ts`; kill or justify survivors
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 
 ### Area 2 — Core rules: close-early fill-date issues
 
-- [ ] **[Red]** Write failing tests — `src/main/core/pmcc-rules.test.ts`
+- [x] **[Red]** Write failing tests — `src/main/core/pmcc-rules.test.ts`
   - Test cases:
     - cycle 5, today 2027-04-02: `2027-03-14` → `close_date_before_open` / `Fill date cannot be before the short call was sold (2027-03-15)`; `2027-04-17` → `close_date_after_expiration` / `Fill date cannot be after the expiration (2027-04-16)` as the **first** issue; `2027-04-03` → `cannot_be_future` / `Fill date cannot be in the future`; `2027-03-15` and `2027-04-02` → none
     - fill on the expiration day with today later → none
     - `FEES_NOT_NEGATIVE.message` `Fees cannot be negative.`; `NO_OPEN_SHORT_TO_RETIRE.message` `This PMCC has no open short call to retire.`; `expirationNotPassedMessage('2027-07-16')`
   - Property cases — `src/main/core/pmcc-rules.property.test.ts`: guard (empty iff `soldOn ≤ fill ≤ min(expiration, today)`); after-expiration always first when it applies
   - Run `pnpm test src/main/core/pmcc-rules` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/pmcc-rules.ts` _(depends on: Area 2 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/pmcc-rules.ts` _(depends on: Area 2 Red ✓)_
   - `PmccShortCloseInput`; `PmccShortCloseField` as `Extract<keyof PmccShortCloseInput, 'fillDate'>`; `pmccShortCloseIssues(input): PmccIssue<PmccShortCloseField>[]` via `issueIf`, ordered before-open → after-expiration → future
   - `NO_OPEN_SHORT_TO_RETIRE`, `FEES_NOT_NEGATIVE`, `expirationNotPassedMessage`
   - Run `pnpm test src/main/core/pmcc-rules` — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/core/pmcc-rules.ts` _(depends on: Area 2 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/pmcc-rules.ts` _(depends on: Area 2 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Share the before-open predicate with `pmccShortRollIssues` only if identical
   - Run `pnpm test && pnpm lint && pnpm typecheck`
@@ -88,7 +88,7 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 2 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/core/lifecycle.test.ts` _(depends on: Area 2 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/core/lifecycle.test.ts` _(depends on: Area 2 Green ✓)_
   - Test cases:
     - expire cycle 8 at 2027-07-19 → `{ phase: 'PMCC_OPEN', openShort: <same ref>, fillDate: '2027-07-16' }`; at 2027-07-16 and 2027-07-15 → `expiration` / `too_early` / `Cannot record expiration until after the expiration date (2027-07-16)`
     - close cycle 5 at 0.5500 / fees 0 / fill 2027-04-02 → accepted; 3.1000 accepted
@@ -96,13 +96,13 @@ Shared files to watch when areas run in parallel:
     - close: cost `0.0000`, `-0.5000` → `costToClosePerContract` / `must_be_positive` / `Cost to close must be greater than zero`; fees `-1.0000` → `fees` / `must_not_be_negative`; each Area 2 fill-date row; cost `0` with a bad date reports cost first
   - Property cases — `src/main/core/lifecycle.property.test.ts`: expire accepts iff `referenceDate > expiration`; accepted results return `PMCC_OPEN` and the input short by reference; close accepts any positive cost with an in-window fill
   - Run `pnpm test src/main/core/lifecycle` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/lifecycle.ts` _(depends on: Area 3 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/lifecycle.ts` _(depends on: Area 3 Red ✓)_
   - `ExpirePmccShortInput<S>` / `ExpirePmccShortAccepted<S>` and `ClosePmccShortEarlyInput<S>` / `ClosePmccShortEarlyAccepted<S>`, generic over `S extends PmccShortCallTerms`, narrowing `openShort` to `S` (`data-model.md` § 1)
   - `expirePmccShort<S>(input)`: `requirePmccOpenPhase` → null short → `referenceDate <= expiration` throws `too_early`
   - `closePmccShortEarly<S>(input)`: phase → null short → `requirePositiveDecimal(cost, 'costToClosePerContract', 'Cost to close')` → fees → `throwIssue(first pmccShortCloseIssues issue)`
   - No I/O, no logging
   - Run `pnpm test src/main/core/lifecycle` — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/core/lifecycle.ts` _(depends on: Area 3 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/lifecycle.ts` _(depends on: Area 3 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Consider `requireOpenShort<S>` shared with `rollPmccShortCall`
   - `pnpm test:mutation --mutate src/main/core/lifecycle.ts` (new functions)
@@ -112,13 +112,13 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 1 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/schemas.test.ts` _(depends on: Area 1 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/schemas.test.ts` _(depends on: Area 1 Green ✓)_
   - Test cases: `ClosePmccShortPayloadSchema` accepts cost 0.55 with and without `fillDate`/`fees`, and cost 0 (engine owns bounds); rejects non-UUID id, string cost, `04/02/2027`; `ExpirePmccShortPayloadSchema` accepts `{ positionId }`; `GetStockClosePayloadSchema` rejects empty ticker and bad date; `expectTypeOf` checks on `ExpirePmccShortResult['leg']['action']`, `ClosePmccShortResult['snapshot']['triggerEvent']`, `ExpirePmccShortResult['cycle']`
   - Run `pnpm test src/main/schemas.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/schemas.ts` _(depends on: Area 4 Red ✓)_
+- [x] **[Green]** Implement — `src/main/schemas.ts` _(depends on: Area 4 Red ✓)_
   - Schemas and `z.infer` types (`data-model.md` § 5); `RetirePmccShortResultBase<Role, Action, Trigger, Outcome>` with `snapshot: AppendPmccSnapshotResult<Trigger>['snapshot']`; `ExpirePmccShortResult`, `ClosePmccShortResult`; `StockCloseResult`; ticker bound `MAX_TICKER_LENGTH`
   - Run `pnpm test src/main/schemas.test.ts` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 4 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 4 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 
@@ -126,7 +126,7 @@ Shared files to watch when areas run in parallel:
 
 **Requires:** Area 1 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/lib/pmcc-coverage.test.ts`, `src/renderer/src/lib/pmcc-retire.test.ts`, `src/renderer/src/lib/pmcc-roll.test.ts` _(depends on: Area 1 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/lib/pmcc-coverage.test.ts`, `src/renderer/src/lib/pmcc-retire.test.ts`, `src/renderer/src/lib/pmcc-roll.test.ts` _(depends on: Area 1 Green ✓)_
   - Test cases (full list in `plan.md` Area 8 Red):
     - `pmccCoverageLabel` no short / covered / `1 of 3 covered`, per US-115 Area 9; the US-108 card's state line uses it
     - `isShortExpirationPassed` on, after, before the expiration
@@ -135,14 +135,14 @@ Shared files to watch when areas run in parallel:
     - copy builders: `Cycle 8 net +$2.40 / share (+$240.00) · 100% of max`; rolled `Cycle 2 net +$1.20 / share (+$120.00) · 100% of cycle net credit`; `+$1.65 / share (+$165.00) · 75.0% of max captured · 18 days held`; losing `−$0.90 / share (−$90.00) · 18 days held`; rolled `+$0.90 / share (+$90.00) · 75.0% of cycle net credit captured · 38 days held`; `shortSoldLine` `$112.00 · 2027-07-16 · sold at $2.40 · 24 days held` and rolled `$112.00 · 2026-12-18 · sold at $2.40`; `rolledCycleLine` `opened 2026-10-23 · rolled 1× · cycle net +$1.20 / share` (null for cycle 8); `$85.00 · 2028-01-21 · 186 DTE`; a null percent omits the segment
     - `pmccBasisAfter` oracle against `calculatePmccLedger`; US-104 roll preview tests unchanged
   - Run `pnpm test src/renderer/src/lib/pmcc-` — all new tests must fail
-- [ ] **[Green]** Implement — `src/renderer/src/lib/pmcc-coverage.ts`, `src/renderer/src/lib/pmcc-retire.ts`, `src/renderer/src/lib/pmcc-roll.ts`, `src/renderer/src/lib/pmcc-card-display.ts` _(depends on: Area 8 Red ✓)_
+- [x] **[Green]** Implement — `src/renderer/src/lib/pmcc-coverage.ts`, `src/renderer/src/lib/pmcc-retire.ts`, `src/renderer/src/lib/pmcc-roll.ts`, `src/renderer/src/lib/pmcc-card-display.ts` _(depends on: Area 8 Red ✓)_
   - `pmccCoverageLabel` moved from the card's private `stateLabel` (which now delegates)
   - `PmccCloseAdvisory` discriminated union on `kind`; plain `PmccCloseEarlyPreview`; the preview calls `retireCycle` and `pmccBasisAfter` only
   - `pmccBasisAfter(ledger, contribution)` extracted from `pmccPostRollEffectiveCost`
   - `fmtPct` on the expiration line, `fmtPct1` on the close-early lines; `percentLabel(rollCount)` → `of max` / `of cycle net credit`; null percent drops the segment; U+2212 signs via `signedMoneyGrouped`
   - `shortSoldLine(cycle)` from `current` + the `ROLL_TO` sale (rolled) or `opening`; `rolledCycleLine(cycle)`
   - Run `pnpm test src/renderer/src/lib` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 8 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 8 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 

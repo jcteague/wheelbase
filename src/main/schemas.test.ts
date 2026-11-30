@@ -1,9 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { PmccRetiredCycle } from './core/pmcc-cycle'
 import {
   AssignCspPayloadSchema,
+  ClosePmccShortPayloadSchema,
   CollectIvrNowBatchSchema,
   CreatePmccPositionPayloadSchema,
+  ExpirePmccShortPayloadSchema,
   GetOptionSnapshotsPayloadSchema,
+  GetStockClosePayloadSchema,
   GetStockQuotesPayloadSchema,
   OpenCcPayloadSchema,
   RollCcPayloadSchema,
@@ -13,7 +17,10 @@ import {
   SetStockQuoteTickersPayloadSchema,
   WatchlistEntryPayloadSchema,
   WatchlistRemovePayloadSchema,
-  type SellPmccShortResult
+  type ClosePmccShortResult,
+  type ExpirePmccShortResult,
+  type SellPmccShortResult,
+  type StockCloseResult
 } from './schemas'
 
 const VALID_POSITION_ID = '11111111-1111-4111-8111-111111111111'
@@ -202,6 +209,43 @@ describe('GetStockQuotesPayloadSchema', () => {
   it('rejects array longer than 50', () => {
     const result = GetStockQuotesPayloadSchema.safeParse({ tickers: Array(51).fill('A') })
     expect(result.success).toBe(false)
+  })
+})
+
+// [US-119] The underlying's close on the short call's expiration day, for the assignment advisory.
+describe('GetStockClosePayloadSchema', () => {
+  it('parses a ticker and ISO date unchanged', () => {
+    expect(GetStockClosePayloadSchema.parse({ ticker: 'XYZ', date: '2027-07-16' })).toEqual({
+      ticker: 'XYZ',
+      date: '2027-07-16'
+    })
+  })
+
+  it.each(['X', 'ABCDEFGHIJ'])('accepts a ticker of %s (1 and 10 characters)', (ticker) => {
+    expect(GetStockClosePayloadSchema.safeParse({ ticker, date: '2027-07-16' }).success).toBe(true)
+  })
+
+  it.each([
+    ['', 'too_small'],
+    ['ABCDEFGHIJK', 'too_big']
+  ])('rejects ticker %j at ticker with %s', (ticker, code) => {
+    const result = GetStockClosePayloadSchema.safeParse({ ticker, date: '2027-07-16' })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({ path: ['ticker'], code })
+  })
+
+  it('rejects a US-format date at date with the shared ISO-date message', () => {
+    const result = GetStockClosePayloadSchema.safeParse({ ticker: 'XYZ', date: '07/16/2027' })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['date'],
+      code: 'invalid_format',
+      message: 'Must be a valid date (YYYY-MM-DD)'
+    })
+  })
+
+  it('types the result as a 4-dp close or null', () => {
+    expectTypeOf<StockCloseResult>().toEqualTypeOf<{ close: string | null }>()
   })
 })
 
@@ -598,6 +642,147 @@ describe('SellPmccShortResult', () => {
     expectTypeOf<
       SellPmccShortResult['snapshot']['triggerEvent']
     >().toEqualTypeOf<'PMCC_SHORT_OPEN'>()
+  })
+})
+
+// [US-119] Retire the open PMCC short call: expire it worthless, or buy it back early. Zod
+// checks shape and ISO dates only; every range (cost > 0, fees ≥ 0, fill-date window) is the
+// engine's rule, so a bypass still gets the domain message.
+describe('ExpirePmccShortPayloadSchema', () => {
+  it('parses a position id unchanged', () => {
+    expect(ExpirePmccShortPayloadSchema.parse({ positionId: VALID_POSITION_ID })).toEqual({
+      positionId: VALID_POSITION_ID
+    })
+  })
+
+  it('drops a fill date the caller sends — the expiration is fixed to the contract', () => {
+    expect(
+      ExpirePmccShortPayloadSchema.parse({ positionId: VALID_POSITION_ID, fillDate: '2027-07-10' })
+    ).toEqual({ positionId: VALID_POSITION_ID })
+  })
+
+  it('rejects a non-UUID position id at positionId with invalid_format', () => {
+    const result = ExpirePmccShortPayloadSchema.safeParse({ positionId: 'not-a-uuid' })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({ path: ['positionId'], code: 'invalid_format' })
+  })
+})
+
+const CLOSE_PMCC_SHORT_FIXTURE = {
+  positionId: VALID_POSITION_ID,
+  costToClosePerContract: 0.55,
+  fillDate: '2027-04-02',
+  fees: 1
+}
+
+describe('ClosePmccShortPayloadSchema', () => {
+  it('parses a full payload unchanged', () => {
+    expect(ClosePmccShortPayloadSchema.parse(CLOSE_PMCC_SHORT_FIXTURE)).toEqual({
+      positionId: VALID_POSITION_ID,
+      costToClosePerContract: 0.55,
+      fillDate: '2027-04-02',
+      fees: 1
+    })
+  })
+
+  it('leaves an omitted fill date and fees undefined for the service to default', () => {
+    const parsed = ClosePmccShortPayloadSchema.parse({
+      positionId: VALID_POSITION_ID,
+      costToClosePerContract: 0.55
+    })
+    expect(parsed).toStrictEqual({ positionId: VALID_POSITION_ID, costToClosePerContract: 0.55 })
+  })
+
+  it.each([
+    ['costToClosePerContract', 0],
+    ['fees', -1]
+  ] as const)('leaves %s = %s to the engine (passes Zod)', (field, value) => {
+    const result = ClosePmccShortPayloadSchema.safeParse({
+      ...CLOSE_PMCC_SHORT_FIXTURE,
+      [field]: value
+    })
+    expect(result.success).toBe(true)
+    expect(result.data?.[field]).toBe(value)
+  })
+
+  it('rejects a non-UUID position id at positionId with invalid_format', () => {
+    const result = ClosePmccShortPayloadSchema.safeParse({
+      ...CLOSE_PMCC_SHORT_FIXTURE,
+      positionId: 'not-a-uuid'
+    })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({ path: ['positionId'], code: 'invalid_format' })
+  })
+
+  it('rejects a string cost at costToClosePerContract with invalid_type', () => {
+    const result = ClosePmccShortPayloadSchema.safeParse({
+      ...CLOSE_PMCC_SHORT_FIXTURE,
+      costToClosePerContract: '0.55'
+    })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['costToClosePerContract'],
+      code: 'invalid_type'
+    })
+  })
+
+  it('rejects a missing cost at costToClosePerContract with invalid_type', () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { costToClosePerContract, ...payload } = CLOSE_PMCC_SHORT_FIXTURE
+    const result = ClosePmccShortPayloadSchema.safeParse(payload)
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['costToClosePerContract'],
+      code: 'invalid_type'
+    })
+  })
+
+  it('rejects a US-format fill date at fillDate with the shared ISO-date message', () => {
+    const result = ClosePmccShortPayloadSchema.safeParse({
+      ...CLOSE_PMCC_SHORT_FIXTURE,
+      fillDate: '04/02/2027'
+    })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['fillDate'],
+      code: 'invalid_format',
+      message: 'Must be a valid date (YYYY-MM-DD)'
+    })
+  })
+
+  it('rejects a string fees value at fees with invalid_type', () => {
+    const result = ClosePmccShortPayloadSchema.safeParse({ ...CLOSE_PMCC_SHORT_FIXTURE, fees: '1' })
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]).toMatchObject({ path: ['fees'], code: 'invalid_type' })
+  })
+})
+
+describe('retire PMCC short result types', () => {
+  it('pins the expiration result to an EXPIRE leg, a PMCC_SHORT_EXPIRED snapshot and an EXPIRED cycle', () => {
+    expectTypeOf<ExpirePmccShortResult['leg']['legRole']>().toEqualTypeOf<'SHORT_CALL_EXPIRED'>()
+    expectTypeOf<ExpirePmccShortResult['leg']['action']>().toEqualTypeOf<'EXPIRE'>()
+    expectTypeOf<
+      ExpirePmccShortResult['snapshot']['triggerEvent']
+    >().toEqualTypeOf<'PMCC_SHORT_EXPIRED'>()
+    expectTypeOf<
+      ExpirePmccShortResult['cycle']
+    >().toEqualTypeOf<PmccRetiredCycle<'EXPIRED'> | null>()
+  })
+
+  it('pins the close-early result to a BUY leg, a PMCC_SHORT_CLOSED snapshot and a CLOSED cycle', () => {
+    expectTypeOf<ClosePmccShortResult['leg']['legRole']>().toEqualTypeOf<'SHORT_CALL_CLOSE'>()
+    expectTypeOf<ClosePmccShortResult['leg']['action']>().toEqualTypeOf<'BUY'>()
+    expectTypeOf<
+      ClosePmccShortResult['snapshot']['triggerEvent']
+    >().toEqualTypeOf<'PMCC_SHORT_CLOSED'>()
+    expectTypeOf<ClosePmccShortResult['cycle']>().toEqualTypeOf<PmccRetiredCycle<'CLOSED'> | null>()
+  })
+
+  it('keeps both results in PMCC_OPEN with a null final P&L', () => {
+    expectTypeOf<ExpirePmccShortResult['position']['phase']>().toEqualTypeOf<'PMCC_OPEN'>()
+    expectTypeOf<ClosePmccShortResult['position']['phase']>().toEqualTypeOf<'PMCC_OPEN'>()
+    expectTypeOf<ExpirePmccShortResult['snapshot']['finalPnl']>().toEqualTypeOf<null>()
+    expectTypeOf<ClosePmccShortResult['snapshot']['finalPnl']>().toEqualTypeOf<null>()
   })
 })
 
