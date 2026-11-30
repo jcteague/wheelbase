@@ -744,3 +744,42 @@ describe('registerMarketDataHandlers', () => {
     ])
   })
 })
+
+describe('market-data:stock-close', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  async function stockCloseHandler(): Promise<(...args: unknown[]) => unknown> {
+    const { ipcMain } = await import('electron')
+    const { registerMarketDataHandlers } = await import('./market-data')
+    registerMarketDataHandlers(() => provider, getWindow)
+    return getHandler(
+      vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
+      'market-data:stock-close'
+    )
+  }
+
+  it("returns { ok: true, close } with the session's close", async () => {
+    provider.getStockDailyBars.mockResolvedValue([
+      { date: '2027-07-16', vwap: '114.3000', close: '114.3000', volume: 1_000, tradeCount: 10 }
+    ])
+    const handler = await stockCloseHandler()
+
+    const result = await handler(null, { ticker: 'XYZ', date: '2027-07-16' })
+
+    expect(result).toEqual({ ok: true, close: '114.3000' })
+  })
+
+  it('returns the date validation envelope for a non-ISO date without calling the provider', async () => {
+    const handler = await stockCloseHandler()
+
+    const result = await handler(null, { ticker: 'XYZ', date: '07/16/2027' })
+
+    expect(result).toEqual({
+      ok: false,
+      errors: [expect.objectContaining({ field: 'date', code: 'invalid_format' })]
+    })
+    expect(provider.getStockDailyBars).not.toHaveBeenCalled()
+  })
+})

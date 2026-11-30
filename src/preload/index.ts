@@ -31,6 +31,8 @@ const api = {
   rollPmccShortCall: (payload: unknown) => invoke('positions:roll-pmcc-short', payload),
   rollPmccLeaps: (payload: unknown) => invoke('positions:roll-pmcc-leaps', payload),
   sellPmccShort: (payload: unknown) => invoke('positions:sell-pmcc-short', payload),
+  expirePmccShort: (payload: unknown) => invoke('positions:expire-pmcc-short', payload),
+  closePmccShortEarly: (payload: unknown) => invoke('positions:close-pmcc-short', payload),
   saveAlertOverrides: (payload: unknown) => invoke('positions:save-alert-overrides', payload),
   setStockQuoteTickers: (payload: unknown) =>
     invoke('market-data:set-stock-quote-tickers', payload),
@@ -55,6 +57,7 @@ const api = {
   },
   marketData: {
     stockQuotes: (payload: unknown) => invoke('market-data:stock-quotes', payload),
+    stockClose: (payload: unknown) => invoke('market-data:stock-close', payload),
     optionSnapshot: (payload: unknown) => invoke('market-data:option-snapshot', payload),
     optionChain: (payload: unknown) => invoke('market-data:option-chain', payload),
     marketStatus: () => invoke('market-data:market-status')

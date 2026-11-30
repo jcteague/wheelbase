@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getMarketStatus, getOptionChain, getStockQuotes, getOptionSnapshots } from './market-data'
+import {
+  getMarketStatus,
+  getOptionChain,
+  getStockClose,
+  getStockQuotes,
+  getOptionSnapshots
+} from './market-data'
 
 const mockGetStockQuotes = vi.fn()
 const mockGetOptionSnapshots = vi.fn()
@@ -174,5 +180,40 @@ describe('getOptionChain', () => {
       status: 502,
       body: { detail: errors }
     })
+  })
+})
+
+// [US-119] The expiration-day close is advisory: a failed lookup reads as "no close", never
+// as an error the expiration sheet has to handle.
+describe('getStockClose', () => {
+  const mockStockClose = vi.fn<typeof window.api.marketData.stockClose>()
+
+  beforeEach(() => {
+    mockStockClose.mockReset()
+    window.api.marketData.stockClose = mockStockClose
+  })
+
+  it('asks for the ticker and date and returns the close on ok:true', async () => {
+    mockStockClose.mockResolvedValue({ ok: true, close: '114.3000' })
+
+    expect(await getStockClose('XYZ', '2027-07-16')).toBe('114.3000')
+    expect(mockStockClose).toHaveBeenCalledWith({ ticker: 'XYZ', date: '2027-07-16' })
+  })
+
+  it('returns null when the provider had no close', async () => {
+    mockStockClose.mockResolvedValue({ ok: true, close: null })
+
+    expect(await getStockClose('XYZ', '2027-07-16')).toBeNull()
+  })
+
+  it('returns null rather than throwing on ok:false', async () => {
+    mockStockClose.mockResolvedValue({
+      ok: false,
+      errors: [
+        { field: '__root__', code: 'internal_error', message: 'An unexpected error occurred' }
+      ]
+    })
+
+    expect(await getStockClose('XYZ', '2027-07-16')).toBeNull()
   })
 })

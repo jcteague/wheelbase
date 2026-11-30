@@ -4,11 +4,14 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   AssignCspPayload,
   CloseCcPayload,
+  ClosePmccShortPayload,
   CloseCspPayload,
   CreatePmccPositionPayload,
   CreatePositionPayload,
   ExpireCcPayload,
   ExpireCspPayload,
+  ExpirePmccShortPayload,
+  GetStockClosePayload,
   OpenCcPayload,
   RecordCallAwayPayload,
   RollCcPayload,
@@ -22,10 +25,12 @@ import type {
   AssignCspPositionResult,
   CloseCcPositionResult,
   CloseCspPositionResult,
+  ClosePmccShortResult,
   CreatePmccPositionResult,
   CreatePositionResult,
   ExpireCcPositionResult,
   ExpireCspPositionResult,
+  ExpirePmccShortResult,
   PositionDetailResult,
   ManagementQueueItem as SchemaManagementQueueItem,
   OpenCcPositionResult,
@@ -36,7 +41,8 @@ import type {
   RollPmccLeapsResult,
   RollPmccShortCallResult,
   SavePmccScreeningCriteriaPayload,
-  SellPmccShortResult
+  SellPmccShortResult,
+  StockCloseResult
 } from '../main/schemas'
 import type { AppendPmccSnapshotResult } from '../main/services/pmcc-ledger'
 import type { PmccScreeningCriteria } from '../main/core/pmcc-screener'
@@ -74,6 +80,10 @@ type IpcRollPmccShortCallResult = IpcResult<RollPmccShortCallResult>
 type IpcRollPmccLeapsResult = IpcResult<RollPmccLeapsResult>
 
 type IpcSellPmccShortResult = IpcResult<SellPmccShortResult>
+
+type IpcExpirePmccShortResult = IpcResult<ExpirePmccShortResult>
+
+type IpcClosePmccShortResult = IpcResult<ClosePmccShortResult>
 
 type IpcCreatePmccPositionResult = IpcResult<CreatePmccPositionResult>
 
@@ -540,6 +550,8 @@ declare global {
       rollPmccShortCall: (payload: RollPmccShortCallPayload) => Promise<IpcRollPmccShortCallResult>
       rollPmccLeaps: (payload: RollPmccLeapsPayload) => Promise<IpcRollPmccLeapsResult>
       sellPmccShort: (payload: SellPmccShortPayload) => Promise<IpcSellPmccShortResult>
+      expirePmccShort: (payload: ExpirePmccShortPayload) => Promise<IpcExpirePmccShortResult>
+      closePmccShortEarly: (payload: ClosePmccShortPayload) => Promise<IpcClosePmccShortResult>
       saveAlertOverrides: (
         payload: SaveAlertOverridesPayload
       ) => Promise<IpcSaveAlertOverridesResult>
@@ -580,6 +592,7 @@ declare global {
       }
       marketData: {
         stockQuotes: (payload: IpcGetStockQuotesPayload) => Promise<IpcGetStockQuotesResult>
+        stockClose: (payload: GetStockClosePayload) => Promise<IpcResult<StockCloseResult>>
         optionSnapshot: (payload: IpcOptionSnapshotPayload) => Promise<IpcGetOptionSnapshotResult>
         optionChain: (payload: IpcOptionChainPayload) => Promise<IpcGetOptionChainResult>
         marketStatus: () => Promise<IpcGetMarketStatusResult>
