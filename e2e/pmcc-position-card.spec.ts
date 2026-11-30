@@ -858,7 +858,8 @@ describe('US-108: PMCC position card', () => {
     expect(await card.getByTestId('pmcc-awareness-tags').count()).toBe(0)
     expect(await highlightedLegs(card)).toBe(0)
     expect(await card.getAttribute('data-edge')).toBe('PMCC')
-    expect(await footerCell(card, 'Cost basis')).toEqual(['$2,120.00', '$21.20 / share'])
+    // [US-120] A closed PMCC's footer reads the basis it closed at.
+    expect(await footerCell(card, 'Cost basis at close')).toEqual(['$2,120.00', '$21.20 / share'])
     expect(await footerCell(card, 'Credits collected')).toEqual([
       '$380.00',
       '15.2% of LEAPS cost recovered'

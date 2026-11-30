@@ -192,7 +192,7 @@ export function backgroundLegs({ patch = {}, append = [], contracts }: Variant):
 }
 
 /** Seeds one PMCC exactly as given and returns its position id. */
-async function seedPmcc(page: Page, payload: SeedPayload): Promise<string> {
+export async function seedPmcc(page: Page, payload: SeedPayload): Promise<string> {
   const result = await page.evaluate((p) => window.api.testPmccSeedPosition(p), payload)
   if (!result.ok) throw new Error(`testPmccSeedPosition failed: ${JSON.stringify(result)}`)
   return result.positionId
