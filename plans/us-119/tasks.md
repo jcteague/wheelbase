@@ -294,18 +294,18 @@ Shared files to watch when areas run in parallel:
 
 ### Area 13 — US-106 alert closure on the production path
 
-- [ ] **[Red]** Rewrite the S6 test — `e2e/pmcc-assignment-risk-alert.spec.ts`; create `e2e/pmcc-retire-helpers.ts` _(depends on: Area 12 Green ✓)_
+- [x] **[Red]** Rewrite the S6 test — `e2e/pmcc-assignment-risk-alert.spec.ts`; create `e2e/pmcc-retire-helpers.ts` _(depends on: Area 12 Green ✓)_
   - "A PMCC with no open short call is not evaluated": after the alert opens, buy the short back through `Close Short Early →` (cost 0.10, today) instead of `_test:pmcc-record-leg-event`; the next evaluation resolves `PMCC_ASSIGNMENT_RISK`
   - Run `pnpm test:e2e e2e/pmcc-assignment-risk-alert.spec.ts` — the rewritten test must fail before the helpers drive a real sheet (or be shown falsifiable by skipping the confirm)
-- [ ] **[Green]** Make it pass _(depends on: Area 13 Red ✓)_
+- [x] **[Green]** Make it pass _(depends on: Area 13 Red ✓)_
   - No change to `evaluate-alerts.ts`; a failure means an earlier area is incomplete
   - Run `pnpm test:e2e e2e/pmcc-assignment-risk-alert.spec.ts` — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 13 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 13 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
 
 ### Area 14 — E2E Tests
 
-- [ ] **[Red]** Write failing e2e tests — `e2e/pmcc-retire-short-call.spec.ts` _(depends on: all Green tasks ✓, Area 13 Green ✓)_
+- [x] **[Red]** Write failing e2e tests — `e2e/pmcc-retire-short-call.spec.ts` _(depends on: all Green tasks ✓, Area 13 Green ✓)_
   - Add `VARIANTS.atCycle8Open` and `VARIANTS.atCycle5Open` to `e2e/pmcc-timeline-helpers.ts` (null patches over the Background)
   - One `it()` per AC bullet from the user story — test names must mirror AC language (assertions in `plan.md` Area 14 Red)
   - AC coverage:
@@ -328,10 +328,10 @@ Shared files to watch when areas run in parallel:
     - AC-11c: "Sell the next short call →" opens US-115's sheet → `it('"Sell the next short call →" opens US-115\'s sheet')` — red until US-115 merges
     - AC-12: The wheel is unchanged → `it('The wheel is unchanged')`
   - Run `pnpm test:e2e e2e/pmcc-retire-short-call.spec.ts` — every new test must fail for the right reason. Since Layers 1–7 are complete, a test that already passes must be shown falsifiable: break its fixture or expected literal once and confirm it fails
-- [ ] **[Green]** Make e2e tests pass _(depends on: E2E Red ✓)_
+- [x] **[Green]** Make e2e tests pass _(depends on: E2E Red ✓)_
   - A failure means an earlier area is incomplete; fix it there, not in the spec
   - Run `pnpm test:e2e` — all tests must pass, including `pmcc-leg-timeline`, `pmcc-short-call-roll`, `pmcc-leaps-roll`, `pmcc-cost-basis`, `close-cc-early`, `cc-expiration`
-- [ ] **[Refactor]** `/refactor` e2e tests _(depends on: E2E Green ✓)_
+- [x] **[Refactor]** `/refactor` e2e tests _(depends on: E2E Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Keep the variants as small patches over the one Background literal
 
@@ -339,12 +339,12 @@ Shared files to watch when areas run in parallel:
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint + typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in the new code of `pmcc-cycle.ts`, `pmcc-rules.ts`, `lifecycle.ts`
-- [ ] E2E tests cover every AC (18 of 18; AC-11c after US-115)
-- [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format` — all clean
+- [x] All Red tasks complete (tests written and failing for right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint + typecheck clean)
+- [x] No reproducible, non-equivalent surviving mutant in the new code of `pmcc-cycle.ts`, `pmcc-rules.ts`, `lifecycle.ts`
+- [x] E2E tests cover every AC (18 of 18; AC-11c after US-115)
+- [x] `pnpm test && pnpm lint && pnpm typecheck && pnpm format` — all clean
 - [ ] Open questions 7 and 9 in `research.md` answered by John, or the assumptions confirmed (1–6, 8 and 10 resolved by the options-expert review, John approved 2026-11-22)
-- [ ] `/update-spec us-119` run before the plan directory is removed (supersedes the reserved `PMCC_LEAPS_ONLY` in US-101's ADR and `docs/spec/domain/wheel-lifecycle.md`)
+- [x] `/update-spec us-119` run before the plan directory is removed (supersedes the reserved `PMCC_LEAPS_ONLY` in US-101's ADR and `docs/spec/domain/wheel-lifecycle.md`)

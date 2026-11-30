@@ -372,4 +372,11 @@ describe('ClosePmccShortEarlySheet — success', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onSellNextShort).not.toHaveBeenCalled()
   })
+  it('reads `—` when the service returned no cycle', async () => {
+    mockClosePmccShortEarly.mockResolvedValue({ ok: true, ...CYCLE_5_CLOSE_RESPONSE, cycle: null })
+    await submitBuyback()
+    expect(await screen.findByRole('group', { name: 'Recorded' })).toHaveTextContent(
+      /^Closed early—$/
+    )
+  })
 })

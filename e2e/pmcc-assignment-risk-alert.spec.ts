@@ -16,7 +16,7 @@ import {
   runAlertEvaluation,
   type AlertRow
 } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { localDate, localToday, nyToday } from './dates'
 import {
   disposeHarness,
   launch,
@@ -27,8 +27,9 @@ import {
 } from './pmcc-alert-helpers'
 import { flatStockQuote } from './market-data-fixtures'
 import { sqlite } from './pmcc-helpers'
-import { recordEvent } from './pmcc-ledger-helpers'
+import { confirmClose, fillCloseShortEarly, openCloseShortEarlySheet } from './pmcc-retire-helpers'
 import { rollShortCall } from './pmcc-roll-helpers'
+import { openDetail } from './pmcc-timeline-helpers'
 
 const RULE = 'PMCC_ASSIGNMENT_RISK'
 const SHORT_DTE = 18
@@ -60,10 +61,19 @@ async function evaluateAt({ app, page }: Harness, prices: Record<string, string>
 
 // ── Seeding ──────────────────────────────────────────────────────────────────
 
+/** The earlier of the local and Eastern days. The PMCC's legs are filled on it so a later fill
+ *  the app checks against its Eastern `today` (S6's buyback) has a valid day whichever side of
+ *  midnight the two clocks are on; it only moves forward, so a later read stays valid. */
+function saleDay(): string {
+  const local = localToday()
+  const eastern = nyToday()
+  return local < eastern ? local : eastern
+}
+
 /** Opens the Background's XYZ PMCC: $80 LEAPS bought at $25, $110 short call sold at $2.00. */
 async function createXyzPmcc(page: Page): Promise<string> {
   const leg = { underlying: 'XYZ', instrumentType: 'CALL' as const, deliverableShares: 100 }
-  const today = localToday()
+  const today = saleDay()
   const result = await page.evaluate((payload) => window.api.createPmccPosition(payload), {
     strategy: 'PMCC' as const,
     ticker: 'XYZ',
@@ -223,22 +233,12 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     const h = await launch('us106-no-short')
     const [positionId, fired] = await openXyzWithAlert(h)
 
-    const expired = await recordEvent(h.page, positionId, {
-      triggerEvent: 'PMCC_SHORT_EXPIRED',
-      eventDate: localToday(),
-      legs: [
-        {
-          legRole: 'SHORT_CALL_EXPIRED',
-          action: 'EXPIRE',
-          strike: '110.0000',
-          expiration: SHORT_EXPIRATION,
-          premiumPerContract: '0.0000',
-          fillDate: localToday(),
-          contracts: 1
-        }
-      ]
-    })
-    expect(expired.ok).toBe(true)
+    // [US-119] The trader buys the short back through the real Close Short Early sheet, filled on
+    // the sale day, so the alert closes on the production path.
+    await openDetail(h.page, positionId)
+    await openCloseShortEarlySheet(h.page)
+    await fillCloseShortEarly(h.page, { cost: '0.10', fillDate: saleDay() })
+    await confirmClose(h.page)
     await evaluateAt(h, { XYZ: '118.80' })
 
     expect(rulesFor(h.dbPath, positionId)).toEqual([

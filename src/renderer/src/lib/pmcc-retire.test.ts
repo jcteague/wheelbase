@@ -171,11 +171,19 @@ describe('closeEarlyPreview', () => {
     expect(closeEarlyPreview(cycle5Input(cost))).toBeNull()
   })
 
-  it.each([
-    ['negative', '-1'],
-    ['empty', '']
-  ])('is null for %s fees', (_label, fees) => {
-    expect(closeEarlyPreview(cycle5Input('0.55', fees))).toBeNull()
+  it('is null for negative fees', () => {
+    expect(closeEarlyPreview(cycle5Input('0.55', '-1'))).toBeNull()
+  })
+
+  it('reads empty fees as $0.00, as the confirmed close sends them', () => {
+    expect(closeEarlyPreview(cycle5Input('0.55', ''))).toEqual({
+      cycle: CYCLE_5_CLOSED,
+      basisBefore: '16.3500',
+      basisAfter: '16.9000',
+      effectiveBefore: '96.3500',
+      effectiveAfter: '96.9000',
+      losing: false
+    })
   })
 
   it('is null while the fill date is half-typed', () => {

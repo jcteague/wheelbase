@@ -35,6 +35,9 @@ export async function launchXyzTimeline(
   return page
 }
 
+/** The DB file `launchTimeline` opened — for a spec that must reach SQLite directly. */
+export const timelineDbPath = (): string => dbPath
+
 /** Closes the app `launchTimeline` opened and deletes its DB — register with `afterEach`. */
 export async function disposeTimeline(): Promise<void> {
   await closePmcc(app, dbPath)
@@ -158,7 +161,26 @@ export const VARIANTS = {
   /** $1.00 on the LEAPS purchase and on cycle 1's sell to open. */
   fees: { patch: { leapsOpen: { fees: '1.0000' }, c1Sell: { fees: '1.0000' } } },
   /** [US-115] LEAPS-only: cycle 8 expired 2027-07-16 and no ninth short call was sold. */
-  withoutCycle9: { patch: { c9Sell: null } }
+  withoutCycle9: { patch: { c9Sell: null } },
+  /** [US-119] Cut the day before cycle 8's expiry is recorded: its $112 short still open and no
+   *  cycle 9 (plans/us-119/data-model.md § 9). */
+  atCycle8Open: { patch: { c8Expire: null, c9Sell: null } },
+  /** [US-119] Cut at cycle 5's sale: its $114 short still open, no buyback and nothing after it,
+   *  so the original $80 · 2027-09-17 LEAPS is still held. */
+  atCycle5Open: {
+    patch: {
+      c5Close: null,
+      c6Sell: null,
+      c6Expire: null,
+      c7Sell: null,
+      c7Expire: null,
+      c8Sell: null,
+      leapsRollFrom: null,
+      leapsRollTo: null,
+      c8Expire: null,
+      c9Sell: null
+    }
+  }
 } satisfies Record<string, Variant>
 
 export function backgroundLegs({ patch = {}, append = [], contracts }: Variant): SeedLeg[] {

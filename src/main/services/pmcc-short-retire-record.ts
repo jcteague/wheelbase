@@ -13,9 +13,13 @@ import {
   type PmccRetiredCycle,
   type PmccRetireOutcome
 } from '../core/pmcc-cycle'
-import type { LegAction } from '../core/types'
 import { logger } from '../logger'
-import type { LegRecord, PmccTriggerEvent } from '../schemas'
+import {
+  PMCC_SHORT_RETIREMENT,
+  type LegRecord,
+  type PmccShortRetireLeg,
+  type PmccShortRetirementKind
+} from '../schemas'
 import { getPositionDetail } from './get-position'
 import { insertLegRow } from './leg-rows'
 import {
@@ -34,45 +38,91 @@ export interface RetirePmccShortOptions {
   now?: string
 }
 
-type PmccShortRetireRole = 'SHORT_CALL_EXPIRED' | 'SHORT_CALL_CLOSE'
-
-/** A terminal short-call leg; its role and action are fixed by the caller. */
-export type PmccShortRetireLeg<
-  R extends PmccShortRetireRole = PmccShortRetireRole,
-  A extends LegAction = LegAction
-> = LegRecord & { legRole: R; action: A }
-
-/** The terminal leg's own terms; its contract and contract count are the open short's. */
-export type PmccShortRetireTerms<R extends PmccShortRetireRole, A extends LegAction> = Pick<
-  PmccShortRetireLeg<R, A>,
-  'legRole' | 'action' | 'premiumPerContract' | 'fillPrice' | 'fillDate' | 'fees'
+/** The terminal leg's own terms; its contract and contract count are the open short's, its role
+ *  and action the outcome's. */
+type PmccShortRetireTerms = Pick<
+  LegRecord,
+  'premiumPerContract' | 'fillPrice' | 'fillDate' | 'fees'
 >
 
-/** The leg that retires `openShort` with `terms`, stamped `now`; not yet written. */
-export function retireLeg<R extends PmccShortRetireRole, A extends LegAction>(
+/** One retirement of the open short: its outcome and the terminal leg it writes, built together
+ *  by `retireByExpiry` or `retireByBuyback` so the leg's role, action and terms are always the
+ *  outcome's. Distributes over a union of outcomes, so no outcome can carry another's leg. */
+export type PmccShortRetirement<O extends PmccRetireOutcome> = {
+  [K in O]: { outcome: K; leg: PmccShortRetireLeg<K> }
+}[O]
+
+function retireShort<O extends PmccRetireOutcome>(
+  outcome: O,
   openShort: PmccShortLeg,
-  terms: PmccShortRetireTerms<R, A>,
+  terms: PmccShortRetireTerms,
   now: string
-): PmccShortRetireLeg<R, A> {
+): PmccShortRetirement<O> {
+  const { legRole, action } = PMCC_SHORT_RETIREMENT[outcome]
   return {
-    id: randomUUID(),
-    positionId: openShort.positionId,
-    instrumentType: 'CALL',
-    strike: openShort.strike,
-    expiration: openShort.expiration,
-    contracts: openShort.contracts,
-    rollChainId: null,
-    createdAt: now,
-    updatedAt: now,
-    ...terms
+    outcome,
+    leg: {
+      id: randomUUID(),
+      positionId: openShort.positionId,
+      instrumentType: 'CALL',
+      strike: openShort.strike,
+      expiration: openShort.expiration,
+      contracts: openShort.contracts,
+      rollChainId: null,
+      createdAt: now,
+      updatedAt: now,
+      legRole,
+      action,
+      ...terms
+    }
   }
+}
+
+/** `openShort` expiring worthless, stamped `now`: no premium and no fees, on its own expiration
+ *  (US-9's `CC_EXPIRED` shape). The leg is not yet written. */
+export function retireByExpiry(
+  openShort: PmccShortLeg,
+  now: string
+): PmccShortRetirement<'EXPIRED'> {
+  return retireShort(
+    'EXPIRED',
+    openShort,
+    {
+      premiumPerContract: '0.0000',
+      fillPrice: null,
+      fillDate: openShort.expiration,
+      fees: '0.0000'
+    },
+    now
+  )
+}
+
+/** A buyback's decided terms, as 4-dp money strings. */
+export interface PmccShortBuyback {
+  /** Per-share price paid to close; stored as both the premium and the fill price. */
+  costToClose: string
+  fillDate: string
+  fees: string
+}
+
+/** `openShort` bought back on `buyback`, stamped `now`. The leg is not yet written. */
+export function retireByBuyback(
+  openShort: PmccShortLeg,
+  { costToClose, fillDate, fees }: PmccShortBuyback,
+  now: string
+): PmccShortRetirement<'CLOSED'> {
+  return retireShort(
+    'CLOSED',
+    openShort,
+    { premiumPerContract: costToClose, fillPrice: costToClose, fillDate, fees },
+    now
+  )
 }
 
 export interface RetiredCycleInput<O extends PmccRetireOutcome> {
   openLegs: PmccOpenLegs
-  /** The terminal leg about to be written: its contract finds the cycle, its fill ends it. */
-  leg: PmccShortRetireLeg
-  outcome: O
+  /** The retirement about to be written: its leg's contract finds the cycle, its fill ends it. */
+  retirement: PmccShortRetirement<O>
   today: string
 }
 
@@ -82,7 +132,7 @@ export interface RetiredCycleInput<O extends PmccRetireOutcome> {
  */
 export function retiredCycleFor<O extends PmccRetireOutcome>(
   db: Database.Database,
-  { openLegs, leg, outcome, today }: RetiredCycleInput<O>
+  { openLegs, retirement: { outcome, leg }, today }: RetiredCycleInput<O>
 ): PmccRetiredCycle<O> | null {
   const { pmccTimeline } = getPositionDetail(db, leg.positionId, { valuationDate: today })
   const cycle = pmccTimeline === null ? null : findOpenCycle(pmccTimeline, leg)
@@ -112,14 +162,17 @@ export function retiredCycleLogFields(cycle: PmccRetiredCycle | null): RetiredCy
 }
 
 /**
- * Inserts the terminal leg and appends the snapshot dated its fill, in one transaction: a throw
- * from either rolls both back.
+ * Inserts the terminal leg and appends the snapshot its outcome names, dated its fill, in one
+ * transaction: a throw from either rolls both back.
  */
-export function recordPmccShortRetirement<L extends PmccShortRetireLeg, T extends PmccTriggerEvent>(
+export function recordPmccShortRetirement<O extends PmccRetireOutcome>(
   db: Database.Database,
-  { leg, triggerEvent }: { leg: L; triggerEvent: T }
-): { leg: L } & AppendPmccSnapshotResult<T> {
+  { outcome, leg }: PmccShortRetirement<O>
+): { leg: PmccShortRetireLeg<O> } & AppendPmccSnapshotResult<
+  PmccShortRetirementKind<O>['triggerEvent']
+> {
   const { positionId } = leg
+  const { triggerEvent } = PMCC_SHORT_RETIREMENT[outcome]
   return db.transaction(() => {
     insertLegRow(db, leg)
     logger.debug(

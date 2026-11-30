@@ -321,6 +321,10 @@ describe('findOpenCycle', () => {
     expect(findOpenCycle(full, { strike: '118.0000', expiration: '2027-08-27' })).toBeNull()
   })
 
+  it('needs the strike to match as well as the expiration', () => {
+    expect(findOpenCycle(full, { strike: '120.0000', expiration: '2027-08-20' })).toBeNull()
+  })
+
   it('picks the later of two open cycles holding the same contract, as the timeline ends it', () => {
     const twice = withEvents(
       leapsOnlyInput('2027-07-01'),

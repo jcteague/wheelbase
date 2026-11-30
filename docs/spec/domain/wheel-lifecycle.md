@@ -1,6 +1,6 @@
 # Wheel Lifecycle
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119 -->
 
 ## Overview
 
@@ -58,18 +58,30 @@ and also leaves the position in `PMCC_OPEN`. The service appends the inverted
 linked pair (`ROLL_FROM` SELL / `ROLL_TO` BUY). See
 [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md).
 
+`expirePmccShort` and `closePmccShortEarly` (us-119) are the PMCC short call's
+two non-assignment endings, the PMCC analogues of `expireCc` and
+`closeCoveredCall`. `expirePmccShort` records that the short expired
+worthless; it is legal only once the Eastern valuation date is strictly after
+the expiration. `closePmccShortEarly` records a buyback at any time from the
+short's sale to its expiration. Each returns `PMCC_OPEN`, and the service writes
+one terminal leg (`SHORT_CALL_EXPIRED` or `SHORT_CALL_CLOSE`) and one US-103
+snapshot in one transaction. Unlike the wheel's CC sub-loop, the phase does not
+move: the position stays `PMCC_OPEN` with only its LEAPS open, and reads
+`LEAPS open · no short call`. See
+[us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
+
 `sellPmccShort` (us-115) closes the PMCC short-call cycle: once the last short
 has been retired (expired, closed or assigned) and only the LEAPS is open, it
 validates selling the next short call against that LEAPS and returns
 `PMCC_OPEN`. The service appends one `SHORT_CALL_OPEN` SELL leg, which starts
-a new cycle. So the PMCC loop is `PMCC_OPEN` (LEAPS + short) → short retired →
-`PMCC_OPEN` (LEAPS only) → `sellPmccShort` → `PMCC_OPEN` (LEAPS + short),
+a new cycle. So the PMCC loop is `PMCC_OPEN` (LEAPS + short) → short retired
+(`expirePmccShort` / `closePmccShortEarly`, us-119) → `PMCC_OPEN` (LEAPS only) → `sellPmccShort` → `PMCC_OPEN` (LEAPS + short),
 with the phase constant throughout and coverage read from the open legs. See
 [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md).
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119 -->
 
 ## Phases
 
@@ -116,7 +128,9 @@ Why: the code already answers "is a short open?" by replaying legs (US-104 –
 US-108), US-107 had rejected a LEAPS-only phase, and adding one would force a
 migration of every PMCC row, a phase write in US-104/105/119 and new entries
 in every `Record<WheelPhase, …>` map for a fact the legs already carry.
-US-115, US-119 and US-120 share this convention. The `PMCC_` prefix — rather than overloading `CC_OPEN` or
+US-115, US-119 and US-120 share this convention. US-119, the first production
+path into the LEAPS-only state, confirms it: retiring the short writes no
+phase, so `PMCC_LEAPS_ONLY` is not reserved for it either. The `PMCC_` prefix — rather than overloading `CC_OPEN` or
 adding a separate `PmccPhase` enum — is recorded in
 [pmcc-phase-and-leg-role-names](../architecture/02-adrs/pmcc-phase-and-leg-role-names.md).
 
@@ -125,12 +139,13 @@ A short-call roll (us-104) does not change the phase: `PMCC_OPEN` stays
 `PMCC_OPEN` row can hold a LEAPS with no open short (after a short is
 retired), so the open legs are derived from the leg history — see
 [`rollPmccShortCall`](#rollpmccshortcall--pmcc_open--pmcc_open-us-104).
-A LEAPS roll (us-105) and a subsequent short sale (us-115) likewise leave the
-phase and the `positions` row alone.
+A LEAPS roll (us-105), a subsequent short sale (us-115) and retiring the short
+by expiration or buyback (us-119) likewise leave the phase and the `positions`
+row alone.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119 -->
 
 ## Transitions
 
@@ -157,6 +172,8 @@ pure function in `src/main/core/lifecycle.ts`.
                             |--rollPmccShortCall--> PMCC_OPEN  (us-104; linked ROLL_FROM/ROLL_TO CALL pair; phase unchanged)
                             |--rollPmccLeaps------> PMCC_OPEN  (us-105; inverted ROLL_FROM SELL / ROLL_TO BUY CALL pair; phase unchanged)
                             |--sellPmccShort------> PMCC_OPEN  (us-115; LEAPS only → one SHORT_CALL_OPEN SELL; phase unchanged)
+                            |--expirePmccShort----> PMCC_OPEN  (us-119; LEAPS + short → LEAPS only; one SHORT_CALL_EXPIRED EXPIRE; phase unchanged)
+                            |--closePmccShortEarly> PMCC_OPEN  (us-119; LEAPS + short → LEAPS only; one SHORT_CALL_CLOSE BUY; phase unchanged)
 ```
 
 `HOLDING_SHARES → CC_OPEN → HOLDING_SHARES` is the **CC sub-loop**: the wheel
@@ -662,14 +679,15 @@ broker module is involved.
 
 **PMCC state transitions.**
 
-| From           | Event                                               | To                      | Owner                       |
-| -------------- | --------------------------------------------------- | ----------------------- | --------------------------- |
-| (new position) | `openPmcc` via `positions:create-pmcc`              | `PMCC_OPEN`             | US-101 (shipped)            |
-| `PMCC_OPEN`    | `rollPmccShortCall` via `positions:roll-pmcc-short` | `PMCC_OPEN` (unchanged) | US-104 (shipped)            |
-| `PMCC_OPEN`    | `rollPmccLeaps` via `positions:roll-pmcc-leaps`     | `PMCC_OPEN` (unchanged) | US-105 (shipped)            |
-| `PMCC_OPEN`    | `sellPmccShort` via `positions:sell-pmcc-short`     | `PMCC_OPEN` (unchanged) | US-115 (shipped)            |
-| `PMCC_OPEN`    | short call closed / expired (retire the short)      | `PMCC_OPEN` (unchanged) | US-119 (not built)          |
-| PMCC phases    | position closed (reserved)                          | `PMCC_CLOSED`           | US-111 / US-120 (not built) |
+| From           | Event                                                  | To                      | Owner                       |
+| -------------- | ------------------------------------------------------ | ----------------------- | --------------------------- |
+| (new position) | `openPmcc` via `positions:create-pmcc`                 | `PMCC_OPEN`             | US-101 (shipped)            |
+| `PMCC_OPEN`    | `rollPmccShortCall` via `positions:roll-pmcc-short`    | `PMCC_OPEN` (unchanged) | US-104 (shipped)            |
+| `PMCC_OPEN`    | `rollPmccLeaps` via `positions:roll-pmcc-leaps`        | `PMCC_OPEN` (unchanged) | US-105 (shipped)            |
+| `PMCC_OPEN`    | `sellPmccShort` via `positions:sell-pmcc-short`        | `PMCC_OPEN` (unchanged) | US-115 (shipped)            |
+| `PMCC_OPEN`    | `expirePmccShort` via `positions:expire-pmcc-short`    | `PMCC_OPEN` (unchanged) | US-119 (shipped)            |
+| `PMCC_OPEN`    | `closePmccShortEarly` via `positions:close-pmcc-short` | `PMCC_OPEN` (unchanged) | US-119 (shipped)            |
+| PMCC phases    | position closed (reserved)                             | `PMCC_CLOSED`           | US-111 / US-120 (not built) |
 
 **Wheel-only consumers see a `PMCC_OPEN` position as:** no active leg (the
 phase-aware active-leg subquery resolves only wheel phases), not selected by
@@ -843,6 +861,102 @@ replay. The position row and any open short are untouched. Exposed on
 with an open LEAPS. See
 [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md).
 
+### `expirePmccShort` — `PMCC_OPEN → PMCC_OPEN` (us-119)
+
+Validates recording that a PMCC's open short call expired worthless. **Phase
+does not change**; the position goes from "LEAPS + short call" to "LEAPS open ·
+no short call". Input is `ExpirePmccShortInput<S>`: `currentPhase`,
+`openShort: S | null` and `referenceDate` (the Eastern valuation date). The
+result is `ExpirePmccShortAccepted<S>` — `{ phase: 'PMCC_OPEN', openShort,
+fillDate }`, where `fillDate` is typed `S['expiration']`, so the terminal leg
+cannot fill on any day but the contract's expiration. There is no date in the
+payload.
+
+Rules run in a fixed order and the **first failure throws**
+`ValidationError(field, code, message)`:
+
+| #   | Rule (fails when…)           | Field        | Code                 | Message                                                               |
+| --- | ---------------------------- | ------------ | -------------------- | --------------------------------------------------------------------- |
+| 1   | `currentPhase ≠ PMCC_OPEN`   | `__phase__`  | `invalid_phase`      | Position is not in PMCC_OPEN phase                                    |
+| 2   | `openShort` is `null`        | `__root__`   | `no_open_short_call` | This PMCC has no open short call to retire.                           |
+| 3   | `referenceDate ≤ expiration` | `expiration` | `too_early`          | Cannot record expiration until after the expiration date (YYYY-MM-DD) |
+
+Notable behaviours:
+
+- **Strictly after the expiration.** Unlike `expireCc` and `expireCsp`, the
+  expiration day itself is rejected. Exercise is decided after that day's
+  close, so the contract's fate is not yet known on the day. The renderer
+  shows `Record Expiration →` only when `valuationDate > openShort.expiration`
+  (`isShortExpirationPassed`), which is the same rule.
+- **Shared guards.** Rule 2 uses `requireOpenShort` with the retire message
+  `NO_OPEN_SHORT_TO_RETIRE` (`src/main/core/pmcc-rules.ts`); the roll keeps its
+  own "…to roll." text. Rule 3's message comes from `expirationNotPassedMessage`.
+- **Injected Eastern `today`.** The service takes `today =
+etDateOf(getCurrentDate())` from the handler, as `sellPmccShort` does, not
+  `localToday()`. The wheel's `positions:expire-cc` keeps `localToday()`.
+
+### `closePmccShortEarly` — `PMCC_OPEN → PMCC_OPEN` (us-119)
+
+Validates buying a PMCC's open short call back before (or on) its expiration.
+**Phase does not change.** Input is `ClosePmccShortEarlyInput<S>`:
+`currentPhase`, `openShort: S | null`, `costToClosePerContract` (the per-share
+buyback price, 4-dp string, named as in US-104's roll), `fees` (4 dp,
+`'0.0000'` when none was entered), `fillDate` and `referenceDate`. The result is
+`ClosePmccShortEarlyAccepted<S>` (`{ phase: 'PMCC_OPEN', openShort }`).
+
+Rules run in a fixed order and the **first failure throws**:
+
+| #   | Rule (fails when…)                | Field                    | Code                          | Message                                                         |
+| --- | --------------------------------- | ------------------------ | ----------------------------- | --------------------------------------------------------------- |
+| 1   | `currentPhase ≠ PMCC_OPEN`        | `__phase__`              | `invalid_phase`               | Position is not in PMCC_OPEN phase                              |
+| 2   | `openShort` is `null`             | `__root__`               | `no_open_short_call`          | This PMCC has no open short call to retire.                     |
+| 3   | `costToClosePerContract ≤ 0`      | `costToClosePerContract` | `must_be_positive`            | Cost to close must be greater than zero                         |
+| 4   | `fees < 0`                        | `fees`                   | `must_be_non_negative`        | Fees cannot be negative.                                        |
+| 5   | `fillDate < openShort.fillDate`   | `fillDate`               | `close_date_before_open`      | Fill date cannot be before the short call was sold (YYYY-MM-DD) |
+| 6   | `fillDate > openShort.expiration` | `fillDate`               | `close_date_after_expiration` | Fill date cannot be after the expiration (YYYY-MM-DD)           |
+| 7   | `fillDate > referenceDate`        | `fillDate`               | `cannot_be_future`            | Fill date cannot be in the future                               |
+
+Notable behaviours:
+
+- **One ordered rule list.** Rules 5–7 are the pure `pmccShortCloseIssues` in
+  `src/main/core/pmcc-rules.ts`, which the renderer's `closePmccShortSchema`
+  also runs in `superRefine`, so the form and the engine give the same text.
+  The expiration rule leads the future rule: a fill after the expiration is
+  usually also in the future, and the expiration message is the one the
+  trader needs. The messages name the bound's date because the form does not
+  show it.
+- **Fees** use the shared `FEES_NOT_NEGATIVE` (`must_be_non_negative`, the code
+  US-101's entry and US-115's sale already use; the plan's
+  `must_not_be_negative` did not ship).
+- **A losing cycle is legal.** A cost above the cycle's credit is accepted; the
+  sheet shows the loss and a note, and confirm stays enabled.
+- **Available after the expiration too.** `Close Short Early →` stays offered
+  while the ledger holds an open short, even past its expiration, so a
+  forgotten buyback can be back-filled; rule 6 caps its fill date at the
+  expiration.
+- **Generic over `S`.** Both engines return the caller's own short leg
+  non-null, so the service needs no `!` or cast.
+
+**Service.** `expirePmccShortPosition` and `closePmccShortEarlyPosition`
+(`src/main/services/expire-pmcc-short-position.ts`,
+`src/main/services/close-pmcc-short-early-position.ts`) take `{ today }` from
+the handler and reuse `loadPmccRollContext` / `logPmccRollRejection` around the
+engine (a wheel → `__phase__` / `invalid_phase`; a PMCC with no LEAPS →
+`no_active_leg`). The shared write path is
+`src/main/services/pmcc-short-retire-record.ts`: `retireShort(outcome,
+openShort, terms, now)` builds the terminal leg (the open short's strike,
+expiration and contracts; the role and action from `PMCC_SHORT_RETIREMENT`);
+`retiredCycleFor(db, { openLegs, retirement, today })` computes the retired
+cycle from the pre-write timeline (see [Cost Basis](cost-basis.md)); and
+`recordPmccShortRetirement(db, retirement)` runs `insertLegRow` +
+`appendPmccSnapshot` in one `db.transaction()`. The `positions` row is never
+written. Exposed on `positions:expire-pmcc-short` and
+`positions:close-pmcc-short`. The renderer shows `Close Short Early →`
+(`close-pmcc-short-early-btn`) for a PMCC with an open short, and
+`Record Expiration →` (`record-pmcc-expiration-btn`) once that short's
+expiration has passed. See
+[us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
+
 ### `sellPmccShort` — `PMCC_OPEN → PMCC_OPEN` (us-115)
 
 Validates selling the next short call against a PMCC's open LEAPS once the
@@ -907,15 +1021,15 @@ leapsFillDate })` picks one floor: the previous short's retirement date when
 `insertLegRow` (`SHORT_CALL_OPEN` / `SELL` / `CALL`, `roll_chain_id NULL`)
 and `appendPmccSnapshot('PMCC_SHORT_OPEN')`. `nextPmccCycleNumber(legs)` =
 `SHORT_CALL_OPEN` legs + 1 names the cycle. The `positions` row is untouched.
-US-119 (retire the short) is the production path into the LEAPS-only state
-and must write `SHORT_CALL_EXPIRED` with `fill_date` = the short's expiration
-and `SHORT_CALL_CLOSE` with `fill_date` = the buyback date, so the floor
-agrees. Exposed on `positions:sell-pmcc-short`. See
+US-119 (retire the short) is the production path into the LEAPS-only state:
+it writes `SHORT_CALL_EXPIRED` with `fill_date` = the short's expiration and
+`SHORT_CALL_CLOSE` with `fill_date` = the buyback date, so the floor agrees
+(see [`expirePmccShort`](#expirepmccshort--pmcc_open--pmcc_open-us-119)). Exposed on `positions:sell-pmcc-short`. See
 [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md).
 
 <!-- /generated -->
 
-<!-- generated:from us-17,us-104,us-105,us-115 -->
+<!-- generated:from us-17,us-104,us-105,us-115,us-119 -->
 
 ## Roll phase-rejection matrix
 
@@ -968,9 +1082,21 @@ legs alone would still offer the action. `Sell Short Call →` and
 `Roll Short Call →` are therefore mutually exclusive; a wheel never shows the
 sell-short action.
 
+**PMCC short retirement (us-119).** `expirePmccShort` and `closePmccShortEarly`
+join the matrix: every phase but `PMCC_OPEN` throws `__phase__` /
+`invalid_phase` (a wheel position included), and a LEAPS-only PMCC gets
+`no_open_short_call` (`This PMCC has no open short call to retire.`), with the
+leg and snapshot counts unchanged. The renderer offers `Close Short Early →`
+next to `Roll Short Call →` while a short is open, and `Record Expiration →`
+only once that short's expiration has passed. After either action the header
+shows `Sell Short Call →` and neither retire action. A `CC_OPEN` wheel keeps
+US-8's `Close CC Early →` and US-9's `Record Expiration →`
+(`close-cc-early-btn`, `record-cc-expiration-btn`) and never shows the PMCC
+buttons.
+
 <!-- /generated -->
 
-<!-- generated:from us-5,us-6,us-8,us-9,us-10,us-11,us-14,us-15,us-101,us-104,us-105,us-115 -->
+<!-- generated:from us-5,us-6,us-8,us-9,us-10,us-11,us-14,us-15,us-101,us-104,us-105,us-115,us-119 -->
 
 ## Leg enums
 
@@ -990,11 +1116,13 @@ LegAction = z.enum(['SELL', 'BUY', 'EXPIRE', 'ASSIGN', 'EXERCISE'])
 - `SELL` — opening a CSP (`CSP_OPEN`), opening a CC (`CC_OPEN`), or the
   sell side of a roll (`ROLL_TO`, for both `rollCsp` and `rollCc`).
 - `BUY` — buying a CSP back to close (`CSP_CLOSE`), buying a CC back to close
-  (`CC_CLOSE`, us-8), or the buy side of a roll (`ROLL_FROM`, for both
-  `rollCsp` and `rollCc`).
-- `EXPIRE` — added in us-5; used for the `EXPIRE` event marker on both CSP
-  expiry (us-5; `legRole='EXPIRE'`) and CC expiry (us-9; `legRole='CC_EXPIRED'`
-  after us-11). Semantically distinct from `SELL` / `BUY` (no fill occurred).
+  (`CC_CLOSE`, us-8), the buy side of a roll (`ROLL_FROM`, for both
+  `rollCsp` and `rollCc`), or buying a PMCC short call back early
+  (`SHORT_CALL_CLOSE`, us-119).
+- `EXPIRE` — added in us-5; used for the `EXPIRE` event marker on CSP
+  expiry (us-5; `legRole='EXPIRE'`), CC expiry (us-9; `legRole='CC_EXPIRED'`
+  after us-11) and PMCC short-call expiry (us-119;
+  `legRole='SHORT_CALL_EXPIRED'`). Semantically distinct from `SELL` / `BUY` (no fill occurred).
   No DB `CHECK` constraint enforces `LegAction`, so this was a type-only
   extension.
 - `ASSIGN` — added in us-6; used for the `ASSIGN` event marker when shares
@@ -1026,22 +1154,24 @@ a pair). The us-11 story added the explicit terminal roles `CALLED_AWAY` and
 Away", "CC Expired") and annotations — previously the call-away path emitted
 `CC_CLOSE` and the CC-expiry path emitted a generic `EXPIRE`.
 
-| Transition                   | `legRole`                        | `action`       | `instrumentType` |
-| ---------------------------- | -------------------------------- | -------------- | ---------------- |
-| `openWheel`                  | `CSP_OPEN`                       | `SELL`         | `PUT`            |
-| `closeCsp`                   | `CSP_CLOSE`                      | `BUY`          | `PUT`            |
-| `expireCsp`                  | `EXPIRE`                         | `EXPIRE`       | `PUT`            |
-| `recordAssignment`           | `ASSIGN`                         | `ASSIGN`       | `STOCK`          |
-| `openCoveredCall`            | `CC_OPEN`                        | `SELL`         | `CALL`           |
-| `closeCoveredCall`           | `CC_CLOSE`                       | `BUY`          | `CALL`           |
-| `expireCc`                   | `CC_EXPIRED` (us-11)             | `EXPIRE`       | `CALL`           |
-| `recordCallAway`             | `CALLED_AWAY` (us-11)            | `EXERCISE`     | `CALL`           |
-| `rollCsp`                    | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `PUT` + `PUT`    |
-| `rollCc` (us-14)             | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `openPmcc` (us-101)          | `LEAPS_OPEN` + `SHORT_CALL_OPEN` | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `rollPmccShortCall` (us-104) | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `rollPmccLeaps` (us-105)     | `ROLL_FROM` + `ROLL_TO`          | `SELL` + `BUY` | `CALL` + `CALL`  |
-| `sellPmccShort` (us-115)     | `SHORT_CALL_OPEN`                | `SELL`         | `CALL`           |
+| Transition                     | `legRole`                        | `action`       | `instrumentType` |
+| ------------------------------ | -------------------------------- | -------------- | ---------------- |
+| `openWheel`                    | `CSP_OPEN`                       | `SELL`         | `PUT`            |
+| `closeCsp`                     | `CSP_CLOSE`                      | `BUY`          | `PUT`            |
+| `expireCsp`                    | `EXPIRE`                         | `EXPIRE`       | `PUT`            |
+| `recordAssignment`             | `ASSIGN`                         | `ASSIGN`       | `STOCK`          |
+| `openCoveredCall`              | `CC_OPEN`                        | `SELL`         | `CALL`           |
+| `closeCoveredCall`             | `CC_CLOSE`                       | `BUY`          | `CALL`           |
+| `expireCc`                     | `CC_EXPIRED` (us-11)             | `EXPIRE`       | `CALL`           |
+| `recordCallAway`               | `CALLED_AWAY` (us-11)            | `EXERCISE`     | `CALL`           |
+| `rollCsp`                      | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `PUT` + `PUT`    |
+| `rollCc` (us-14)               | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
+| `openPmcc` (us-101)            | `LEAPS_OPEN` + `SHORT_CALL_OPEN` | `BUY` + `SELL` | `CALL` + `CALL`  |
+| `rollPmccShortCall` (us-104)   | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
+| `rollPmccLeaps` (us-105)       | `ROLL_FROM` + `ROLL_TO`          | `SELL` + `BUY` | `CALL` + `CALL`  |
+| `sellPmccShort` (us-115)       | `SHORT_CALL_OPEN`                | `SELL`         | `CALL`           |
+| `expirePmccShort` (us-119)     | `SHORT_CALL_EXPIRED`             | `EXPIRE`       | `CALL`           |
+| `closePmccShortEarly` (us-119) | `SHORT_CALL_CLOSE`               | `BUY`          | `CALL`           |
 
 The two `openPmcc` legs are **not** a roll pair: they are linked by
 `position_id` only and `roll_chain_id` is `NULL`. Labels are
@@ -1077,6 +1207,28 @@ as `{ side: 'SHORT', cashPerShare: −fillPrice }` and the timeline reads it as 
 `SHORT_OPEN` event that starts a new cycle. A short-roll `ROLL_TO` starts no
 cycle. No role was added.
 
+Retiring the short (us-119) is the first production writer of two of the
+reserved roles, and again adds none. Each outcome's role, action and snapshot
+trigger come from one map, `PMCC_SHORT_RETIREMENT` in `src/main/schemas.ts`
+(`EXPIRED` → `SHORT_CALL_EXPIRED` / `EXPIRE` / `PMCC_SHORT_EXPIRED`; `CLOSED` →
+`SHORT_CALL_CLOSE` / `BUY` / `PMCC_SHORT_CLOSED`), so the three can never be
+mismatched:
+
+- `SHORT_CALL_EXPIRED` — the wheel `CC_EXPIRED` shape: the open short's strike,
+  expiration and contracts, `premium_per_contract = '0.0000'`,
+  `fill_price = NULL`, `fill_date` = the contract's expiration,
+  `fees = '0.0000'`.
+- `SHORT_CALL_CLOSE` — the open short's strike, expiration and contracts (no
+  partial buyback), `premium_per_contract = fill_price` = the cost to close
+  (4 dp), `fill_date` = the entered fill date, `fees` = the entered fees (4 dp,
+  default `'0.0000'`).
+
+Both are `roll_chain_id NULL`. The open-short replay already treats both as
+closing, so `pmccOpenLegs.short` becomes `null` and US-106's alerts resolve on
+their next run with no alert change. US-109's timeline folds both into
+`SHORT_END` rows (`Expired worthless` / `Closed early`). The story forbids
+reusing the wheel's `CC_EXPIRED` / `CC_CLOSE`.
+
 ### `rollChainId` exposure (us-15)
 
 The `legs.roll_chain_id` column was always written by the two roll services,
@@ -1090,7 +1242,8 @@ section in `LegHistoryTable`, with a numbered "Roll #N" header, indented leg
 rows, and a cumulative summary row.
 
 All non-roll service write-paths (`CSP_OPEN`, `ASSIGN`, `CC_CLOSE`,
-`CSP_CLOSE`, `CC_EXPIRED`, `EXPIRE`, `CC_OPEN`, `CALLED_AWAY`) construct
+`CSP_CLOSE`, `CC_EXPIRED`, `EXPIRE`, `CC_OPEN`, `CALLED_AWAY`, and since us-119
+`SHORT_CALL_EXPIRED` / `SHORT_CALL_CLOSE`) construct
 `LegRecord` with `rollChainId: null`. Only `roll-csp-position.ts`,
 `roll-cc-position.ts` and the two PMCC roll services — (us-104)
 `roll-pmcc-short-call-position.ts` and (us-105) `roll-pmcc-leaps-position.ts`,
@@ -1102,7 +1255,7 @@ for timeline grouping.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115,us-119 -->
 
 ## Architectural invariant: the engine is pure
 
@@ -1117,7 +1270,8 @@ the current CC's `currentStrike` and `currentExpiration` for `rollCc`, the
 derived open short call and LEAPS expiration for `rollPmccShortCall`, the
 derived open LEAPS (with its fill date) and open short for `rollPmccLeaps`, the
 live LEAPS, open short, previous-short retirement date and Eastern `today` for
-`sellPmccShort` — are
+`sellPmccShort`, the derived open short and Eastern `today` for
+`expirePmccShort` / `closePmccShortEarly` — are
 looked up by the service layer **before** calling the engine and passed in as
 parameters.
 
@@ -1146,7 +1300,7 @@ the new `cost_basis_snapshots` row commit or roll back together.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119 -->
 
 ## Driven by
 
@@ -1167,5 +1321,6 @@ the new `cost_basis_snapshots` row commit or roll back together.
 - [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md)
 - [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md)
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
+- [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 
 <!-- /generated -->

@@ -653,33 +653,38 @@ export const ClosePmccShortPayloadSchema = z.object({
 
 export type ClosePmccShortPayload = z.infer<typeof ClosePmccShortPayloadSchema>
 
+/** What each way of retiring the short records: the terminal leg's role and action, and the
+ *  snapshot it appends. The one place the three are paired, so an expiry can never carry a BUY
+ *  leg or a PMCC_SHORT_CLOSED snapshot. */
+export const PMCC_SHORT_RETIREMENT = {
+  EXPIRED: { legRole: 'SHORT_CALL_EXPIRED', action: 'EXPIRE', triggerEvent: 'PMCC_SHORT_EXPIRED' },
+  CLOSED: { legRole: 'SHORT_CALL_CLOSE', action: 'BUY', triggerEvent: 'PMCC_SHORT_CLOSED' }
+} as const satisfies Record<
+  PmccRetireOutcome,
+  { legRole: PmccLegRole; action: LegAction; triggerEvent: PmccTriggerEvent }
+>
+
+/** The role, action and snapshot trigger of one retirement outcome. */
+export type PmccShortRetirementKind<O extends PmccRetireOutcome> = (typeof PMCC_SHORT_RETIREMENT)[O]
+
+/** The terminal leg a retirement writes on the open short, typed by its outcome. Distributes over
+ *  a union of outcomes, so each leg keeps its own outcome's role and action. */
+export type PmccShortRetireLeg<O extends PmccRetireOutcome> = {
+  [K in O]: LegRecord & Pick<PmccShortRetirementKind<K>, 'legRole' | 'action'>
+}[O]
+
 /** The terminal leg just written, the snapshot and ledger from `appendPmccSnapshot`, and what the
  *  retired cycle netted (null when no timeline cycle holds the short). The phase stays
  *  `PMCC_OPEN` with only the LEAPS open. */
-type RetirePmccShortResultBase<
-  Role extends PmccLegRole,
-  Action extends LegAction,
-  Trigger extends PmccTriggerEvent,
-  Outcome extends PmccRetireOutcome
-> = {
+type RetirePmccShortResult<O extends PmccRetireOutcome> = {
   position: Pick<PositionRecord, 'id'> & { phase: 'PMCC_OPEN' }
-  leg: LegRecord & { legRole: Role; action: Action }
-  cycle: PmccRetiredCycle<Outcome> | null
-} & AppendPmccSnapshotResult<Trigger>
+  leg: PmccShortRetireLeg<O>
+  cycle: PmccRetiredCycle<O> | null
+} & AppendPmccSnapshotResult<PmccShortRetirementKind<O>['triggerEvent']>
 
-export type ExpirePmccShortResult = RetirePmccShortResultBase<
-  'SHORT_CALL_EXPIRED',
-  'EXPIRE',
-  'PMCC_SHORT_EXPIRED',
-  'EXPIRED'
->
+export type ExpirePmccShortResult = RetirePmccShortResult<'EXPIRED'>
 
-export type ClosePmccShortResult = RetirePmccShortResultBase<
-  'SHORT_CALL_CLOSE',
-  'BUY',
-  'PMCC_SHORT_CLOSED',
-  'CLOSED'
->
+export type ClosePmccShortResult = RetirePmccShortResult<'CLOSED'>
 
 // ---------------------------------------------------------------------------
 // Market data schemas
