@@ -96,7 +96,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 3 — Core engine: close rules and `closePmccLeaps`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-rules.test.ts`, `pmcc-rules.property.test.ts`, `lifecycle.test.ts` and `lifecycle.property.test.ts` _(depends on: Area 1 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-rules.test.ts`, `pmcc-rules.property.test.ts`, `lifecycle.test.ts` and `lifecycle.property.test.ts` _(depends on: Area 1 Green ✓)_.
   - Test cases (full list in `plan.md` Area 3 Red):
     - Floor:
       - `{ previousShortRetiredOn: '2027-07-16', leapsFillDate: '2027-07-09' }` → `previousShort` on `2027-07-16`;
@@ -122,7 +122,7 @@ Shared files to watch when areas run in parallel:
     - An `undefined` field never adds an issue.
     - Naked-call rule: any `PMCC_OPEN` input with a non-null `openShort` throws `short_call_open`.
   - Run `pnpm test src/main/core/pmcc-rules.test.ts src/main/core/pmcc-rules.property.test.ts src/main/core/lifecycle.test.ts src/main/core/lifecycle.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/core/pmcc-rules.ts` and `src/main/core/lifecycle.ts` _(depends on: Area 3 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/core/pmcc-rules.ts` and `src/main/core/lifecycle.ts` _(depends on: Area 3 Red ✓)_.
   - `PmccFillDateFloor`, a discriminated union on `kind` (US-115's type).
   - `pmccFillDateFloor`, shared with US-115 (reuse it if it exists): `lastShortRetiredOn !== null && lastShortRetiredOn >= leapsFillDate` binds on the short.
   - `PmccLeapsCloseField`, a string-literal union.
@@ -131,7 +131,7 @@ Shared files to watch when areas run in parallel:
   - Reuse the existing `Fill date cannot be in the future` string.
   - No I/O and no logging.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/core/pmcc-rules.ts` and `src/main/core/lifecycle.ts` _(depends on: Area 3 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/core/pmcc-rules.ts` and `src/main/core/lifecycle.ts` _(depends on: Area 3 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: `pmccFillDateFloor` is the only floor tie-break (US-115's rows 9a / 9b call it).
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -139,7 +139,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 4 — Ledger: the LEAPS sale is a settlement, not a contribution
 
-- [ ] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts`, `src/main/core/pmcc-timeline.test.ts`, `src/main/core/pmcc-timeline.property.test.ts` and `src/main/services/pmcc-timeline.test.ts` _(depends on: Area 1 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts`, `src/main/core/pmcc-timeline.test.ts`, `src/main/core/pmcc-timeline.property.test.ts` and `src/main/services/pmcc-timeline.test.ts` _(depends on: Area 1 Green ✓)_.
   - Replace "records a LEAPS sale as a negative LONG contribution" with "a LEAPS sale contributes nothing to the ledger".
   - Test cases:
     - The XYZ ledger is unchanged by a `LEAPS_CLOSE` `SELL` 24.10: `8.5000` / `850.0000` / `22.5000` / `93.5000` / `62.2222`. This holds with and without a `0.65` fee.
@@ -150,7 +150,7 @@ Shared files to watch when areas run in parallel:
     - Sale invariance: appending a `LEAPS_CLOSE` event changes no `basisAfter`, `costPerShare` or `summary` field, and adds exactly one `CLOSE` row.
   - Update the `LEAPS_CLOSE` arbitrary in `src/main/core/test-fixtures/arbitraries.ts` to carry `fees`.
   - Run `pnpm test src/main/services/pmcc-ledger.test.ts src/main/core/pmcc-timeline.test.ts src/main/core/pmcc-timeline.property.test.ts src/main/services/pmcc-timeline.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/services/pmcc-ledger.ts`, `src/main/core/pmcc-timeline-types.ts`, `src/main/core/pmcc-timeline.ts` and `src/main/services/pmcc-timeline.ts` _(depends on: Area 4 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/services/pmcc-ledger.ts`, `src/main/core/pmcc-timeline-types.ts`, `src/main/core/pmcc-timeline.ts` and `src/main/services/pmcc-timeline.ts` _(depends on: Area 4 Red ✓)_.
   - `PMCC_LEG_SIDE: Record<PmccBasisLegRole, PmccLedgerSide>`.
   - `legContribution` takes `LegWithRole<PmccBasisLegRole>`.
   - `pmccLedgerFromLegs` and `orderedLedgerEvents` filter with `isPmccBasisLegRole`.
@@ -158,7 +158,7 @@ Shared files to watch when areas run in parallel:
   - `applyEvent` appends the `CLOSE` row without touching the contribution prefix.
   - `lastShortRetiredOn(legs)` per US-115's plan Area 4, only if absent.
   - Run the same tests, then the whole US-103 and US-109 suites. All must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 4 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 4 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: `isPmccBasisLegRole` as the only place that names settlement roles.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -168,7 +168,7 @@ Shared files to watch when areas run in parallel:
 
 Same agent as Area 4, after it.
 
-- [ ] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts` _(depends on: Area 4 Refactor ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts` _(depends on: Area 4 Refactor ✓)_.
   - Test cases:
     - `PMCC_LEAPS_CLOSED` with `finalPnl '1560.0000'` writes `final_pnl '1560.0000'`, `basis_per_share '8.5000'`, `total_premium_collected '1400.0000'` and `snapshot_at '2027-07-19'`.
     - The result's `snapshot.finalPnl` is `'1560.0000'`.
@@ -176,17 +176,17 @@ Same agent as Area 4, after it.
     - The prior snapshot row is unchanged, and the row count goes up by 1.
     - `// @ts-expect-error` for a terminal trigger with no `finalPnl`, and for `finalPnl` on `PMCC_SHORT_ROLL`.
   - Run `pnpm test src/main/services/pmcc-ledger.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `appendPmccSnapshot<T>` in `src/main/services/pmcc-ledger.ts` _(depends on: Area 5 Red ✓)_.
+- [x] **[Green]** Implement `appendPmccSnapshot<T>` in `src/main/services/pmcc-ledger.ts` _(depends on: Area 5 Red ✓)_.
   - Add `AppendPmccSnapshotOptions<T>` and `AppendedPmccSnapshot<T>`, conditional types over `PmccTerminalTriggerEvent`, per `data-model.md` § 3.3.
   - Bind `finalPnl ?? null`. The existing callers stay unchanged.
   - Run the same tests; all must pass. Then run `pnpm typecheck`.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 9 — Renderer: close view helpers
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-close-view.test.ts` _(depends on: Area 2 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-close-view.test.ts` _(depends on: Area 2 Green ✓)_.
   - Test cases (full list in `plan.md` Area 9 Red):
     - LEAPS card: `2028-01-21 · 186 DTE`, `2027-07-09 at $23.50`, `$22.50 / share`, `$24.10 ($23.80 × $24.40)`, `0.81` and `$18.10 · $6.00`; `saleHint` `defaults to the mid · bid $23.80 · ask $24.40`. Each reads `—` with no snapshot or price, and `saleHint` is `no quote — type your fill`.
     - Position card:
@@ -205,14 +205,14 @@ Same agent as Area 4, after it.
       - no field equals `+$160.00`.
     - Success: `held 308 days · 8 cycles · 62.2% of LEAPS cost recovered by credits`.
   - Run `pnpm test src/renderer/src/lib/pmcc-close-view.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/renderer/src/lib/pmcc-close-view.ts` _(depends on: Area 9 Red ✓)_.
+- [x] **[Green]** Implement `src/renderer/src/lib/pmcc-close-view.ts` _(depends on: Area 9 Red ✓)_.
   - Builders `closePmccLeapsCard`, `closePmccPositionCard`, `closePmccResult` and `closePmccSuccess`, typed per `data-model.md` § 6. `ClosePmccResultView` is the object `| null`.
   - `closePmccResult` calls `settlePmccClose`; `lossNote` only when `finalPnl < 0`, sale < LEAPS cost and `shortCreditsPerShare > 0`.
   - Intrinsic comes from `shortExtrinsic`.
   - Money is formatted with `fmtMoneyGrouped` / `signedMoneyGrouped`, using U+2212 for the minus.
   - Days are computed with `differenceInCalendarDays`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/renderer/src/lib/pmcc-close-view.ts` _(depends on: Area 9 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/renderer/src/lib/pmcc-close-view.ts` _(depends on: Area 9 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: reuse the `pmcc-leaps-roll-view.ts` formatters.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.

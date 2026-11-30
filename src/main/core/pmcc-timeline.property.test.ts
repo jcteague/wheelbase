@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
 import {
+  addDays,
   differenceInCalendarDays,
   eachDayOfInterval,
   format,
@@ -27,7 +28,7 @@ import {
   type PmccTimelineEvent,
   type PmccTimelineInput
 } from './pmcc-timeline'
-import { pmccTimelineEvents } from './test-fixtures/arbitraries'
+import { nonNegativeMoney, pmccTimelineEvents, positiveMoney } from './test-fixtures/arbitraries'
 
 /** The order the generator built the events in: date, then construction order. */
 const inBuiltOrder = (a: PmccTimelineEvent, b: PmccTimelineEvent): number =>
@@ -40,8 +41,14 @@ function timelineOf(input: PmccTimelineInput): PmccTimeline {
   return timeline
 }
 
+/** What the US-103 ledger folds: every event's contribution but an unknown leg's or the sale's. */
 const contributionsOf = (input: PmccTimelineInput): PmccContribution[] =>
-  input.events.flatMap((event) => (event.kind === 'UNKNOWN' ? [] : [event.contribution]))
+  input.events.flatMap((event) =>
+    event.kind === 'UNKNOWN' || event.kind === 'LEAPS_CLOSE' ? [] : [event.contribution]
+  )
+
+const isLeapsHolding = ({ kind }: PmccTimelineEvent): boolean =>
+  kind === 'LEAPS_OPEN' || kind === 'LEAPS_ROLL'
 
 const leapsContractsOf = (input: PmccTimelineInput): number =>
   input.events.filter((event) => event.kind === 'LEAPS_OPEN')[0].contracts
@@ -233,6 +240,47 @@ describe('buildPmccTimeline properties', () => {
     )
   })
 
+  it('sale invariance: selling the LEAPS on or after the last event adds one CLOSE row and moves nothing else', () => {
+    const withSale = pmccTimelineEvents.chain((input) =>
+      fc
+        .record({
+          daysAfter: fc.integer({ min: 0, max: 30 }),
+          price: positiveMoney(100),
+          fees: nonNegativeMoney(10)
+        })
+        .map((sale) => ({ input, sale }))
+    )
+    fc.assert(
+      fc.property(withSale, ({ input, sale }) => {
+        const held = timelineOf(input)
+        const lastDay = input.events.map(timelineEventDate).sort().at(-1) ?? held.start
+        const contracts = input.events.filter(isLeapsHolding).at(-1)?.contracts ?? 0
+        const date = format(addDays(parseISO(lastDay), sale.daysAfter), 'yyyy-MM-dd')
+        const contract = { ...held.leapsTrack.current, pricePerShare: sale.price }
+        const close: PmccTimelineEvent = {
+          kind: 'LEAPS_CLOSE',
+          seq: input.events.length,
+          date,
+          contracts,
+          contract,
+          fees: sale.fees
+        }
+        const sold = timelineOf({ ...input, events: [...input.events, close] })
+        const total = new Decimal(sale.price).times(100 * contracts).toFixed(4)
+        expect(sold).toEqual({
+          ...held,
+          leapsTrack: {
+            ...held.leapsTrack,
+            rows: [
+              ...held.leapsTrack.rows,
+              { kind: 'CLOSE', date, contract, total, fees: sale.fees }
+            ]
+          }
+        })
+      })
+    )
+  })
+
   it('guard: one cycle per short-call open, whatever the number of rolls', () => {
     fc.assert(
       fc.property(pmccTimelineEvents, (input) => {
@@ -247,18 +295,22 @@ const times = (amount: string | null, k: number): string | null =>
   amount === null ? null : new Decimal(amount).times(k).toFixed(4)
 
 function scaledBy(input: PmccTimelineInput, k: number): PmccTimelineInput {
-  const scale = (event: PmccTimelineEvent): PmccTimelineEvent =>
-    event.kind === 'UNKNOWN'
-      ? { ...event, contracts: event.contracts * k }
-      : {
-          ...event,
-          contracts: event.contracts * k,
-          contribution: {
-            ...event.contribution,
-            contracts: event.contribution.contracts * k,
-            fees: new Decimal(event.contribution.fees).times(k).toFixed(4)
-          }
-        }
+  const scaleFees = (fees: string): string => new Decimal(fees).times(k).toFixed(4)
+  const scale = (event: PmccTimelineEvent): PmccTimelineEvent => {
+    const contracts = event.contracts * k
+    if (event.kind === 'UNKNOWN') return { ...event, contracts }
+    if (event.kind === 'LEAPS_CLOSE') return { ...event, contracts, fees: scaleFees(event.fees) }
+    const { contribution } = event
+    return {
+      ...event,
+      contracts,
+      contribution: {
+        ...contribution,
+        contracts: contribution.contracts * k,
+        fees: scaleFees(contribution.fees)
+      }
+    }
+  }
   return { ...input, events: input.events.map(scale) }
 }
 

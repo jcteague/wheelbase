@@ -12,10 +12,21 @@ import {
   type PmccLedgerSide,
   type PmccLedgerWithStrike
 } from '../core/costbasis'
-import { isPmccLegRole, type LegRole, type PmccLegRole } from '../core/types'
+import {
+  isPmccBasisLegRole,
+  isPmccLegRole,
+  type LegRole,
+  type PmccBasisLegRole,
+  type PmccLegRole
+} from '../core/types'
 import { makeSnapshotAt } from '../dates'
 import { logger } from '../logger'
-import type { CostBasisSnapshotRecord, LegRecord, PmccTriggerEvent } from '../schemas'
+import type {
+  CostBasisSnapshotRecord,
+  LegRecord,
+  PmccTerminalTriggerEvent,
+  PmccTriggerEvent
+} from '../schemas'
 import { readLegs } from './leg-rows'
 import {
   earliestCreatedAt,
@@ -26,9 +37,9 @@ import {
   type RollChain
 } from './roll-chains'
 
-const PMCC_LEG_SIDE: Record<PmccLegRole, PmccLedgerSide> = {
+/** The side each basis leg moves. The LEAPS sale settles the position, so it has none. */
+const PMCC_LEG_SIDE: Record<PmccBasisLegRole, PmccLedgerSide> = {
   LEAPS_OPEN: 'LONG',
-  LEAPS_CLOSE: 'LONG',
   SHORT_CALL_OPEN: 'SHORT',
   SHORT_CALL_CLOSE: 'SHORT',
   SHORT_CALL_EXPIRED: 'SHORT',
@@ -51,8 +62,8 @@ function signedCashPerShare(leg: LegRecord): Decimal {
   return new Decimal(0)
 }
 
-/** The ledger's contribution for one non-roll PMCC leg. */
-export function legContribution(leg: LegWithRole<PmccLegRole>): PmccContribution {
+/** The ledger's contribution for one non-roll PMCC basis leg. */
+export function legContribution(leg: LegWithRole<PmccBasisLegRole>): PmccContribution {
   return {
     side: PMCC_LEG_SIDE[leg.legRole],
     cashPerShare: money4(signedCashPerShare(leg)),
@@ -84,8 +95,13 @@ export function chainContribution(chain: RollChain): PmccContribution {
   }
 }
 
-export function isKnownPmccLeg(leg: LegRecord): leg is LegWithRole<PmccLegRole> {
+function isKnownPmccLeg(leg: LegRecord): leg is LegWithRole<PmccLegRole> {
   return isPmccLegRole(leg.legRole)
+}
+
+/** A PMCC leg the ledger counts: every PMCC role but a settlement (the LEAPS sale). */
+export function isPmccBasisLeg(leg: LegRecord): leg is LegWithRole<PmccBasisLegRole> {
+  return isPmccBasisLegRole(leg.legRole)
 }
 
 /** A non-roll leg or a paired roll chain, as the ledger replays them. */
@@ -104,10 +120,10 @@ export function orderedLedgerEvents(legs: LegRecord[], chains: RollChain[]): Led
   return [...legEntries, ...chainEntries].sort(byFillThenCreated).map((entry) => entry.event)
 }
 
-/** The contribution the ledger assigns an event: none for a leg with a non-PMCC role. */
+/** The contribution the ledger assigns an event: none for a settlement or a non-PMCC role. */
 function eventContribution({ leg, chain }: LedgerEvent): PmccContribution[] {
   if (chain) return [chainContribution(chain)]
-  return isKnownPmccLeg(leg) ? [legContribution(leg)] : []
+  return isPmccBasisLeg(leg) ? [legContribution(leg)] : []
 }
 
 /** Warned here, not in eventContribution, so a caller replaying the same events stays quiet. */
@@ -225,28 +241,51 @@ export function pmccLedgerFromLegs(legs: LegRecord[]): PmccLedgerWithStrike | nu
   })
 }
 
-interface AppendPmccSnapshotOptions<T extends PmccTriggerEvent> {
+type PmccSnapshotEvent<T extends PmccTriggerEvent> = {
   triggerEvent: T
   eventDate: string
   now: string
 }
 
+/** Per trigger: the final P&L a snapshot takes (only a terminal one closes the PMCC) and records. */
+type PmccFinalPnlByTrigger = {
+  [K in PmccTriggerEvent]: K extends PmccTerminalTriggerEvent
+    ? { option: { finalPnl: string }; recorded: string }
+    : { option: { finalPnl?: never }; recorded: null }
+}
+
+/** [US-120] A terminal trigger closes the PMCC, so its snapshot carries the final P&L; no other does. */
+export type AppendPmccSnapshotOptions<T extends PmccTriggerEvent> = PmccSnapshotEvent<T> &
+  PmccFinalPnlByTrigger[T]['option']
+
+/** The snapshot row appendPmccSnapshot inserted: a final P&L exactly when its trigger is terminal. */
+export type AppendedPmccSnapshot<T extends PmccTriggerEvent> = CostBasisSnapshotRecord & {
+  triggerEvent: T
+  finalPnl: PmccFinalPnlByTrigger[T]['recorded']
+}
+
 /** What appendPmccSnapshot returns: the recomputed ledger and the snapshot row it inserted. */
 export type AppendPmccSnapshotResult<T extends PmccTriggerEvent = PmccTriggerEvent> = {
   ledger: PmccLedgerWithStrike
-  snapshot: CostBasisSnapshotRecord & { triggerEvent: T; finalPnl: null }
+  snapshot: AppendedPmccSnapshot<T>
 }
 
 /**
  * The one PMCC snapshot writer. Reads the legs (including any the caller inserted in its open
  * transaction), recomputes the ledger and inserts one row. Opens no transaction of its own.
+ * The implementation signature is the untyped-per-trigger one, so the row it builds needs no cast.
  */
 export function appendPmccSnapshot<T extends PmccTriggerEvent>(
   db: Database.Database,
   positionId: string,
   opts: AppendPmccSnapshotOptions<T>
-): AppendPmccSnapshotResult<T> {
-  const { triggerEvent, eventDate, now } = opts
+): AppendPmccSnapshotResult<T>
+export function appendPmccSnapshot(
+  db: Database.Database,
+  positionId: string,
+  opts: AppendPmccSnapshotOptions<PmccTriggerEvent>
+): AppendPmccSnapshotResult {
+  const { triggerEvent, eventDate, now, finalPnl = null } = opts
   const ledger = pmccLedgerFromLegs(readLegs(db, positionId))
   if (ledger === null) throw new Error(`PMCC position ${positionId} has no LEAPS leg`)
 
@@ -255,7 +294,7 @@ export function appendPmccSnapshot<T extends PmccTriggerEvent>(
     positionId,
     basisPerShare: ledger.basisPerShare,
     totalPremiumCollected: ledger.shortCreditsTotal,
-    finalPnl: null,
+    finalPnl,
     triggerEvent,
     snapshotAt: makeSnapshotAt(eventDate),
     createdAt: now
@@ -264,12 +303,13 @@ export function appendPmccSnapshot<T extends PmccTriggerEvent>(
     `INSERT INTO cost_basis_snapshots
       (id, position_id, basis_per_share, total_premium_collected, final_pnl, trigger_event,
        snapshot_at, created_at)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     snapshot.id,
     positionId,
     snapshot.basisPerShare,
     snapshot.totalPremiumCollected,
+    finalPnl,
     triggerEvent,
     snapshot.snapshotAt,
     now

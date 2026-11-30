@@ -5,6 +5,7 @@
 // [US-105] And the LEAPS roll's rules, shared by `rollPmccLeaps` and the Roll LEAPS schema.
 // [US-115] And a subsequent short call's rules, shared by `sellPmccShort` and the Sell Short
 // Call schema.
+// [US-120] And the LEAPS sale's rules, shared by `closePmccLeaps` and the Close Position schema.
 // Pure: no database, broker or logging imports.
 import Decimal from 'decimal.js'
 import { format, isBefore, parseISO } from 'date-fns'
@@ -494,6 +495,13 @@ export const FEES_NOT_NEGATIVE = {
   message: 'Fees cannot be negative.'
 } as const satisfies PmccRule
 
+/** A closing fill cannot be after today — shared by US-119's Close Short Early and US-120's LEAPS
+ *  sale. Unlike `FILL_DATE_IN_FUTURE` it has no full stop: the wheel engines' wording. */
+export const CLOSE_FILL_DATE_IN_FUTURE = {
+  code: 'cannot_be_future',
+  message: 'Fill date cannot be in the future'
+} as const satisfies PmccRule
+
 /** Record Expiration waits until after the expiration; the message names that date. */
 export const expirationNotPassedMessage = (expiration: string): string =>
   `Cannot record expiration until after the expiration date (${expiration})`
@@ -530,9 +538,90 @@ export function pmccShortCloseIssues({
       code: 'close_date_after_expiration',
       message: `Fill date cannot be after the expiration (${openShort.expiration})`
     }),
-    ...issueIf(fillDate > today, 'fillDate', {
-      code: 'cannot_be_future',
-      message: 'Fill date cannot be in the future'
-    })
+    ...issueIf(fillDate > today, 'fillDate', CLOSE_FILL_DATE_IN_FUTURE)
+  ]
+}
+
+// [US-120] Closing a PMCC by selling its LEAPS.
+
+/** Selling the LEAPS under an open short call would leave the short call naked. */
+export const SHORT_CALL_OPEN = {
+  code: 'short_call_open',
+  message:
+    'This PMCC has an open short call — selling the LEAPS would leave it naked. Retire or roll the short call first.'
+} as const satisfies PmccRule
+
+/** The LEAPS sale needs a positive fill price. */
+export const SALE_PRICE_NOT_POSITIVE = {
+  code: 'must_be_positive',
+  message: 'Sale price must be greater than zero'
+} as const satisfies PmccRule
+
+/** The sale cannot precede the last short call's retirement; the message names that day. */
+export const beforeShortRetired = (
+  retiredOn: string
+): PmccRule & { code: 'before_short_retired' } => ({
+  code: 'before_short_retired',
+  message: `Fill date cannot be before the last short call was retired (${retiredOn})`
+})
+
+/** The sale cannot precede the held LEAPS' own fill; the message names that day. */
+export const beforeLeapsBought = (boughtOn: string): PmccRule & { code: 'before_leaps_open' } => ({
+  code: 'before_leaps_open',
+  message: `Fill date cannot be before the LEAPS was bought (${boughtOn})`
+})
+
+/** The fields the LEAPS sale rules report on — the Close Position form's own fields. */
+export type PmccLeapsCloseField = 'salePricePerShare' | 'fees' | 'fillDate'
+
+/** The sale's values and the facts it is judged against. `undefined` marks a value not yet
+ *  decided (a form field mid-edit); every rule that reads it is skipped. */
+export interface PmccLeapsCloseValues {
+  salePricePerShare: string | undefined
+  fees: string | undefined
+  fillDate: string | undefined
+  /** The binding fill-date floor (`pmccFillDateFloor`). */
+  floor: PmccFillDateFloor
+  /** ISO New York date the fill is judged against. */
+  today: string
+}
+
+/** The binding floor's rule, chosen by its kind; a third kind fails to compile here. */
+function leapsCloseFloorRule(floor: PmccFillDateFloor): PmccRule {
+  switch (floor.kind) {
+    case 'previousShort':
+      return beforeShortRetired(floor.date)
+    case 'leaps':
+      return beforeLeapsBought(floor.date)
+  }
+}
+
+/**
+ * Every broken LEAPS-sale rule, in the order `closePmccLeaps` checks them (rules 5–8 of
+ * data-model §5): sale price positive → fees not negative → fill on/after the binding floor →
+ * fill not after today. ISO dates compare as strings.
+ */
+export function pmccLeapsCloseIssues({
+  salePricePerShare,
+  fees,
+  fillDate,
+  floor,
+  today
+}: PmccLeapsCloseValues): PmccIssue<PmccLeapsCloseField>[] {
+  return [
+    ...issueIf(
+      salePricePerShare !== undefined && new Decimal(salePricePerShare).lte(0),
+      'salePricePerShare',
+      SALE_PRICE_NOT_POSITIVE
+    ),
+    ...issueIf(fees !== undefined && new Decimal(fees).lt(0), 'fees', FEES_NOT_NEGATIVE),
+    ...issueIf(
+      // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
+      fillDate !== undefined && fillDate < floor.date,
+      'fillDate',
+      leapsCloseFloorRule(floor)
+    ),
+    // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
+    ...issueIf(fillDate !== undefined && fillDate > today, 'fillDate', CLOSE_FILL_DATE_IN_FUTURE)
   ]
 }

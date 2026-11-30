@@ -1,6 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  beforeLeapsBought,
   beforePreviousShortRetired,
+  beforeShortRetired,
+  CLOSE_FILL_DATE_IN_FUTURE,
   exceedsLeapsContracts,
   EXPIRATION_NOT_AFTER_FILL,
   expirationNotPassedMessage,
@@ -11,11 +14,14 @@ import {
   NO_OPEN_SHORT_TO_RETIRE,
   pmccCrossLegIssues,
   pmccFillDateFloor,
+  pmccLeapsCloseIssues,
   pmccLeapsRollIssues,
   pmccShortCloseIssues,
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   ROLL_NO_CHANGE,
+  SALE_PRICE_NOT_POSITIVE,
+  SHORT_CALL_OPEN,
   SHORT_NOT_BEFORE_LONG,
   shortExpiresBeforeLeaps,
   shortStrikeAboveLeaps,
@@ -23,6 +29,8 @@ import {
   type PmccCrossLegInput,
   type PmccCrossLegValues,
   type PmccIssue,
+  type PmccLeapsCloseField,
+  type PmccLeapsCloseValues,
   type PmccLeapsRollField,
   type PmccLeapsRollInput,
   type PmccShortCloseField,
@@ -922,5 +930,203 @@ describe('retire-short rule constants', () => {
     expect(expirationNotPassedMessage('2027-07-16')).toBe(
       'Cannot record expiration until after the expiration date (2027-07-16)'
     )
+  })
+})
+
+// [US-120] Close a PMCC by selling the LEAPS — the XYZ Background: cycle 8 expired 2027-07-16,
+// after the LEAPS roll's buy on 2027-07-09, and the sale is recorded on 2027-07-19.
+describe('pmccLeapsCloseIssues', () => {
+  const XYZ: PmccLeapsCloseValues = {
+    salePricePerShare: '24.1000',
+    fees: '0.0000',
+    fillDate: '2027-07-19',
+    floor: { kind: 'previousShort', date: '2027-07-16' },
+    today: '2027-07-19'
+  }
+  const LEAPS_ONLY_FLOOR = { kind: 'leaps', date: '2027-06-01' } as const
+  const issues = (patch: Partial<PmccLeapsCloseValues>): PmccIssue<PmccLeapsCloseField>[] =>
+    pmccLeapsCloseIssues({ ...XYZ, ...patch })
+
+  const PRICE_NOT_POSITIVE = {
+    field: 'salePricePerShare',
+    code: 'must_be_positive',
+    message: 'Sale price must be greater than zero'
+  }
+  const FEES_NEGATIVE = {
+    field: 'fees',
+    code: 'must_be_non_negative',
+    message: 'Fees cannot be negative.'
+  }
+  const BEFORE_SHORT_RETIRED = {
+    field: 'fillDate',
+    code: 'before_short_retired',
+    message: 'Fill date cannot be before the last short call was retired (2027-07-16)'
+  }
+  const BEFORE_LEAPS_OPEN = {
+    field: 'fillDate',
+    code: 'before_leaps_open',
+    message: 'Fill date cannot be before the LEAPS was bought (2027-06-01)'
+  }
+  const IN_FUTURE = {
+    field: 'fillDate',
+    code: 'cannot_be_future',
+    message: 'Fill date cannot be in the future'
+  }
+
+  it('accepts the XYZ sale at 24.10 on 2027-07-19', () => {
+    expect(issues({})).toEqual([])
+  })
+
+  describe('sale price', () => {
+    it.each(['0.0000', '-1.0000'])('reports a sale price of %s', (salePricePerShare) => {
+      expect(issues({ salePricePerShare })).toEqual([PRICE_NOT_POSITIVE])
+    })
+
+    it('accepts the smallest positive sale price', () => {
+      expect(issues({ salePricePerShare: '0.0001' })).toEqual([])
+    })
+  })
+
+  describe('fees', () => {
+    it.each(['-1.0000', '-0.0001'])('reports fees of %s', (fees) => {
+      expect(issues({ fees })).toEqual([FEES_NEGATIVE])
+    })
+
+    it('accepts fees of zero', () => {
+      expect(issues({ fees: '0.0000' })).toEqual([])
+    })
+  })
+
+  describe('fill-date floor', () => {
+    it('reports a fill the day before the last short call was retired, naming that day', () => {
+      expect(issues({ fillDate: '2027-07-15' })).toEqual([BEFORE_SHORT_RETIRED])
+    })
+
+    it('accepts a fill on the day the last short call was retired', () => {
+      expect(issues({ fillDate: '2027-07-16' })).toEqual([])
+    })
+
+    it('reports a fill the day before a LEAPS that never had a short call was bought', () => {
+      expect(issues({ floor: LEAPS_ONLY_FLOOR, fillDate: '2027-05-31' })).toEqual([
+        BEFORE_LEAPS_OPEN
+      ])
+    })
+
+    it('accepts a fill on the day the LEAPS was bought', () => {
+      expect(issues({ floor: LEAPS_ONLY_FLOOR, fillDate: '2027-06-01' })).toEqual([])
+    })
+
+    it('reports the short-call message, not the LEAPS one, when both floors fall on the same day', () => {
+      const floor = pmccFillDateFloor({
+        previousShortRetiredOn: '2027-07-16',
+        leapsFillDate: '2027-07-16'
+      })
+      expect(issues({ floor, fillDate: '2027-07-15' })).toEqual([BEFORE_SHORT_RETIRED])
+    })
+  })
+
+  describe('future fill', () => {
+    it('reports a fill the day after today', () => {
+      expect(issues({ fillDate: '2027-07-20' })).toEqual([IN_FUTURE])
+    })
+
+    it('accepts a fill on today', () => {
+      expect(issues({ fillDate: '2027-07-19' })).toEqual([])
+    })
+  })
+
+  // Every rule broken at once: today 2027-07-14 < fill 2027-07-15 < floor 2027-07-16.
+  const ALL_BROKEN: Partial<PmccLeapsCloseValues> = {
+    salePricePerShare: '0.0000',
+    fees: '-1.0000',
+    fillDate: '2027-07-15',
+    today: '2027-07-14'
+  }
+
+  it('lists the issues in the order price → fees → floor → future', () => {
+    expect(issues(ALL_BROKEN)).toEqual([
+      PRICE_NOT_POSITIVE,
+      FEES_NEGATIVE,
+      BEFORE_SHORT_RETIRED,
+      IN_FUTURE
+    ])
+  })
+
+  describe('undecided values', () => {
+    it('reports nothing for a sale price, fees and fill date all undecided', () => {
+      expect(
+        issues({ salePricePerShare: undefined, fees: undefined, fillDate: undefined })
+      ).toEqual([])
+    })
+
+    it('skips the sale-price rule for an undecided sale price', () => {
+      expect(issues({ ...ALL_BROKEN, salePricePerShare: undefined })).toEqual([
+        FEES_NEGATIVE,
+        BEFORE_SHORT_RETIRED,
+        IN_FUTURE
+      ])
+    })
+
+    it('skips the fees rule for undecided fees', () => {
+      expect(issues({ ...ALL_BROKEN, fees: undefined })).toEqual([
+        PRICE_NOT_POSITIVE,
+        BEFORE_SHORT_RETIRED,
+        IN_FUTURE
+      ])
+    })
+
+    it('skips both fill-date rules for an undecided fill date', () => {
+      expect(issues({ ...ALL_BROKEN, fillDate: undefined })).toEqual([
+        PRICE_NOT_POSITIVE,
+        FEES_NEGATIVE
+      ])
+    })
+  })
+
+  it('keys its issues off the Close Position form fields', () => {
+    expectTypeOf<PmccLeapsCloseField>().toEqualTypeOf<'salePricePerShare' | 'fees' | 'fillDate'>()
+  })
+})
+
+describe('LEAPS-sale rule constants', () => {
+  it('refuses a sale under an open short call with the story message', () => {
+    expect(SHORT_CALL_OPEN).toEqual({
+      code: 'short_call_open',
+      message:
+        'This PMCC has an open short call — selling the LEAPS would leave it naked. Retire or roll the short call first.'
+    })
+  })
+
+  it('reports a non-positive sale price', () => {
+    expect(SALE_PRICE_NOT_POSITIVE).toEqual({
+      code: 'must_be_positive',
+      message: 'Sale price must be greater than zero'
+    })
+  })
+
+  it('reports a future fill with the unpunctuated wording the close actions use', () => {
+    expect(CLOSE_FILL_DATE_IN_FUTURE).toEqual({
+      code: 'cannot_be_future',
+      message: 'Fill date cannot be in the future'
+    })
+  })
+
+  it('names the day the last short call was retired', () => {
+    expect(beforeShortRetired('2027-07-16')).toEqual({
+      code: 'before_short_retired',
+      message: 'Fill date cannot be before the last short call was retired (2027-07-16)'
+    })
+  })
+
+  it('names the day the LEAPS was bought', () => {
+    expect(beforeLeapsBought('2027-06-01')).toEqual({
+      code: 'before_leaps_open',
+      message: 'Fill date cannot be before the LEAPS was bought (2027-06-01)'
+    })
+  })
+
+  it('keep their fixed codes as literal types', () => {
+    expectTypeOf(beforeShortRetired('2027-07-16').code).toEqualTypeOf<'before_short_retired'>()
+    expectTypeOf(beforeLeapsBought('2027-06-01').code).toEqualTypeOf<'before_leaps_open'>()
   })
 })

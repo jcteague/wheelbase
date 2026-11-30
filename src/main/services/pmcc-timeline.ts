@@ -12,15 +12,22 @@ import {
 } from '../core/pmcc-timeline'
 import { logger } from '../logger'
 import type { LegRecord } from '../schemas'
+import type { PmccBasisLegRole } from '../core/types'
 import {
   chainContribution,
-  isKnownPmccLeg,
+  isPmccBasisLeg,
   isShortCallRoll,
   legContribution,
   orderedLedgerEvents,
   type LedgerEvent
 } from './pmcc-ledger'
-import { groupRollChains, isRollRole, type RollChain } from './roll-chains'
+import {
+  groupRollChains,
+  hasLegRole,
+  isRollRole,
+  type LegWithRole,
+  type RollChain
+} from './roll-chains'
 
 export type PmccTimelineOptions = { valuationDate: string; closedDate: string | null }
 
@@ -35,12 +42,19 @@ const fillOf = (leg: LegRecord): Fill => ({
   pricePerShare: money4(leg.premiumPerContract)
 })
 
-/** A leg the ledger does not count: shown as a neutral row with its raw role. */
-const unknownEvent = (leg: LegRecord, seq: number): PmccTimelineEvent => ({
-  kind: 'UNKNOWN',
+type LegBase = { date: string; seq: number; contracts: number }
+
+/** What every single-leg event carries: its fill date, its ledger index and its contracts. */
+const legBase = (leg: LegRecord, seq: number): LegBase => ({
   date: leg.fillDate,
   seq,
-  contracts: leg.contracts,
+  contracts: leg.contracts
+})
+
+/** A leg the ledger does not know: shown as a neutral row with its raw role. */
+const unknownEvent = (leg: LegRecord, seq: number): PmccTimelineEvent => ({
+  ...legBase(leg, seq),
+  kind: 'UNKNOWN',
   role: leg.legRole
 })
 
@@ -63,14 +77,9 @@ function chainEvent(chain: RollChain, seq: number): PmccTimelineEvent {
       }
 }
 
-function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
-  if (!isKnownPmccLeg(leg)) return unknownEvent(leg, seq)
-  const base = {
-    date: leg.fillDate,
-    seq,
-    contracts: leg.contracts,
-    contribution: legContribution(leg)
-  }
+/** A leg the ledger counts, carrying the contribution it assigns. */
+function basisLegEvent(leg: LegWithRole<PmccBasisLegRole>, seq: number): PmccTimelineEvent {
+  const base = { ...legBase(leg, seq), contribution: legContribution(leg) }
   const shortEnd = (end: PmccShortEnd): PmccTimelineEvent => ({
     ...base,
     kind: 'SHORT_END',
@@ -80,8 +89,6 @@ function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
   switch (leg.legRole) {
     case 'LEAPS_OPEN':
       return { ...base, kind: 'LEAPS_OPEN', contract: fillOf(leg) }
-    case 'LEAPS_CLOSE':
-      return { ...base, kind: 'LEAPS_CLOSE', contract: fillOf(leg) }
     case 'SHORT_CALL_OPEN':
       return { ...base, kind: 'SHORT_OPEN', contract: fillOf(leg) }
     case 'SHORT_CALL_EXPIRED':
@@ -90,6 +97,18 @@ function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
       return shortEnd({ outcome: 'CLOSED', pricePerShare: money4(leg.premiumPerContract) })
     case 'SHORT_CALL_ASSIGNED':
       return shortEnd({ outcome: 'ASSIGNED', pricePerShare: null })
+  }
+}
+
+/** A basis leg carries its contribution; the LEAPS sale settles the position, so only its fees. */
+function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
+  if (isPmccBasisLeg(leg)) return basisLegEvent(leg, seq)
+  if (!hasLegRole(leg, 'LEAPS_CLOSE')) return unknownEvent(leg, seq)
+  return {
+    ...legBase(leg, seq),
+    kind: 'LEAPS_CLOSE',
+    contract: fillOf(leg),
+    fees: money4(leg.fees)
   }
 }
 

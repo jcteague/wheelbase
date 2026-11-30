@@ -498,12 +498,7 @@ function leapsCloseEvent(
     date,
     contracts: leapsContracts,
     contract: { ...held, pricePerShare: leapsClose.price },
-    contribution: {
-      side: 'LONG',
-      cashPerShare: credit(leapsClose.price),
-      contracts: leapsContracts,
-      fees: leapsClose.fees
-    }
+    fees: leapsClose.fees
   }
 }
 
