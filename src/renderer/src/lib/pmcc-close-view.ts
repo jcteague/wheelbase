@@ -8,6 +8,7 @@ import {
   sharesFromContracts,
   type PmccLedgerResult
 } from '../../../main/core/costbasis'
+import { toFiniteDecimal } from '../../../main/core/finite-decimal'
 import { shortExtrinsic } from '../../../main/core/pmcc-card'
 import type { PmccTimeline, PmccTimelineSummary } from '../../../main/core/pmcc-timeline-types'
 import type { LegDetail } from '../api/positions'
@@ -108,6 +109,12 @@ function intrinsicExtrinsicText(
   return `${fmtMoneyGrouped(intrinsic)} · ${minusMoneyGrouped(extrinsic)}`
 }
 
+/** Δ to two places; `—` without greeks or when the provider's delta is not a finite number. */
+function deltaText(delta: string | undefined): string {
+  const parsed = delta === undefined ? null : toFiniteDecimal(delta)
+  return parsed === null ? NONE : parsed.toFixed(2, Decimal.ROUND_HALF_UP)
+}
+
 export function closePmccLeapsCard({
   leaps,
   ledger,
@@ -127,7 +134,7 @@ export function closePmccLeapsCard({
     leapsCost: `${minusMoneyGrouped(ledger.leapsCostPerShare)} / share`,
     mid: quote ? `${fmtMoneyGrouped(quote.mid)} (${bid} × ${ask})` : NONE,
     saleHint: quote ? `defaults to the mid · bid ${bid} · ask ${ask}` : 'no quote — type your fill',
-    delta: delta === undefined ? NONE : new Decimal(delta).toFixed(2, Decimal.ROUND_HALF_UP),
+    delta: deltaText(delta),
     intrinsicExtrinsic: intrinsicExtrinsicText(quote, underlyingPrice, leaps.strike)
   }
 }
@@ -172,23 +179,23 @@ function percentOfBasisText(percent: string | null): string | null {
 
 /**
  * The gold note under a losing close. Shown only when the sale itself is below the LEAPS cost
- * and short calls earned a net credit: a loss from fees alone, or one with no credits to recover
- * it, has nothing for the note to say (research Open Question 7).
+ * and the net short-call credits fall short of that gap: a loss from fees alone, one with no
+ * credits to recover it, or one whose credits cover the gap has nothing for the note to say
+ * (research Open Question 7). Every figure is per share and free of fees.
  */
 function lossNoteText(
   sale: Decimal,
   finalPnl: string,
-  shares: number,
   ledger: Pick<PmccLedgerResult, 'leapsCostPerShare' | 'shortCreditsPerShare'>
 ): string | null {
-  const loss = new Decimal(finalPnl)
   const leapsCost = new Decimal(ledger.leapsCostPerShare)
-  if (!loss.lt(0) || !sale.lt(leapsCost) || !new Decimal(ledger.shortCreditsPerShare).gt(0)) {
+  const credits = new Decimal(ledger.shortCreditsPerShare)
+  const below = leapsCost.minus(sale)
+  const unrecovered = below.minus(credits)
+  if (!new Decimal(finalPnl).lt(0) || !below.gt(0) || !credits.gt(0) || !unrecovered.gt(0)) {
     return null
   }
-  const below = fmtMoneyGrouped(leapsCost.minus(sale).toString())
-  const unrecovered = fmtMoneyGrouped(loss.negated().dividedBy(shares).toString())
-  return `The LEAPS is being sold ${below} / share below its cost to date; short-call credits of ${fmtMoneyGrouped(ledger.shortCreditsPerShare)} recover all but ${unrecovered}`
+  return `The LEAPS is being sold ${fmtMoneyGrouped(below.toString())} / share below its cost to date; short-call credits of ${fmtMoneyGrouped(ledger.shortCreditsPerShare)} recover all but ${fmtMoneyGrouped(unrecovered.toString())}`
 }
 
 export function closePmccResult({
@@ -220,7 +227,7 @@ export function closePmccResult({
     tone: toneOf(settlement.finalPnl),
     percentOfBasis: percentOfBasisText(settlement.percentOfBasis),
     reconciliation: `LEAPS cost ${minusMoneyGrouped(ledger.leapsCostPerShare)} − credits ${minusMoneyGrouped(ledger.shortCreditsPerShare)} = cost basis ${minusMoneyGrouped(ledger.basisPerShare)} / share · matches the Cost basis drawer`,
-    lossNote: lossNoteText(sale, settlement.finalPnl, shares, ledger)
+    lossNote: lossNoteText(sale, settlement.finalPnl, ledger)
   }
 }
 

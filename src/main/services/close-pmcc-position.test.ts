@@ -10,6 +10,7 @@ import type { ClosePmccPayload, LegRecord } from '../schemas'
 import { makeTestDb } from '../test-utils'
 import { closePmccPosition } from './close-pmcc-position'
 import { getPosition } from './get-position'
+import { loadPmccRollContext } from './pmcc-roll-record'
 import { seedPmccPosition } from './test-pmcc-seed'
 import {
   makePmccLeg,
@@ -19,6 +20,11 @@ import {
   xyzAtCycle8Open,
   xyzBackgroundWithoutCycle9
 } from './test-fixtures/pmcc-legs'
+
+vi.mock('./pmcc-roll-record', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./pmcc-roll-record')>()
+  return { ...actual, loadPmccRollContext: vi.fn(actual.loadPmccRollContext) }
+})
 
 // ── Background ──────────────────────────────────────────────────────────────────
 // US-109's XYZ without cycle 9 (plans/us-115/data-model.md § 5): only the $85 · 2028-01-21
@@ -505,6 +511,27 @@ describe('closePmccPosition — a failed save leaves the position open (US-120)'
       closed_date: null
     })
     expect(getPosition(db, positionId)?.pmccLedger?.basisPerShare).toBe('8.5000')
+  })
+})
+
+describe('closePmccPosition — a held LEAPS with no ledger (US-120)', () => {
+  // get-position derives pmccOpenLegs and pmccLedger from the same current LEAPS, so no real
+  // position has one without the other; the guard is defensive and is reached by a stubbed load.
+  it('throws before writing anything when the loaded detail has open legs but no ledger', () => {
+    const db = makeTestDb()
+    const positionId = seedXyz(db)
+    const before = pmccRowCounts(db, positionId)
+    const positionBefore = readPositionRow(db, positionId)
+    const context = loadPmccRollContext(db, positionId)
+    vi.mocked(loadPmccRollContext).mockReturnValueOnce({
+      ...context,
+      detail: { ...context.detail, pmccLedger: null }
+    })
+
+    expect(() => close(db, positionId)).toThrow(`PMCC position ${positionId} has no LEAPS leg`)
+
+    expect(pmccRowCounts(db, positionId)).toEqual(before)
+    expect(readPositionRow(db, positionId)).toEqual(positionBefore)
   })
 })
 

@@ -375,7 +375,7 @@ Same agent as Area 4, after it.
 
 ### Area 12 — E2E Tests
 
-- [ ] **[Red]** Write failing e2e tests in `e2e/pmcc-close-position.spec.ts` and `e2e/pmcc-close-helpers.ts` _(depends on: all Green tasks ✓)_.
+- [x] **[Red]** Write failing e2e tests in `e2e/pmcc-close-position.spec.ts` and `e2e/pmcc-close-helpers.ts` _(depends on: all Green tasks ✓)_.
   - Run `pnpm rebuild:electron` first.
   - Helpers:
     - `launchClose({ fakeNow, quotes })`, with `WHEELBASE_FAKE_NOW=2027-07-19T16:00:00Z` by default;
@@ -403,10 +403,10 @@ Same agent as Area 4, after it.
     - AC-16: The closed position renders from the terminal snapshot → `it('The closed position renders from the terminal snapshot')`. The drawer and list card label the basis `Cost basis at close`; the CLOSED lanes and `0 open` are an `it.todo` pending US-118.
     - AC-17: The wheel is unchanged → `it('The wheel is unchanged')`
   - Run `pnpm test:e2e e2e/pmcc-close-position.spec.ts`. Every new test must fail for the right reason. Because Layers 1–7 are complete, a test that already passes must be shown falsifiable: break its fixture or expected literal once and confirm it fails.
-- [ ] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
+- [x] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
   - A failure means an earlier area is incomplete. Fix it there, not in the spec.
   - Run `pnpm test:e2e`. All tests must pass, including `pmcc-cost-basis`, `pmcc-leg-timeline`, `pmcc-leaps-roll`, `pmcc-short-call-roll`, `pmcc-position-card`, `csp-flow` and `call-away`.
-- [ ] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Keep the variants as patches over US-109's Background literal.
 
@@ -414,16 +414,16 @@ Same agent as Area 4, after it.
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for the right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason:
+- [x] All Red tasks complete (tests written and failing for the right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason:
   - Area 1: vocabulary only;
   - Areas 2, 3 and 4: properties named in `plan.md`.
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint and typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in `settlePmccClose`, `pmccFillDateFloor`, `pmccLeapsCloseIssues` or `closePmccLeaps`
-- [ ] E2E tests cover every AC: 17 of 17 (14 scenarios, the outline as 4). The US-118-dependent clauses are named `it.todo`s.
-- [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
-- [ ] `/update-spec us-120` run before the plan directory is removed. It must cover:
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint and typecheck clean)
+- [x] No reproducible, non-equivalent surviving mutant in `settlePmccClose`, `pmccFillDateFloor`, `pmccLeapsCloseIssues` or `closePmccLeaps`
+- [x] E2E tests cover every AC: 17 of 17 (14 scenarios, the outline as 4). The US-118-dependent clauses are named `it.todo`s.
+- [x] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
+- [x] `/update-spec us-120` run before the plan directory is removed. It must cover:
   - `PMCC_CLOSED` in `docs/spec/domain/wheel-lifecycle.md`;
   - retiring `PMCC_LEAPS_ONLY` in the `pmcc-phase-and-leg-role-names` ADR;
   - the `LEAPS_CLOSE` exclusion in `pmcc-contributions-by-role-and-action`.

@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { FormProvider } from 'react-hook-form'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OptionSnapshot } from '../api/market-data'
+import type { PmccLedgerResult } from '../../../main/core/costbasis'
 import { useClosePmccForm } from '../hooks/useClosePmccForm'
 import type { ClosePmccFormContext } from '../schemas/close-pmcc'
 import { CLOSE_TODAY, XYZ_CLOSE_TIMELINE, XYZ_LEAPS_SNAPSHOT } from '../test-fixtures/pmcc-close'
@@ -43,7 +44,24 @@ const CTX: ClosePmccFormContext = {
 const onSubmit = vi.fn((event: React.FormEvent<HTMLFormElement>) => event.preventDefault())
 const onClose = vi.fn()
 
-function Harness({ snapshot }: { snapshot: OptionSnapshot | undefined }): React.JSX.Element {
+/** Short credits of $24.00 / share exceed the $22.50 LEAPS cost: a −$1.50 / share (−$150.00) basis. */
+const CREDITS_EXCEED_LEDGER: PmccLedgerResult = {
+  ...XYZ_LEDGER,
+  basisPerShare: '-1.5000',
+  basisTotal: '-150.0000',
+  shortCreditsPerShare: '24.0000',
+  shortCreditsTotal: '2400.0000',
+  effectiveShareCost: '83.5000',
+  premiumRecoveredPercent: '106.6667'
+}
+
+function Harness({
+  snapshot,
+  ledger = XYZ_LEDGER
+}: {
+  snapshot: OptionSnapshot | undefined
+  ledger?: PmccLedgerResult
+}): React.JSX.Element {
   const { methods, schema } = useClosePmccForm(CTX, snapshot?.mid ?? null)
   return (
     <FormProvider {...methods}>
@@ -51,7 +69,7 @@ function Harness({ snapshot }: { snapshot: OptionSnapshot | undefined }): React.
         schema={schema}
         ticker="XYZ"
         leaps={XYZ_LEAPS}
-        ledger={XYZ_LEDGER}
+        ledger={ledger}
         timeline={XYZ_CLOSE_TIMELINE}
         snapshot={snapshot}
         underlyingPrice="103.1000"
@@ -64,9 +82,12 @@ function Harness({ snapshot }: { snapshot: OptionSnapshot | undefined }): React.
   )
 }
 
-/** `quoted: false` opens the sheet with no LEAPS snapshot. */
-function renderForm({ quoted = true }: { quoted?: boolean } = {}): void {
-  render(<Harness snapshot={quoted ? XYZ_LEAPS_SNAPSHOT : undefined} />)
+/** `quoted: false` opens the sheet with no LEAPS snapshot; `ledger` defaults to the XYZ one. */
+function renderForm({
+  quoted = true,
+  ledger
+}: { quoted?: boolean; ledger?: PmccLedgerResult } = {}): void {
+  render(<Harness snapshot={quoted ? XYZ_LEAPS_SNAPSHOT : undefined} ledger={ledger} />)
 }
 
 const confirm = (): HTMLElement => screen.getByRole('button', { name: 'Confirm Close' })
@@ -212,6 +233,14 @@ describe('ClosePmccForm — the Result preview', () => {
       )
     ).toHaveClass('text-wb-gold')
     await waitFor(() => expect(confirm()).toBeEnabled())
+  })
+
+  it('a −$150.00 basis (credits exceed the LEAPS cost) shows the +$2,560.00 final P&L with no % of basis', () => {
+    renderForm({ ledger: CREDITS_EXCEED_LEDGER })
+    const card = resultCard()
+    // Positive control: the preview rendered its final P&L (the XYZ case above shows its %).
+    expect(within(card).getByText('+$2,560.00')).toHaveClass('text-wb-green')
+    expect(within(card).queryByText(/% of basis/)).not.toBeInTheDocument()
   })
 
   it('a winning sale shows no loss note', () => {

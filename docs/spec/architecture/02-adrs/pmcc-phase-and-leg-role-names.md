@@ -1,13 +1,13 @@
 # ADR: PMCC phase and leg-role names
 
-<!-- generated:from us-101,us-115,us-119 -->
+<!-- generated:from us-101,us-115,us-119,us-120 -->
 
 ## Decision
 
 PMCC phases live on the shared `WheelPhase` enum under a `PMCC_` prefix. US-101 adds only the phase it produces:
 
 - **Added:** `PMCC_OPEN`. `TriggerEvent` also gains `PMCC_OPEN`.
-- **Reserved by name, not added:** `PMCC_CLOSED` (US-111 / US-120).
+- **Added by US-120:** `PMCC_CLOSED`, the one terminal PMCC phase, which US-101 had reserved by name. `PmccPhase = Extract<WheelPhase, 'PMCC_OPEN' | 'PMCC_CLOSED'>`, with `PmccOpenPhase` (what every PMCC write guard accepts; `requirePmccOpenPhase` asserts it) and `PmccClosedPhase` (what `closePmccLeaps` returns). Selling the LEAPS writes `phase = 'PMCC_CLOSED'`, `status = 'CLOSED'` and `closed_date`. US-111's closing settlements are planned to land on the same value. How the PMCC closed is read from the terminal leg's role (`LEAPS_CLOSE`) and the terminal snapshot's `trigger_event` (`PMCC_LEAPS_CLOSED`, in `PmccTerminalTriggerEvent`), not from a second closed phase.
 - **Reservation dropped (US-115):** `PMCC_LEAPS_ONLY`. US-101 reserved it for US-119 / US-115, meaning the short call is gone and the LEAPS is still held. US-115 decided that `PMCC_OPEN` stays the only open PMCC phase. Whether a short is open is derived from the open legs (`pmccOpenLegs.short`) and never stored. "LEAPS open · no short call" and "LEAPS + short call open" are labels computed by the renderer's `pmccCoverageLabel`, not phases. US-115, US-119 and US-120 share this convention.
 - **Confirmed by US-119.** Retiring the short call (expired worthless, or bought back early) writes no phase. Both engines, `expirePmccShort` and `closePmccShortEarly`, return `{ phase: 'PMCC_OPEN' }`. The `positions` row, including `updated_at`, is not touched, as with US-104 / US-105. "LEAPS open · no short call" is `pmccOpenLegs.short === null`. No `PMCC_LEAPS_ONLY` is added, and the name reserved "for US-119 / US-115" is retired.
 
@@ -24,11 +24,14 @@ Leg roles:
 
   Because the triple lives in one place, an expiry can never carry a `BUY` leg or a `PMCC_SHORT_CLOSED` snapshot. The result types are `RetirePmccShortResult<O>` keyed by outcome (`ExpirePmccShortResult`, `ClosePmccShortResult`). The expired leg has the wheel `CC_EXPIRED` shape (premium `'0.0000'`, `fill_price NULL`, `fill_date` = the contract's expiration, fees `'0.0000'`). The close leg carries the buyback price, the entered fill date and fees. Neither has a `roll_chain_id`. See [us-119 — Retire the PMCC short call](../../features/us-119-retire-pmcc-short-call.md).
 
+- **First written by US-120:** `LEAPS_CLOSE`, `SELL` / `CALL`, on the LEAPS held now (`currentLeapsLeg`, so after a LEAPS roll it is the roll's `ROLL_TO` contract), selling all its contracts at the entered price, fill date and fees, with no `roll_chain_id`. It is a **settlement** leg (`PmccSettlementLegRole`): the US-103 ledger gives it no contribution, see [pmcc-contributions-by-role-and-action](./pmcc-contributions-by-role-and-action.md). A new `LEAPS_SOLD` role was rejected as a duplicate of the reserved name. See [us-120 — Close a PMCC by selling the LEAPS](../../features/us-120-close-pmcc-position.md).
+
 Labels:
 
 - `PHASE_LABEL.PMCC_OPEN` and `PHASE_LABEL_SHORT.PMCC_OPEN` are `'LEAPS + short call open'`. Since US-115, the detail header's `PhaseBadge` shows `pmccCoverageLabel` for a `PMCC_OPEN` position instead, and `PHASE_LABEL.PMCC_OPEN` stays for the list.
 - `LEG_ROLE_LABEL` maps the two roles to `'Buy LEAPS call'` / `'Sell short call'`.
 - `PHASE_COLOR.PMCC_OPEN` is distinct from every wheel phase.
+- `PHASE_LABEL.PMCC_CLOSED` is `'PMCC Closed'`, `PHASE_LABEL_SHORT.PMCC_CLOSED` is `'Closed'` and `PHASE_TOKEN.PMCC_CLOSED` is `'text-muted'` (US-120). A closed PMCC's header badge reads `PMCC Closed`; `pmccCoverageLabel` is shown only for `PMCC_OPEN`.
 
 ## Context / Why
 
@@ -45,6 +48,8 @@ Labels:
 - **Why US-119 kept it that way.** Every reader already gets coverage from the replayed legs: `PositionDetailPage`, `list-positions-pmcc.ts`, `evaluate-alerts.ts`, US-109's timeline and `rollPmccLeaps`, which already runs on a LEAPS-only `PMCC_OPEN` position. A second phase would have to be kept in step with the legs by every writer (US-104's roll of an expired short, US-111, US-115, US-119, US-120). It would also break `requirePmccOpenPhase` in the two shipped roll engines for a LEAPS-only position, and it could not say "1 of 3 covered". The question was resolved in the options-expert review of US-119.
 - **Why US-119 reused the reserved roles.** Every reader already understands them. `currentShortCallLeg` treats both as closing, so US-106's alerts resolve on the next run with no alert change. The US-103 ledger gives `EXPIRE` zero cash and `BUY` a debit on the `SHORT` side, so only the buyback moves the basis. US-109 folds both into `SHORT_END` rows. The story forbids overloading the wheel's `CC_EXPIRED` / `CC_CLOSE`. The leg's `fill_date` is the day the short was retired, which is the fill-date floor US-115 and US-120 read.
 
+- **Why `PMCC_CLOSED` (US-120).** The story forbids overloading `WHEEL_COMPLETE` and a second closed phase. `PMCC_CLOSED` is the name US-101 reserved, and the `PMCC_` prefix keeps the wheel jobs' `phase IN (…)` filters and `evaluate-alerts`' `phase = 'PMCC_OPEN'` filter correct by construction, so a closed PMCC falls out of both with no code change.
+
 ## Alternatives considered
 
 - **A separate `PmccPhase` enum with a `phase` union type.** Rejected: it adds a second type everywhere a phase is read.
@@ -53,13 +58,15 @@ Labels:
 - **Add `PMCC_LEAPS_ONLY` when US-119 first produces the LEAPS-only state** (US-119). Rejected: every `Record<WheelPhase, …>` map gains an entry, both roll engines need a wider guard, and the phase can disagree with the legs (for example after a `_test:pmcc-record-leg-event` row).
 - **Store a coverage flag on `positions`** (US-119). Rejected: the same drift risk, and no reader needs it.
 - **New terminal roles such as `SHORT_CALL_EXPIRE` / `SHORT_CALL_BUYBACK`** (US-119). Rejected: they duplicate names already in the enum and in the ledger's role-to-side map.
+- **`WHEEL_COMPLETE` plus `strategy_type`, or `PMCC_COMPLETE`** (US-120). Rejected: the story forbids the first, and the second has no precedent where `PMCC_CLOSED` was reserved.
 - **`fill_date` = the day the expiration was recorded** (US-119). Rejected: it gives the timeline the wrong cycle length and gives US-115 the wrong floor.
 
 ## Consequences
 
-- US-101 owns these names. US-119, US-120 and US-111 consume them. US-120 or US-111 adds `PMCC_CLOSED` when it first produces it. US-115 and US-119 add no phase.
+- US-101 owns these names. US-119, US-120 and US-111 consume them. US-120 added `PMCC_CLOSED` when it first produced it; US-115 and US-119 add no phase.
 - After a retirement the detail header reads `LEAPS open · no short call` from `pmccCoverageLabel`, not from `PHASE_LABEL`. It offers `Sell Short Call →` (US-115) and no longer offers `Record Expiration →` or `Close Short Early →` (US-119).
-- Header gating must check `phase === 'PMCC_OPEN'` as well as the open legs. US-120 keeps `pmccOpenLegs` non-null on a closed PMCC, so the legs alone would still offer open-position actions.
+- Header gating must check `phase === 'PMCC_OPEN'` as well as the open legs. US-120 keeps `pmccOpenLegs` non-null on a closed PMCC (clearing it would drop the closed card from the list), so the legs alone would still offer open-position actions. Since US-120 every PMCC header button sits inside one `PMCC_OPEN` fragment in `PositionDetailActions`.
+- Adding `PMCC_CLOSED` forced `KNOWN_PMCC_PHASES` and the four renderer `Record<WheelPhase, …>` maps to name it, and `derivePmccCardDisplay` / `PmccCard` treat it as closed.
 - Adding a phase value forces every `Record<WheelPhase, …>` map (label, short label, colour) to handle it at compile time.
 - Wheel-only jobs need no PMCC-specific code. See [pmcc-list-item-discriminated-union](./pmcc-list-item-discriminated-union.md).
 
@@ -68,7 +75,9 @@ Labels:
 - [extract: us-101](../../.extracts/us-101.md)
 - [extract: us-115](../../.extracts/us-115.md)
 - [extract: us-119](../../.extracts/us-119.md)
+- [extract: us-120](../../.extracts/us-120.md)
 - [feature: us-101-open-pmcc-position](../../features/us-101-open-pmcc-position.md)
 - [feature: us-115-sell-subsequent-pmcc-short-call](../../features/us-115-sell-subsequent-pmcc-short-call.md)
 - [feature: us-119-retire-pmcc-short-call](../../features/us-119-retire-pmcc-short-call.md)
+- [feature: us-120-close-pmcc-position](../../features/us-120-close-pmcc-position.md)
 <!-- /generated -->

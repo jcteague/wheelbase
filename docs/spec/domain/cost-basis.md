@@ -1,6 +1,6 @@
 # Cost Basis
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Overview
 
@@ -107,9 +107,19 @@ close-early sheet's preview all call it, so the preview, the success state and
 the timeline cannot disagree about a cycle's net. See
 [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
 
+The fifth is **closing the PMCC by selling the LEAPS** (us-120), the only PMCC
+event that sets `final_pnl`. The `LEAPS_CLOSE` sale is a **settlement**, not a
+contribution: the ledger skips it, so the basis the position closed at is the
+basis it held before the sale ($8.50 / share for XYZ) and every recomputed
+read surface stays frozen at the close. The pure `settlePmccClose`
+(`costbasis.ts`) realizes the sale against that basis — `finalPnl = sale × 100 ×
+contracts − fees − basisTotal` — for both the service and the sheet's preview,
+and the terminal `PMCC_LEAPS_CLOSED` snapshot carries it. See
+[us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Key decisions
 
@@ -449,16 +459,18 @@ pnlPercent, maxProfit }` as 4-dp decimal strings. The renderer imports
 
 - **Decision:** Every PMCC leg event inserts its legs and then calls
   `appendPmccSnapshot(db, positionId, { triggerEvent, eventDate, now })`
-  inside its own `db.transaction(...)`. The writer re-reads the legs,
+  inside its own `db.transaction(...)`; a terminal trigger also passes
+  `finalPnl` (us-120). The writer re-reads the legs,
   recomputes the ledger and inserts one snapshot. It opens no transaction
   of its own. `createPmccPosition` uses it for the `PMCC_OPEN` row.
 - **Why:** The story requires the recalculation to share the transaction of
   the triggering leg event, so a failure leaves neither a leg nor a
-  snapshot. With one writer, US-104/105/115/119 cannot restate the formula
+  snapshot. With one writer, US-104/105/115/119/120 cannot restate the formula
   or the column mapping. If the writer owned the transaction it would nest a
   savepoint and hide the atomicity contract.
 - **ADR:** [pmcc-snapshot-single-writer-in-caller-transaction](../architecture/02-adrs/pmcc-snapshot-single-writer-in-caller-transaction.md)
-- **Driven by:** [us-103 — PMCC cost basis](../features/us-103-pmcc-cost-basis.md)
+- **Driven by:** [us-103 — PMCC cost basis](../features/us-103-pmcc-cost-basis.md),
+  [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
 
 ### PMCC display figures are recomputed from legs; snapshots are the audit chain
 
@@ -492,7 +504,9 @@ pnlPercent, maxProfit }` as 4-dp decimal strings. The renderer imports
 
 - **Decision:** `PmccTriggerEvent` (`src/main/schemas.ts`) is a Zod enum:
   `PMCC_OPEN`, `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`,
-  `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`. `TriggerEvent` is the wheel values
+  `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, and since us-120 `PMCC_LEAPS_CLOSED`
+  (the one value of `PmccTerminalTriggerEvent`; its name is an assumption
+  pending product-owner confirmation). `TriggerEvent` is the wheel values
   plus these. The four reserved PMCC leg roles (`SHORT_CALL_CLOSE`,
   `SHORT_CALL_EXPIRED`, `LEAPS_CLOSE`, `SHORT_CALL_ASSIGNED`) entered
   `LegRole` at the same time. No migration was needed, because neither
@@ -669,9 +683,59 @@ effectiveAfter)` is non-null — strike strictly below the effective share
   `rollCount` keeps every acceptance literal, since those cycles are unrolled.
 - **Driven by:** [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 
+### The LEAPS sale is a settlement leg, not a contribution
+
+- **Decision:** `PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>`
+  and `PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>`
+  (`src/main/core/types.ts`). `PMCC_LEG_SIDE` is keyed by `PmccBasisLegRole`,
+  `legContribution` takes only basis legs, and `eventContribution` gives a
+  `LEAPS_CLOSE` leg no contribution through `isPmccBasisLeg`. US-109's
+  timeline event for the sale carries `fees` and no `contribution`. Closed
+  surfaces label the frozen figure the basis **at close** (`Cost basis at close
+/ share` in the drawer, `Cost basis at close` on the closed list card).
+- **Why:** The AC: "the cost basis at close is still $8.50 per share, because
+  the sale is realized against the basis, not folded into it". Under the
+  US-103 rule (`LEAPS_CLOSE SELL` = `LONG −salePrice`) XYZ would read a basis of
+  −$15.60 after the close. Excluding the role keeps every reader correct with
+  no closed-position branch; reading the terminal snapshot instead was
+  rejected because every reader would need one. This changes a US-103 rule.
+- **ADR:** [pmcc-contributions-by-role-and-action](../architecture/02-adrs/pmcc-contributions-by-role-and-action.md)
+- **Driven by:** [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md),
+  [us-103 — PMCC cost basis](../features/us-103-pmcc-cost-basis.md)
+
+### The final P&L settles against the recomputed ledger's `basisTotal`
+
+- **Decision:** `finalPnl = salePricePerShare × 100 × contracts − fees −
+ledger.basisTotal`, with the ledger read before the leg is written, from
+  one pure `settlePmccClose` that the service and the sheet's preview both
+  call. `percentOfBasis` is returned too, and is `null` when `basisTotal ≤ 0`.
+  This is campaign accounting: the figure equals the sum of every cash flow,
+  not a tax-lot P&L.
+- **Why:** The story's note multiplies the latest snapshot's rounded
+  `basis_per_share` back up, which drifts, and a seeded or imported PMCC may
+  have no snapshot. The ledger equals the latest snapshot by construction.
+  One function means the preview cannot disagree with the saved P&L.
+- **ADR:** [pmcc-ledger-recomputed-from-legs](../architecture/02-adrs/pmcc-ledger-recomputed-from-legs.md),
+  [client-side-pnl-preview](../architecture/02-adrs/client-side-pnl-preview.md)
+- **Driven by:** [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+
+### The terminal snapshot carries `final_pnl`, written last
+
+- **Decision:** `closePmccPosition` appends the `PMCC_LEAPS_CLOSED` snapshot
+  through `appendPmccSnapshot` as the last write of its transaction, after the
+  leg and the `positions` update. The writer requires `finalPnl` for a
+  terminal trigger and forbids it otherwise, typed per trigger through a
+  lookup table (`PmccFinalPnlByTrigger`).
+- **Why:** One snapshot writer; writing it last lets the storage-failure test
+  abort the transaction's last write and prove the leg and the phase change
+  rolled back. A hand-written `INSERT`, as US-4 does for the wheel, would be a
+  second PMCC writer.
+- **ADR:** [pmcc-snapshot-single-writer-in-caller-transaction](../architecture/02-adrs/pmcc-snapshot-single-writer-in-caller-transaction.md)
+- **Driven by:** [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Cost basis on each lifecycle event
 
@@ -1145,7 +1209,8 @@ drives the events through the dev-only `_test:pmcc-record-leg-event` channel.
 
 ```
 for each leg with roll_chain_id = NULL and a PMCC leg role:
-  side          = LONG  if legRole ∈ { LEAPS_OPEN, LEAPS_CLOSE }
+  (us-120: a LEAPS_CLOSE leg is a settlement and is skipped — no contribution)
+  side          = LONG  if legRole = LEAPS_OPEN
                   SHORT if legRole ∈ { SHORT_CALL_OPEN, SHORT_CALL_CLOSE,
                                        SHORT_CALL_EXPIRED, SHORT_CALL_ASSIGNED }
   cashPerShare  = +premiumPerContract   if action = BUY    (cash paid out)
@@ -1244,8 +1309,10 @@ A throw anywhere rolls back the leg and the snapshot together. US-103's e2e
 proves this by aborting the snapshot insert with a SQLite trigger: the leg
 count and snapshot count stay unchanged. The writer accepts a PMCC position
 in any phase, and it changes no phase. Phase guards belong to the consumer
-stories' lifecycle functions. No US-103 event sets `final_pnl`. Terminal P&L
-belongs to US-111 / US-120.
+stories' lifecycle functions. No US-103 event sets `final_pnl`. Since us-120 a
+terminal trigger (`PMCC_LEAPS_CLOSED`) passes `finalPnl` and the row carries it
+(see [PMCC close](#pmcc-close-by-selling-the-leaps-us-120)); US-111's
+settlements are planned to add their own terminal triggers.
 
 **Display.** The detail page's `Cost basis` drawer (`PmccCostBasis`, open by
 default) shows six cells: `Cost basis / share`, `Total`, `LEAPS cost to date`,
@@ -1253,7 +1320,9 @@ default) shows six cells: `Cost basis / share`, `Total`, `LEAPS cost to date`,
 credit reads `-$2.00`, with no green), `Effective share cost`, and `Premium
 recovered` (`fmtPct1`, `—` when null). It shows no profit / realized wording,
 max profit, breakeven or annualized return. The positions list row shows
-`basisTotal`. A classic wheel's `Cost basis & history` drawer is unchanged.
+`basisTotal`. On a `PMCC_CLOSED` position (us-120) the drawer's first cell reads
+`Cost basis at close / share` and the closed list card's footer `Cost basis at
+close`. A classic wheel's `Cost basis & history` drawer is unchanged.
 
 See [us-103 — PMCC cost basis](../features/us-103-pmcc-cost-basis.md).
 
@@ -1545,9 +1614,56 @@ renders the service's `cycle` with no refetch.
 
 See [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
 
+### PMCC close by selling the LEAPS (us-120)
+
+Selling the LEAPS ends the PMCC. The sale settles against the basis; it does
+not move it:
+
+```
+ledger         = pmccLedgerFromLegs(legs)            # before the LEAPS_CLOSE leg is written
+proceeds       = salePricePerShare × 100 × contracts
+settlementCash = proceeds − fees
+finalPnl       = settlementCash − ledger.basisTotal
+percentOfBasis = finalPnl ÷ ledger.basisTotal × 100  # null when basisTotal ≤ 0
+```
+
+All four are 4-dp strings (`ROUND_HALF_UP`). `settlePmccClose` throws
+`RangeError` for non-positive-integer contracts or non-finite money. Because
+the ledger skips `LEAPS_CLOSE`, reading the ledger after the write gives the
+same basis, so the terminal snapshot's `basis_per_share` and
+`total_premium_collected` repeat the pre-sale ledger, and `final_pnl` is the
+settlement's `finalPnl`.
+
+Worked figures (US-109's XYZ Background without cycle 9, basis $8.50 / share):
+
+| Case                          | Proceeds    | Fees     | Basis       | Final P&L   | % of basis |
+| ----------------------------- | ----------- | -------- | ----------- | ----------- | ---------- |
+| Sale 24.10 × 1                | `2410.0000` | `0.0000` | `850.0000`  | `1560.0000` | `183.5294` |
+| Sale 24.10 × 1, fees 0.65     | `2410.0000` | `0.6500` | `850.0000`  | `1559.3500` | `183.4529` |
+| Sale 6.40 × 1 (losing)        | `640.0000`  | `0.0000` | `850.0000`  | `-210.0000` | `-24.7059` |
+| Sale 24.10 × 3                | `7230.0000` | `0.0000` | `2550.0000` | `4680.0000` | `183.5294` |
+| LEAPS only, 21.00 (no cycles) | `2100.0000` | `0.0000` | `1980.0000` | `120.0000`  | `6.0606`   |
+
+`+$160.00` (the sale against the LEAPS cost alone) must never appear.
+
+**Renderer preview (not persisted).** `closePmccResult`
+(`src/renderer/src/lib/pmcc-close-view.ts`) calls `settlePmccClose` on every
+form change and formats the cash line (`Proceeds $2,410.00 · fees $0.00 · cost
+basis $850.00`), the signed P&L in the gain or loss colour, `+183.5% of basis`
+and the reconciliation line (`LEAPS cost $22.50 − credits $14.00 = cost basis
+$8.50 / share`). A gold loss note shows only when the final P&L is negative,
+the sale is below the LEAPS cost per share, net short-call credits are
+positive and they fall short of that gap (`(leapsCost − sale) − credits`, per
+share, fees excluded): `The LEAPS is being sold $16.10 / share below its cost
+to date; short-call credits of $14.00 recover all but $2.10`. After the close
+the detail banner reads the terminal snapshot's `final_pnl` (`Final P&L
++$1,560.00`).
+
+See [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Function signatures
 
@@ -1766,7 +1882,11 @@ BUY) is what both roll services use to number their own side's rolls.
 `SHORT_CALL_EXPIRED` / `SHORT_CALL_CLOSE` / `SHORT_CALL_ASSIGNED` leg, or
 `null`; a `LEAPS_CLOSE` or short-roll `ROLL_FROM` does not count) and
 `nextPmccCycleNumber(legs)` (`SHORT_CALL_OPEN` legs + 1 — a short roll's
-`ROLL_TO` starts no cycle), used by `sellPmccShortPosition`.
+`ROLL_TO` starts no cycle), used by `sellPmccShortPosition`. **us-120** keyed
+`PMCC_LEG_SIDE` by `PmccBasisLegRole`, narrowed `legContribution` to basis
+legs, replaced the exported `isKnownPmccLeg` with `isPmccBasisLeg` (the former
+is now private), and typed `appendPmccSnapshot`'s `finalPnl` per trigger
+(`AppendPmccSnapshotOptions<T>` / `AppendedPmccSnapshot<T>`).
 
 ### Service-layer PMCC short roll (us-104)
 
@@ -1879,6 +1999,30 @@ retire sheets: `closeEarlyPreview` (→ `PmccCloseEarlyPreview`),
 contribution)` moved into `src/renderer/src/lib/pmcc-roll.ts`, extracted from
 `pmccPostRollEffectiveCost`. Signs use U+2212 `−`.
 
+### Core settlement: `settlePmccClose` (us-120)
+
+`settlePmccClose(input: PmccCloseSettlementInput): PmccCloseSettlement` in
+`src/main/core/costbasis.ts` — `{ salePricePerShare, contracts, fees,
+basisTotal }` → `{ proceeds, settlementCash, finalPnl, percentOfBasis }`.
+Property-tested for reconciliation, scaling by contracts, monotonicity in
+price and fees, and the sign of `percentOfBasis`.
+
+### Service-layer PMCC close (us-120)
+
+`closePmccPosition(db, positionId, payload, { today })` in
+`src/main/services/close-pmcc-position.ts` reads the ledger from
+`PositionDetail.pmccLedger`, settles with `settlePmccClose`, and writes the
+`LEAPS_CLOSE` leg, the `positions` close and the `PMCC_LEAPS_CLOSED` snapshot
+(with `finalPnl`) in one `db.transaction()`, snapshot last. INFO
+`pmcc_position_closed` carries `finalPnl`.
+
+### Renderer preview helpers: `pmcc-close-view.ts` (us-120)
+
+`src/renderer/src/lib/pmcc-close-view.ts` — `closePmccLeapsCard`,
+`closePmccPositionCard`, `closePmccResult` (→ `ClosePmccResultView | null`;
+`null` until a positive price and non-negative fees are entered) and `closePmccSuccess`. Signs use
+U+2212 `−`.
+
 ### Renderer derivation: `deriveRunningBasis`
 
 Pure helper in `src/renderer/src/lib/deriveRunningBasis.ts`. Not part of
@@ -1903,7 +2047,7 @@ while later rows inherit the latest snapshot of the day.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Snapshot row reference
 
@@ -1939,12 +2083,13 @@ query.
 CHECK): wheel `CSP_OPEN`, `CSP_CLOSE`, `CSP_EXPIRE`, `CSP_ASSIGN`,
 `CSP_ROLL`, `CC_OPEN`, `CC_ROLL`, `CALL_AWAY`; PMCC (`PmccTriggerEvent`)
 `PMCC_OPEN`, `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`,
-`PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`.
+`PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, `PMCC_LEAPS_CLOSED` (us-120).
 
 **PMCC rows** use the ledger convention. `basis_per_share` is
 `PmccLedgerResult.basisPerShare`, per share of LEAPS contract, and **may be
 negative**. `total_premium_collected` is `shortCreditsTotal`, the short-call
-credits to date in dollars after short-leg fees. `final_pnl` is `NULL`. Each
+credits to date in dollars after short-leg fees. `final_pnl` is `NULL` except on
+the terminal `PMCC_LEAPS_CLOSED` row (us-120). Each
 PMCC leg event writes exactly one row, through `appendPmccSnapshot` only.
 Unlike the wheel, a PMCC expiration **does** write a row. For PMCC display,
 the read paths recompute from legs, and these rows are the audit chain.
@@ -1954,7 +2099,10 @@ rows by the us-115 subsequent short sale, and `PMCC_SHORT_EXPIRED` /
 `PMCC_SHORT_CLOSED` rows by the us-119 expiration and buyback (`snapshot_at`
 from the event's fill date — for an expiration, the contract's expiration). A
 `PMCC_SHORT_EXPIRED` row repeats the prior basis; a `PMCC_SHORT_CLOSED` row
-carries the raised basis.
+carries the raised basis. The us-120 close writes one `PMCC_LEAPS_CLOSED` row
+(`snapshot_at` from the sale's fill date) that repeats the pre-sale basis and
+carries `final_pnl` (XYZ: `8.5000`, `1400.0000`, `1560.0000`); it is the
+position's last row.
 
 Events that **do not** insert a row: wheel CC close early, wheel CC expiration. Their
 P&L is returned in the IPC envelope (`ccLegPnl`) but not persisted — the
@@ -1967,7 +2115,7 @@ land in `cost_basis_snapshots`.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
 
 ## Driven by
 
@@ -1988,6 +2136,7 @@ land in `cost_basis_snapshots`.
 - [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md)
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
+- [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
 
 <!-- /generated -->
 
