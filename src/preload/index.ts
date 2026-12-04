@@ -33,6 +33,7 @@ const api = {
   sellPmccShort: (payload: unknown) => invoke('positions:sell-pmcc-short', payload),
   expirePmccShort: (payload: unknown) => invoke('positions:expire-pmcc-short', payload),
   closePmccShortEarly: (payload: unknown) => invoke('positions:close-pmcc-short', payload),
+  closePmcc: (payload: unknown) => invoke('positions:close-pmcc', payload),
   saveAlertOverrides: (payload: unknown) => invoke('positions:save-alert-overrides', payload),
   setStockQuoteTickers: (payload: unknown) =>
     invoke('market-data:set-stock-quote-tickers', payload),

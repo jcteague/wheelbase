@@ -31,6 +31,7 @@ import {
   isSpreadPercentInRange
 } from './core/screening-criteria'
 import type {
+  PmccCloseSettlement,
   PmccLedgerResult,
   PmccLedgerWithStrike,
   PmccOpeningDebitResult
@@ -43,7 +44,9 @@ export type { PmccOpenLegs }
 import { LegAction, LegRole } from './core/types'
 import type {
   InstrumentType,
+  PmccClosedPhase,
   PmccLegRole,
+  PmccSettlementLegRole,
   StrategyPhase,
   StrategyType,
   WheelPhase,
@@ -688,6 +691,39 @@ type RetirePmccShortResult<O extends PmccRetireOutcome> = {
 export type ExpirePmccShortResult = RetirePmccShortResult<'EXPIRED'>
 
 export type ClosePmccShortResult = RetirePmccShortResult<'CLOSED'>
+
+// ---------------------------------------------------------------------------
+// Close PMCC schemas (US-120)
+// ---------------------------------------------------------------------------
+
+// [US-120] Close a LEAPS-only PMCC by selling its LEAPS. Money crosses IPC as numbers and is
+// money4'd in the service; every range (sale > 0, fees ≥ 0, the fill-date window) is the engine's
+// rule, so a bypass still gets the domain message (US-120 research.md ADR "Payload money as numbers").
+export const ClosePmccPayloadSchema = z.object({
+  positionId: PositionIdSchema,
+  /** The sale's fill price per share. */
+  salePricePerShare: z.number(),
+  /** Defaults to the service's Eastern `today`. */
+  fillDate: IsoDateSchema.optional(),
+  /** Total fees for the sale; defaults to 0 in the service. */
+  fees: z.number().optional()
+})
+
+export type ClosePmccPayload = z.infer<typeof ClosePmccPayloadSchema>
+
+/** The closed position, the LEAPS_CLOSE leg just written, the terminal snapshot carrying the final
+ *  P&L, the settlement, and the ledger the sale settled against (the sale leaves it unchanged). */
+export type ClosePmccPositionResult = {
+  position: Pick<PositionRecord, 'id' | 'ticker'> & {
+    phase: PmccClosedPhase
+    status: 'CLOSED'
+    closedDate: string
+  }
+  leg: LegRecord & { legRole: PmccSettlementLegRole; action: 'SELL' }
+  costBasisSnapshot: AppendPmccSnapshotResult<PmccTerminalTriggerEvent>['snapshot']
+  settlement: PmccCloseSettlement
+  ledger: PmccLedgerResult
+}
 
 // ---------------------------------------------------------------------------
 // Market data schemas
