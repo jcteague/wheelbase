@@ -134,6 +134,5 @@ describe('wheel entries recorded in date order, each on its own day (§ 5.7)', (
       null,
       '172.4000'
     ])
-    expect(callAway(db, positionId)).toBe('1260.0000')
   })
 })

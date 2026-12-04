@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
 import { isoDate, makeTestDb } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
@@ -235,38 +235,63 @@ describe('recordCallAwayPosition', () => {
 })
 
 describe('[US-126] recordCallAwayPosition — after the covered call was rolled', () => {
-  // Roll the $182 call up and out to $185 for a 1.75 net credit: basis 174.20 → 172.45.
-  function rollCallUpAndOut(db: ReturnType<typeof makeTestDb>, positionId: string): string {
-    const newExpiration = isoDate(90)
+  // The $182 call sold 2027-03-01 (expiring 2027-04-30) is rolled on 2027-03-11 up and out to the
+  // $185 expiring 2027-05-28 for 1.00 to close and a new 2.75 premium: basis 174.20 → 172.45.
+  const ROLL_DATE = '2027-03-11'
+  const ROLLED_EXPIRATION = '2027-05-28'
+
+  const at = (iso: string, hour: number): Date => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d, hour, 0)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at('2027-03-01', 10))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function rolledCallPosition(db: ReturnType<typeof makeTestDb>): string {
+    const positionId = makeCcOpenPosition(db).positionId
+    vi.setSystemTime(at(ROLL_DATE, 11))
     rollCcPosition(db, positionId, {
       positionId,
       costToClosePerContract: 1,
       newPremiumPerContract: 2.75,
       newStrike: 185,
-      newExpiration,
-      fillDate: isoDate(10)
+      newExpiration: ROLLED_EXPIRATION,
+      fillDate: ROLL_DATE
     })
-    return newExpiration
+    return positionId
+  }
+
+  function callAwayAtRolledExpiration(
+    db: ReturnType<typeof makeTestDb>,
+    positionId: string
+  ): ReturnType<typeof recordCallAwayPosition> {
+    vi.setSystemTime(at(ROLLED_EXPIRATION, 16))
+    return recordCallAwayPosition(db, positionId, { positionId })
   }
 
   it('calls the shares away at the rolled strike on the rolled expiration', () => {
     const db = makeTestDb()
-    const { positionId } = makeCcOpenPosition(db)
-    const rolledExpiration = rollCallUpAndOut(db, positionId)
+    const positionId = rolledCallPosition(db)
 
-    const result = recordCallAwayPosition(db, positionId, { positionId })
+    const result = callAwayAtRolledExpiration(db, positionId)
 
     expect(result.leg.strike).toBe('185.0000')
     expect(result.leg.fillPrice).toBe('185.0000')
-    expect(result.leg.fillDate).toBe(rolledExpiration)
-    expect(result.position.closedDate).toBe(rolledExpiration)
+    expect(result.leg.fillDate).toBe(ROLLED_EXPIRATION)
+    expect(result.position.closedDate).toBe(ROLLED_EXPIRATION)
   })
 
   it('books the final P&L against the rolled strike: (185 - 172.45) × 100 = 1,255.00', () => {
     const db = makeTestDb()
-    const { positionId } = makeCcOpenPosition(db)
-    rollCallUpAndOut(db, positionId)
+    const positionId = rolledCallPosition(db)
 
-    expect(recordCallAwayPosition(db, positionId, { positionId }).finalPnl).toBe('1255.0000')
+    expect(callAwayAtRolledExpiration(db, positionId).finalPnl).toBe('1255.0000')
   })
 })
