@@ -5,10 +5,16 @@
 import Database from 'better-sqlite3'
 import { addDays, format, parseISO } from 'date-fns'
 import { randomUUID } from 'node:crypto'
-import type { CreatePmccPositionPayload, LegRecord, PmccTriggerEvent } from '../../schemas'
+import type {
+  CreatePmccPositionPayload,
+  LegRecord,
+  PmccTriggerEvent,
+  RollPmccLeapsResult
+} from '../../schemas'
 import { insertLegRow } from '../leg-rows'
 import { appendPmccSnapshot } from '../pmcc-ledger'
 import { insertPosition } from '../position-rows'
+import { rollPmccLeapsPosition } from '../roll-pmcc-leaps-position'
 import { seedPmccPosition } from '../test-pmcc-seed'
 
 export type DayFn = (offset: number) => string
@@ -357,6 +363,35 @@ const xyzBackgroundThrough = (positionId: string, lastDay: string): LegRecord[] 
  */
 export const xyzAtCycle8Open = (positionId: string): LegRecord[] =>
   xyzBackgroundThrough(positionId, '2027-07-09')
+
+/**
+ * [US-126] Every Background leg through cycle 8's sale on 2027-06-22, before the LEAPS roll: the
+ * $112 · 2027-07-16 call (sold at $2.40) is open against the $80 · 2027-09-17 LEAPS
+ * (plans/us-126/data-model.md § 6). The seed writes no snapshot; `recordXyzLeapsRoll` writes the
+ * first one.
+ */
+export const xyzAtCycle8OpenBeforeLeapsRoll = (positionId: string): LegRecord[] =>
+  xyzBackgroundThrough(positionId, '2027-06-22')
+
+/**
+ * [US-126] The Background's LEAPS roll through the real service (data-model.md § 5.1): the $80 ·
+ * 2027-09-17 LEAPS sold at $26.00 and the $85 · 2028-01-21 bought at $23.50, filled `fillDate`.
+ * Basis $8.50 / share, short credits $1,400.00.
+ */
+export function recordXyzLeapsRoll(
+  db: Database.Database,
+  positionId: string,
+  fillDate: string
+): RollPmccLeapsResult {
+  return rollPmccLeapsPosition(db, positionId, {
+    positionId,
+    proceedsPerContract: 26,
+    replacementDebitPerContract: 23.5,
+    newStrike: 85,
+    newExpiration: '2028-01-21',
+    fillDate
+  })
+}
 
 /**
  * [US-119] `atCycle5Open` (plans/us-119/data-model.md § 9): every Background leg through cycle 5's

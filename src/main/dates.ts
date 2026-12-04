@@ -16,10 +16,11 @@ export function localDate(offsetDays: number): string {
 }
 
 /**
- * Builds a snapshot_at timestamp whose date portion matches the given
- * business-event date (so deriveRunningBasis can pair it with the
- * corresponding leg) while the time portion preserves wall-clock
- * ordering across snapshots created in sequence.
+ * Builds a snapshot_at timestamp whose date portion is the given business-event date written
+ * literally (so history can order by trade date and deriveRunningBasis can pair it with its leg).
+ * The time portion is the wall-clock time of recording and orders nothing: the current snapshot
+ * is the most recently recorded row, and same-day history is in recording order
+ * (services/snapshot-order-sql.ts).
  */
 export function makeSnapshotAt(eventDate: string): string {
   const time = format(new Date(), "'T'HH:mm:ss.SSS'Z'")
