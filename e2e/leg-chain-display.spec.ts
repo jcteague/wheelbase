@@ -1,18 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { _electron as electron } from 'playwright'
-import type { ElectronApplication, Locator, Page } from 'playwright'
+import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { localDate, localToday } from './dates'
 import { openDetailFor, openPosition, reachCcOpenState, selectDate } from './helpers'
+import {
+  getCellText,
+  getLegHistoryRowByRole,
+  getLegHistoryTable,
+  normalize
+} from './leg-history-helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
-
-function normalize(text: string | null): string {
-  return (text ?? '').replace(/\s+/g, ' ').trim()
-}
 
 async function launchFreshApp(): Promise<{
   app: ElectronApplication
@@ -75,41 +77,6 @@ async function reachCcOpenStateWithExpiredCc(page: Page): Promise<string> {
   await page.waitForSelector('[data-testid="position-detail"]')
 
   return today
-}
-
-async function getLegHistoryTable(page: Page): Promise<Locator> {
-  // Cost basis & history drawer is collapsed by default when an active leg is present
-  const drawerBtn = page.locator('button:has-text("Cost basis & history")')
-  const expanded = await drawerBtn.getAttribute('aria-expanded')
-  if (expanded !== 'true') {
-    await drawerBtn.click()
-  }
-  await page.waitForSelector('text=Running Basis / Share')
-  return page
-    .locator('table')
-    .filter({ has: page.locator('text=Running Basis / Share') })
-    .first()
-}
-
-async function getLegHistoryRowByRole(page: Page, roleLabel: string): Promise<Locator> {
-  const table = await getLegHistoryTable(page)
-  const rows = table.locator('tbody tr')
-  const count = await rows.count()
-
-  for (let index = 0; index < count; index += 1) {
-    const row = rows.nth(index)
-    const roleText = normalize(await row.locator('td').nth(0).textContent())
-
-    if (roleText.includes(roleLabel)) {
-      return row
-    }
-  }
-
-  throw new Error(`Could not find leg history row for role: ${roleLabel}`)
-}
-
-async function getCellText(row: Locator, columnIndex: number): Promise<string> {
-  return normalize(await row.locator('td').nth(columnIndex).textContent())
 }
 
 describe('US-11: wheel leg chain display', () => {
