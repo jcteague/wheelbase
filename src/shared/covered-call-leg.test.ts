@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { LegRecord } from '../schemas'
-import { openCoveredCallLeg } from './covered-call-leg'
+import { openCoveredCallLeg, type CoveredCallCandidate } from './covered-call-leg'
 
-const leg = (overrides: Partial<LegRecord>): LegRecord => ({
-  id: 'leg-1',
-  positionId: 'pos-1',
+type Leg = CoveredCallCandidate & { strike: string }
+
+const leg = (overrides: Partial<Leg>): Leg => ({
   legRole: 'CC_OPEN',
-  action: 'SELL',
   instrumentType: 'CALL',
   strike: '182.0000',
-  expiration: '2027-04-16',
-  contracts: 1,
-  premiumPerContract: '2.3000',
-  fillPrice: '2.3000',
-  fillDate: '2027-03-22',
-  rollChainId: null,
-  fees: '0.0000',
-  createdAt: '2027-03-22T12:00:00.000Z',
-  updatedAt: '2027-03-22T12:00:00.000Z',
   ...overrides
 })
 

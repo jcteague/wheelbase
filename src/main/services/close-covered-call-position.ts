@@ -6,7 +6,7 @@ import { ValidationError, closeCoveredCall } from '../core/lifecycle'
 import { localToday } from '../dates'
 import { logger } from '../logger'
 import type { CloseCcPayload, CloseCcPositionResult } from '../schemas'
-import { openCoveredCallLeg } from './covered-call-leg'
+import { openCoveredCallLeg } from '../../shared/covered-call-leg'
 import { getPosition } from './get-position'
 
 export function closeCoveredCallPosition(

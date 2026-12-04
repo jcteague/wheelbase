@@ -6,7 +6,7 @@ import { recordCallAway, ValidationError } from '../core/lifecycle'
 import { makeSnapshotAt } from '../dates'
 import { logger } from '../logger'
 import type { RecordCallAwayPayload, RecordCallAwayResult } from '../schemas'
-import { openCoveredCallLeg } from './covered-call-leg'
+import { openCoveredCallLeg } from '../../shared/covered-call-leg'
 import { getPosition } from './get-position'
 
 const CALL_AWAY_PHASE = 'WHEEL_COMPLETE' as const

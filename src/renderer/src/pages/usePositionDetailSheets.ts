@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { PositionDetail } from '../api/positions'
 import { usePmccSheets, type PmccSheetsResult, type SheetSlot } from './usePmccSheets'
+import { openCoveredCallLeg } from '../../../shared/covered-call-leg'
 
 type PositionActiveLeg = NonNullable<PositionDetail['activeLeg']>
 type PositionSnapshot = NonNullable<PositionDetail['costBasisSnapshot']>
@@ -75,16 +76,6 @@ function getActiveLegSheetContext(data: PositionDetail | undefined): ActiveLegSh
   }
 }
 
-// [US-126] The covered call open now: the CC_OPEN leg, or the ROLL_TO call that replaced it.
-// The active leg, not the leg list, says which: the list keeps every call ever written.
-function getCoveredCallLeg(data: PositionDetail | undefined): PositionActiveLeg | null {
-  const activeLeg = data?.activeLeg
-  if (!activeLeg || activeLeg.instrumentType !== 'CALL') {
-    return null
-  }
-  return activeLeg.legRole === 'CC_OPEN' || activeLeg.legRole === 'ROLL_TO' ? activeLeg : null
-}
-
 function getAssignmentWaterfall(
   data: PositionDetail | undefined
 ): Array<{ label: string; amount: string }> {
@@ -151,7 +142,7 @@ export function usePositionDetailSheets(
   }, [data])
 
   const handleCloseCcEarly = useCallback(() => {
-    const activeCcLeg = getCoveredCallLeg(data)
+    const activeCcLeg = openCoveredCallLeg(data?.activeLeg ?? null)
     const snapshot = data?.costBasisSnapshot
 
     if (activeCcLeg && snapshot) {
@@ -167,7 +158,7 @@ export function usePositionDetailSheets(
   }, [data])
 
   const handleRecordCallAway = useCallback(() => {
-    const activeCcLeg = getCoveredCallLeg(data)
+    const activeCcLeg = openCoveredCallLeg(data?.activeLeg ?? null)
     const snapshot = data?.costBasisSnapshot
 
     if (activeCcLeg && snapshot && data?.position) {
