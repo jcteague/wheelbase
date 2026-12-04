@@ -9,6 +9,7 @@ import {
   ValidationError,
   closeCoveredCall,
   closeCsp,
+  closePmccLeaps,
   closePmccShortEarly,
   expireCc,
   expireCsp,
@@ -25,6 +26,7 @@ import {
   sellPmccShort
 } from './lifecycle'
 import type {
+  ClosePmccLeapsInput,
   ClosePmccShortEarlyInput,
   OpenPmccInput,
   OpenPmccLegInput,
@@ -32,7 +34,12 @@ import type {
   PmccShortCallTerms,
   SellPmccShortInput
 } from './lifecycle'
-import { pmccCrossLegIssues, pmccShortCloseIssues, pmccSubsequentShortIssues } from './pmcc-rules'
+import {
+  pmccCrossLegIssues,
+  pmccLeapsCloseIssues,
+  pmccShortCloseIssues,
+  pmccSubsequentShortIssues
+} from './pmcc-rules'
 import type { WheelPhase } from './types'
 import {
   contracts,
@@ -206,6 +213,20 @@ describe('phase guards', () => {
           fees: '0',
           fillDate: DAY,
           referenceDate: DAY
+        })
+    },
+    {
+      name: 'closePmccLeaps',
+      requiredPhase: 'PMCC_OPEN',
+      run: (currentPhase) =>
+        closePmccLeaps({
+          currentPhase,
+          openShort: null,
+          salePricePerShare: '24.1',
+          fees: '0',
+          fillDate: DAY,
+          floor: { kind: 'leaps', date: '2025-06-01' },
+          today: DAY
         })
     }
   ]
@@ -1404,6 +1425,70 @@ describe('PMCC short-call retirement', () => {
           code: 'no_open_short_call',
           message: 'This PMCC has no open short call to retire.'
         })
+      })
+    )
+  })
+})
+
+// [US-120] Selling the LEAPS ends the PMCC — but never under an open short call.
+describe('closePmccLeaps', () => {
+  const shift = (day: string, days: number): string =>
+    format(addDays(parseISO(day), days), 'yyyy-MM-dd')
+
+  // Any sale of a PMCC_OPEN position holding only its LEAPS: the floor a few days either side of
+  // today and the fill a few days either side of the floor, price and fees of either sign.
+  const leapsSale: fc.Arbitrary<ClosePmccLeapsInput> = fc
+    .record({
+      today: isoDay,
+      floorBack: fc.integer({ min: -2, max: 10 }),
+      fillAfterFloor: fc.integer({ min: -3, max: 12 }),
+      kind: fc.constantFrom('previousShort' as const, 'leaps' as const),
+      salePricePerShare: fc.oneof(
+        { arbitrary: positiveMoney(100), weight: 3 },
+        { arbitrary: nonPositiveMoney(100), weight: 1 }
+      ),
+      fees: fc.oneof(
+        { arbitrary: nonNegativeMoney(10), weight: 3 },
+        { arbitrary: nonPositiveMoney(10), weight: 1 }
+      )
+    })
+    .map(({ today, floorBack, fillAfterFloor, kind, salePricePerShare, fees }) => {
+      const floorDate = shift(today, -floorBack)
+      return {
+        currentPhase: 'PMCC_OPEN' as const,
+        openShort: null,
+        salePricePerShare,
+        fees,
+        fillDate: shift(floorDate, fillAfterFloor),
+        floor: { kind, date: floorDate },
+        today
+      }
+    })
+
+  it('refuses every sale under an open short call, whatever its other values', () => {
+    fc.assert(
+      fc.property(leapsSale, shortCallTerms, (sale, openShort) => {
+        const error = validationErrorOf(() => closePmccLeaps({ ...sale, openShort }))
+        expect({ field: error.field, code: error.code, message: error.message }).toEqual({
+          field: '__root__',
+          code: 'short_call_open',
+          message:
+            'This PMCC has an open short call — selling the LEAPS would leave it naked. Retire or roll the short call first.'
+        })
+      })
+    )
+  })
+
+  it('closes in PMCC_CLOSED exactly when the shared rules report none, and throws the first', () => {
+    fc.assert(
+      fc.property(leapsSale, (sale) => {
+        const [first] = pmccLeapsCloseIssues(sale)
+        if (first === undefined) {
+          expect(closePmccLeaps(sale)).toEqual({ phase: 'PMCC_CLOSED' })
+        } else {
+          const error = validationErrorOf(() => closePmccLeaps(sale))
+          expect({ field: error.field, code: error.code, message: error.message }).toEqual(first)
+        }
       })
     )
   })

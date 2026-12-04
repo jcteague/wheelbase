@@ -11,7 +11,7 @@ export type UnknownPmccPhase = string & { readonly [unknownPmccPhase]: true }
 
 export type PmccListPhase = PmccPhase | UnknownPmccPhase
 
-const KNOWN_PMCC_PHASES: Record<PmccPhase, true> = { PMCC_OPEN: true }
+const KNOWN_PMCC_PHASES: Record<PmccPhase, true> = { PMCC_OPEN: true, PMCC_CLOSED: true }
 
 export function isKnownPmccPhase(phase: string): phase is PmccPhase {
   return Object.hasOwn(KNOWN_PMCC_PHASES, phase)

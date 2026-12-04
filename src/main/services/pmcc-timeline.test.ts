@@ -3,12 +3,22 @@
 // agrees with the US-103 ledger.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PmccTimeline } from '../core/pmcc-timeline'
+import { buildPmccTimeline, type PmccTimeline } from '../core/pmcc-timeline'
 import { logger } from '../logger'
 import type { LegRecord } from '../schemas'
 import { pmccLedgerFromLegs } from './pmcc-ledger'
 import { pmccTimelineFromLegs } from './pmcc-timeline'
-import { FIXED_DAY, makePmccLeg, pmccFixtures } from './test-fixtures/pmcc-legs'
+import {
+  FIXED_DAY,
+  makePmccLeg,
+  pmccFixtures,
+  xyzBackgroundWithoutCycle9
+} from './test-fixtures/pmcc-legs'
+
+vi.mock('../core/pmcc-timeline', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../core/pmcc-timeline')>()
+  return { ...actual, buildPmccTimeline: vi.fn(actual.buildPmccTimeline) }
+})
 
 const POSITION_ID = 'pmcc-1'
 const F = pmccFixtures(POSITION_ID)
@@ -97,6 +107,46 @@ describe('pmccTimelineFromLegs', () => {
       contract: { strike: '80.0000', expiration: '2027-09-17', pricePerShare: '27.5000' },
       total: '2750.0000',
       fees: '0.0000'
+    })
+  })
+
+  // [US-120] The sale settles the position: its fees reach the CLOSE row, its cash not the basis.
+  describe('a LEAPS sold to close on the Background without cycle 9', () => {
+    const sale = makePmccLeg(POSITION_ID, {
+      legRole: 'LEAPS_CLOSE',
+      action: 'SELL',
+      strike: '85.0000',
+      expiration: '2028-01-21',
+      fillDate: '2027-07-19',
+      premiumPerContract: '24.1000',
+      fees: '0.6500'
+    })
+    const legs = (): LegRecord[] => [...xyzBackgroundWithoutCycle9(POSITION_ID), sale]
+    const closedTimeline = (): PmccTimeline | null =>
+      pmccTimelineFromLegs(legs(), { valuationDate: '2027-07-19', closedDate: '2027-07-19' })
+
+    it('hands the engine a LEAPS_CLOSE event with the fees and no contribution', () => {
+      closedTimeline()
+
+      const [{ events }] = vi.mocked(buildPmccTimeline).mock.lastCall ?? [{ events: [] }]
+      expect(events.filter((event) => event.kind === 'LEAPS_CLOSE')).toEqual([
+        {
+          kind: 'LEAPS_CLOSE',
+          date: '2027-07-19',
+          seq: expect.any(Number),
+          contracts: 1,
+          contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '24.1000' },
+          fees: '0.6500'
+        }
+      ])
+    })
+
+    it('keeps the summary basis at $8.50, the US-103 ledger figure', () => {
+      expect(closedTimeline()?.summary).toMatchObject({
+        basisPerShare: '8.5000',
+        leapsCostPerShare: '22.5000',
+        shortCreditsPerShare: '14.0000'
+      })
     })
   })
 

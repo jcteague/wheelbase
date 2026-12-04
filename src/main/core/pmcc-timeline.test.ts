@@ -611,6 +611,44 @@ describe('buildPmccTimeline — assignment and close', () => {
   })
 })
 
+// [US-120] Selling the LEAPS settles the position: the sale's cash is the final P&L's, not the
+// basis's, so the replay never sees it.
+describe('buildPmccTimeline — a LEAPS sale outside the ledger', () => {
+  const closedBackground = (): PmccTimelineInput =>
+    xyzBackground({ cycle9AssignedOn: '2027-08-20', closedDate: '2027-08-20' })
+  const withSale = (): PmccTimelineInput =>
+    withEvents(closedBackground(), leapsCloseEvent(21, '2027-08-20', '24.1000', '0.6500'))
+
+  it('adds a CLOSE row with the sale fees and its gross total', () => {
+    expect(timelineOf(withSale()).leapsTrack.rows.at(-1)).toEqual({
+      kind: 'CLOSE',
+      date: '2027-08-20',
+      contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '24.1000' },
+      total: '2410.0000',
+      fees: '0.6500'
+    })
+  })
+
+  it('keeps the basis, the LEAPS cost and every summary figure the history had before the sale', () => {
+    const sold = timelineOf(withSale())
+    expect(sold.summary).toMatchObject({
+      basisPerShare: '6.5500',
+      leapsCostPerShare: '22.5000',
+      shortCreditsPerShare: '15.9500'
+    })
+    expect(sold.leapsTrack.costPerShare).toBe('22.5000')
+    expect(sold.summary).toEqual(timelineOf(closedBackground()).summary)
+  })
+
+  it('moves no basisAfter on the LEAPS track or in any cycle', () => {
+    const basesOf = ({ leapsTrack, cycles }: PmccTimeline): string[] => [
+      ...leapsTrack.rows.flatMap((row) => ('basisAfter' in row ? [row.basisAfter] : [])),
+      ...cycles.map((cycle) => cycle.basisAfter)
+    ]
+    expect(basesOf(timelineOf(withSale()))).toEqual(basesOf(timelineOf(closedBackground())))
+  })
+})
+
 describe('buildPmccTimeline — unknown roles', () => {
   it('lands an unknown leg inside the cycle open on its date and changes no figure', () => {
     const timeline = timelineOf(

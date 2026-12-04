@@ -1,7 +1,7 @@
 // [US-103] PMCC cost basis — ledger service: contributions, current LEAPS strike, the one
 // snapshot writer and its transaction contract.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { logger } from '../logger'
 import type { LegRecord } from '../schemas'
@@ -9,6 +9,8 @@ import { makeTestDb } from '../test-utils'
 import { readLegs } from './leg-rows'
 import {
   appendPmccSnapshot,
+  type AppendPmccSnapshotOptions,
+  type AppendPmccSnapshotResult,
   buildPmccContributions,
   currentLeapsLeg,
   currentLongStrike,
@@ -125,7 +127,7 @@ describe('buildPmccContributions', () => {
     ])
   })
 
-  it('records a LEAPS sale as a negative LONG contribution', () => {
+  it('a LEAPS sale contributes nothing to the ledger', () => {
     const close = makePmccLeg(POSITION_ID, {
       legRole: 'LEAPS_CLOSE',
       action: 'SELL',
@@ -134,9 +136,8 @@ describe('buildPmccContributions', () => {
       fillDate: FIXED_DAY(200),
       premiumPerContract: '24.1000'
     })
-    expect(buildPmccContributions([close])).toEqual([
-      { side: 'LONG', cashPerShare: '-24.1000', contracts: 1, fees: '0.0000' }
-    ])
+    expect(buildPmccContributions([...F.OPEN, close])).toEqual(buildPmccContributions(F.OPEN))
+    expect(buildPmccContributions([close])).toEqual([])
   })
 
   it('records a short roll as one net SHORT debit, summing both halves’ fees', () => {
@@ -291,6 +292,35 @@ describe('pmccLedgerFromLegs', () => {
     expect(pmccLedgerFromLegs(F.THREE)).toMatchObject({
       basisPerShare: '23.0000',
       basisTotal: '6900.0000'
+    })
+  })
+
+  // [US-120] The sale settles the position; the basis it reports stays the basis at close.
+  describe('after the LEAPS is sold to close', () => {
+    const sale = (fees: string): LegRecord =>
+      makePmccLeg(POSITION_ID, {
+        legRole: 'LEAPS_CLOSE',
+        action: 'SELL',
+        strike: '85.0000',
+        expiration: '2028-01-21',
+        fillDate: '2027-07-19',
+        premiumPerContract: '24.1000',
+        fees
+      })
+    const XYZ_AT_CLOSE = {
+      basisPerShare: '8.5000',
+      basisTotal: '850.0000',
+      leapsCostPerShare: '22.5000',
+      shortCreditsPerShare: '14.0000',
+      effectiveShareCost: '93.5000',
+      premiumRecoveredPercent: '62.2222'
+    }
+
+    it.each([
+      ['no fee', '0.0000'],
+      ['a $0.65 fee', '0.6500']
+    ])('is unchanged by a LEAPS_CLOSE SELL 24.10 with %s', (_label, fees) => {
+      expect(pmccLedgerFromLegs([...BACKGROUND, sale(fees)])).toMatchObject(XYZ_AT_CLOSE)
     })
   })
 
@@ -505,6 +535,104 @@ describe('appendPmccSnapshot', () => {
     })
 
     expect(newestBases).toEqual(['23.0000', '23.0000', '21.2000', '21.8000', '19.3000', '-0.4000'])
+  })
+})
+
+// [US-120] The terminal snapshot: selling the LEAPS closes the PMCC and records its final P&L.
+describe('appendPmccSnapshot — the terminal snapshot', () => {
+  const CLOSED_ON = '2027-07-19'
+  const SALE = makePmccLeg(POSITION_ID, {
+    legRole: 'LEAPS_CLOSE',
+    action: 'SELL',
+    strike: '85.0000',
+    expiration: '2028-01-21',
+    fillDate: CLOSED_ON,
+    premiumPerContract: '24.1000'
+  })
+
+  function seedBackground(): Database.Database {
+    const db = makeTestDb()
+    seedPmcc(db)
+    insertLegs(db, BACKGROUND)
+    return db
+  }
+
+  /** Records the sale and its terminal snapshot, as closePmccPosition will. */
+  function appendClose(db: Database.Database): AppendPmccSnapshotResult<'PMCC_LEAPS_CLOSED'> {
+    insertLegs(db, [SALE])
+    return appendPmccSnapshot(db, POSITION_ID, {
+      triggerEvent: 'PMCC_LEAPS_CLOSED',
+      eventDate: CLOSED_ON,
+      now: NOW,
+      finalPnl: '1560.0000'
+    })
+  }
+
+  it('writes final_pnl with the basis at close, the short credits and the sale date', () => {
+    const db = seedBackground()
+    appendClose(db)
+
+    const [row] = snapshotRows(db)
+    expect(row).toMatchObject({
+      final_pnl: '1560.0000',
+      basis_per_share: '8.5000',
+      total_premium_collected: '1400.0000',
+      trigger_event: 'PMCC_LEAPS_CLOSED'
+    })
+    expect(row.snapshot_at.startsWith(`${CLOSED_ON}T`)).toBe(true)
+  })
+
+  it('returns the final P&L on the snapshot, typed as a string', () => {
+    const { snapshot } = appendClose(seedBackground())
+
+    expect(snapshot.finalPnl).toBe('1560.0000')
+    expectTypeOf(snapshot.finalPnl).toEqualTypeOf<string>()
+  })
+
+  it('still writes NULL, typed null, for a non-terminal trigger', () => {
+    const db = seedBackground()
+    const { snapshot } = appendPmccSnapshot(db, POSITION_ID, {
+      triggerEvent: 'PMCC_SHORT_EXPIRED',
+      eventDate: '2027-07-16',
+      now: NOW
+    })
+
+    expect(snapshotRows(db)[0].final_pnl).toBeNull()
+    expect(snapshot.finalPnl).toBeNull()
+    expectTypeOf(snapshot.finalPnl).toEqualTypeOf<null>()
+  })
+
+  it('appends: the prior snapshot row is unchanged and the count rises by one', () => {
+    const db = seedBackground()
+    appendPmccSnapshot(db, POSITION_ID, {
+      triggerEvent: 'PMCC_SHORT_EXPIRED',
+      eventDate: '2027-07-16',
+      now: NOW
+    })
+    const [prior] = snapshotRows(db)
+
+    appendClose(db)
+
+    const rows = snapshotRows(db)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toEqual(prior)
+  })
+
+  it('takes finalPnl exactly when the trigger is terminal', () => {
+    const at = { eventDate: CLOSED_ON, now: NOW }
+    // @ts-expect-error a terminal snapshot must carry its final P&L
+    const terminalWithout: AppendPmccSnapshotOptions<'PMCC_LEAPS_CLOSED'> = {
+      ...at,
+      triggerEvent: 'PMCC_LEAPS_CLOSED'
+    }
+    const openWith: AppendPmccSnapshotOptions<'PMCC_SHORT_ROLL'> = {
+      ...at,
+      triggerEvent: 'PMCC_SHORT_ROLL',
+      // @ts-expect-error a snapshot of an open position has no final P&L
+      finalPnl: '1560.0000'
+    }
+    expectTypeOf(terminalWithout).toHaveProperty('finalPnl').toEqualTypeOf<string>()
+    expectTypeOf(openWith).toHaveProperty('finalPnl').toEqualTypeOf<undefined>()
   })
 })
 

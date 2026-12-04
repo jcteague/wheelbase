@@ -1,5 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { InstrumentType, LegAction, LegRole, WheelPhase, isPmccLegRole } from './types'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import {
+  InstrumentType,
+  LegAction,
+  LegRole,
+  WheelPhase,
+  isPmccBasisLegRole,
+  isPmccLegRole,
+  type PmccBasisLegRole,
+  type PmccClosedPhase,
+  type PmccLegRole,
+  type PmccOpenPhase,
+  type PmccPhase,
+  type PmccSettlementLegRole
+} from './types'
 
 describe('InstrumentType', () => {
   it('accepts STOCK as a valid instrument type', () => {
@@ -91,9 +104,55 @@ describe('isPmccLegRole', () => {
   )
 })
 
+describe('isPmccBasisLegRole', () => {
+  it('returns false for LEAPS_CLOSE, a PMCC role that settles the position instead', () => {
+    expect(isPmccBasisLegRole('LEAPS_CLOSE')).toBe(false)
+  })
+
+  it.each([
+    'LEAPS_OPEN',
+    'SHORT_CALL_OPEN',
+    'SHORT_CALL_CLOSE',
+    'SHORT_CALL_EXPIRED',
+    'SHORT_CALL_ASSIGNED'
+  ] as const)('returns true for %s', (role) => {
+    expect(isPmccBasisLegRole(role)).toBe(true)
+  })
+
+  it.each(['CSP_OPEN', 'CC_CLOSE', 'ROLL_FROM', 'ROLL_TO'] as const)(
+    'returns false for the wheel role %s',
+    (role) => {
+      expect(isPmccBasisLegRole(role)).toBe(false)
+    }
+  )
+
+  it('splits PmccLegRole into the settlement role and the basis roles', () => {
+    expectTypeOf<PmccSettlementLegRole>().toEqualTypeOf<'LEAPS_CLOSE'>()
+    expectTypeOf<PmccBasisLegRole>().toEqualTypeOf<
+      | 'LEAPS_OPEN'
+      | 'SHORT_CALL_OPEN'
+      | 'SHORT_CALL_CLOSE'
+      | 'SHORT_CALL_EXPIRED'
+      | 'SHORT_CALL_ASSIGNED'
+    >()
+    expectTypeOf<'LEAPS_CLOSE'>().not.toExtend<PmccBasisLegRole>()
+    expectTypeOf<PmccBasisLegRole | PmccSettlementLegRole>().toEqualTypeOf<PmccLegRole>()
+  })
+})
+
 describe('WheelPhase', () => {
   it('accepts PMCC_OPEN as a valid phase', () => {
     expect(WheelPhase.parse('PMCC_OPEN')).toBe('PMCC_OPEN')
+  })
+
+  it('lists the terminal PMCC_CLOSED phase exactly once', () => {
+    expect(WheelPhase.options.filter((phase) => phase === 'PMCC_CLOSED')).toEqual(['PMCC_CLOSED'])
+  })
+
+  it('splits PmccPhase into the open and the closed phase', () => {
+    expectTypeOf<PmccPhase>().toEqualTypeOf<'PMCC_OPEN' | 'PMCC_CLOSED'>()
+    expectTypeOf<PmccOpenPhase>().toEqualTypeOf<'PMCC_OPEN'>()
+    expectTypeOf<PmccClosedPhase>().toEqualTypeOf<'PMCC_CLOSED'>()
   })
 
   it('rejects the reserved PMCC_LEAPS_ONLY phase, which is not added yet', () => {

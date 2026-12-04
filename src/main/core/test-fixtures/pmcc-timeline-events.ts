@@ -362,14 +362,19 @@ export function outlastingShortInput(shortExpiration: string): PmccTimelineInput
   }
 }
 
-/** Sells the $85 · 2028-01-21 LEAPS to close at `price` per share. */
-export const leapsCloseEvent = (seq: number, date: string, price: string): PmccTimelineEvent => ({
+/** Sells the $85 · 2028-01-21 LEAPS to close at `price` per share, paying `fees`. */
+export const leapsCloseEvent = (
+  seq: number,
+  date: string,
+  price: string,
+  fees = NO_FEES
+): PmccTimelineEvent => ({
   kind: 'LEAPS_CLOSE',
   seq,
   date,
   contracts: 1,
   contract: fill('85.0000', '2028-01-21', price),
-  contribution: contribution('LONG', `-${price}`, 1, NO_FEES)
+  fees
 })
 
 /** One LEAPS and one $108 short sold 2026-10-23 at 1.00, bought back 2026-11-06 at 1.50. */

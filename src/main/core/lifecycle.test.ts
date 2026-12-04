@@ -16,7 +16,8 @@ import {
   sellPmccShort,
   openPmcc,
   expirePmccShort,
-  closePmccShortEarly
+  closePmccShortEarly,
+  closePmccLeaps
 } from './lifecycle'
 import type {
   CloseCspInput,
@@ -33,7 +34,8 @@ import type {
   RollPmccLeapsInput,
   SellPmccShortInput,
   ExpirePmccShortInput,
-  ClosePmccShortEarlyInput
+  ClosePmccShortEarlyInput,
+  ClosePmccLeapsInput
 } from './lifecycle'
 
 // ---------------------------------------------------------------------------
@@ -2338,6 +2340,145 @@ describe('closePmccShortEarly', () => {
 
     it('reports the fees before a bad fill date', () => {
       expectRejection(validInput({ fees: '-1.0000', fillDate: '2027-04-17' }), FEES_NEGATIVE)
+    })
+  })
+})
+
+// [US-120] Close a PMCC by selling the LEAPS — data-model.md § 5, rules 2 and 4–8. The XYZ
+// Background: cycle 8 expired 2027-07-16 and the LEAPS is sold at 24.10 on 2027-07-19.
+describe('closePmccLeaps', () => {
+  const SHORT_FLOOR = { kind: 'previousShort', date: '2027-07-16' } as const
+  const LEAPS_FLOOR = { kind: 'leaps', date: '2027-06-01' } as const
+  const OPEN_SHORT = { strike: '112.0000', expiration: '2027-08-20' }
+
+  function validInput(overrides: Partial<ClosePmccLeapsInput> = {}): ClosePmccLeapsInput {
+    return {
+      currentPhase: 'PMCC_OPEN',
+      openShort: null,
+      salePricePerShare: '24.1000',
+      fees: '0.0000',
+      fillDate: '2027-07-19',
+      floor: SHORT_FLOOR,
+      today: '2027-07-19',
+      ...overrides
+    }
+  }
+
+  function expectRejection(
+    input: ClosePmccLeapsInput,
+    expected: { field: string; code: string; message: string }
+  ): void {
+    const e = catchValidation(() => closePmccLeaps(input))
+    expect({ field: e.field, code: e.code, message: e.message }).toEqual(expected)
+  }
+
+  const SHORT_CALL_OPEN = {
+    field: '__root__',
+    code: 'short_call_open',
+    message:
+      'This PMCC has an open short call — selling the LEAPS would leave it naked. Retire or roll the short call first.'
+  }
+  const PRICE_NOT_POSITIVE = {
+    field: 'salePricePerShare',
+    code: 'must_be_positive',
+    message: 'Sale price must be greater than zero'
+  }
+
+  describe('accepts', () => {
+    it('the XYZ sale at 24.10, closing the position in PMCC_CLOSED', () => {
+      expect(closePmccLeaps(validInput())).toEqual({ phase: 'PMCC_CLOSED' })
+    })
+
+    it('a losing sale of a LEAPS that never had a short call, on the day it was bought', () => {
+      expect(
+        closePmccLeaps(
+          validInput({ salePricePerShare: '15.0000', floor: LEAPS_FLOOR, fillDate: '2027-06-01' })
+        )
+      ).toEqual({ phase: 'PMCC_CLOSED' })
+    })
+  })
+
+  describe('rejects', () => {
+    it.each(['CSP_OPEN', 'CC_OPEN', 'PMCC_CLOSED'] as const)('a %s position', (currentPhase) => {
+      expectRejection(validInput({ currentPhase }), NOT_PMCC_OPEN)
+    })
+
+    it('a sale while a short call is open', () => {
+      expectRejection(validInput({ openShort: OPEN_SHORT }), SHORT_CALL_OPEN)
+    })
+
+    // Each rule shared with the form (pmccLeapsCloseIssues) surfaces unchanged.
+    it.each<{
+      name: string
+      patch: Partial<ClosePmccLeapsInput>
+      expected: { field: string; code: string; message: string }
+    }>([
+      {
+        name: 'a sale price of 0',
+        patch: { salePricePerShare: '0.0000' },
+        expected: PRICE_NOT_POSITIVE
+      },
+      {
+        name: 'negative fees',
+        patch: { fees: '-1.0000' },
+        expected: {
+          field: 'fees',
+          code: 'must_be_non_negative',
+          message: 'Fees cannot be negative.'
+        }
+      },
+      {
+        name: 'a fill before the last short call was retired',
+        patch: { fillDate: '2027-07-15' },
+        expected: {
+          field: 'fillDate',
+          code: 'before_short_retired',
+          message: 'Fill date cannot be before the last short call was retired (2027-07-16)'
+        }
+      },
+      {
+        name: 'a fill before the LEAPS was bought',
+        patch: { floor: LEAPS_FLOOR, fillDate: '2027-05-31' },
+        expected: {
+          field: 'fillDate',
+          code: 'before_leaps_open',
+          message: 'Fill date cannot be before the LEAPS was bought (2027-06-01)'
+        }
+      },
+      {
+        name: 'a fill in the future',
+        patch: { fillDate: '2027-07-20' },
+        expected: {
+          field: 'fillDate',
+          code: 'cannot_be_future',
+          message: 'Fill date cannot be in the future'
+        }
+      }
+    ])('$name', ({ patch, expected }) => {
+      expectRejection(validInput(patch), expected)
+    })
+  })
+
+  describe('rule order', () => {
+    it('reports the phase before an open short call', () => {
+      expectRejection(
+        validInput({ currentPhase: 'PMCC_CLOSED', openShort: OPEN_SHORT }),
+        NOT_PMCC_OPEN
+      )
+    })
+
+    it('reports an open short call before a bad sale price', () => {
+      expectRejection(
+        validInput({ openShort: OPEN_SHORT, salePricePerShare: '0.0000' }),
+        SHORT_CALL_OPEN
+      )
+    })
+
+    it('reports the first shared-rule issue: the sale price before the fees', () => {
+      expectRejection(
+        validInput({ salePricePerShare: '0.0000', fees: '-1.0000' }),
+        PRICE_NOT_POSITIVE
+      )
     })
   })
 })

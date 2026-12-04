@@ -12,7 +12,8 @@ import {
   calculatePmccOpeningDebit,
   calculatePmccLedger,
   computePmccUnrealizedPnl,
-  projectPmccLedger
+  projectPmccLedger,
+  settlePmccClose
 } from './costbasis'
 import type {
   CostBasisResult,
@@ -25,6 +26,8 @@ import type {
   PmccLedgerSide,
   PmccLedgerTotals,
   PmccLedgerWithStrike,
+  PmccCloseSettlement,
+  PmccCloseSettlementInput,
   PmccUnrealizedPnlInput,
   ProjectPmccLedgerInput
 } from './costbasis'
@@ -1378,5 +1381,126 @@ describe('computePmccUnrealizedPnl', () => {
     expect(() => computePmccUnrealizedPnl({ legs: [long('26.10')], basisTotal })).toThrow(
       'basisTotal must be a finite number'
     )
+  })
+})
+
+describe('settlePmccClose', () => {
+  // The XYZ close: one LEAPS sold at 24.10 against a ledger basis of 850 (data-model § 7).
+  const xyz: PmccCloseSettlementInput = {
+    salePricePerShare: '24.10',
+    contracts: 1,
+    fees: '0',
+    basisTotal: '850'
+  }
+
+  it('settles the XYZ close against its ledger basis', () => {
+    // proceeds = 24.10 × 100 = 2410; pnl = 2410 − 850 = 1560; 1560 / 850 × 100 = 183.52941…
+    expect(settlePmccClose(xyz)).toEqual({
+      proceeds: '2410.0000',
+      settlementCash: '2410.0000',
+      finalPnl: '1560.0000',
+      percentOfBasis: '183.5294'
+    })
+  })
+
+  it('takes the fees out of the settlement cash and the P&L once', () => {
+    // cash = 2410 − 0.65 = 2409.35; pnl = 2409.35 − 850 = 1559.35
+    expect(settlePmccClose({ ...xyz, fees: '0.65' })).toEqual(
+      expect.objectContaining({
+        proceeds: '2410.0000',
+        settlementCash: '2409.3500',
+        finalPnl: '1559.3500'
+      })
+    )
+  })
+
+  it('reports a losing close as a negative P&L and percent', () => {
+    // proceeds = 640; pnl = 640 − 850 = −210; −210 / 850 × 100 = −24.70588…
+    expect(settlePmccClose({ ...xyz, salePricePerShare: '6.40' })).toEqual({
+      proceeds: '640.0000',
+      settlementCash: '640.0000',
+      finalPnl: '-210.0000',
+      percentOfBasis: '-24.7059'
+    })
+  })
+
+  it('scales proceeds and P&L with contracts and keeps the percent', () => {
+    // proceeds = 24.10 × 300 = 7230; pnl = 7230 − 2550 = 4680; 4680 / 2550 × 100 = 183.52941…
+    expect(settlePmccClose({ ...xyz, contracts: 3, basisTotal: '2550' })).toEqual({
+      proceeds: '7230.0000',
+      settlementCash: '7230.0000',
+      finalPnl: '4680.0000',
+      percentOfBasis: '183.5294'
+    })
+  })
+
+  it('closes a LEAPS that never had a short call against its own cost', () => {
+    // proceeds = 2100; pnl = 2100 − 1980 = 120; 120 / 1980 × 100 = 6.06060…
+    expect(settlePmccClose({ ...xyz, salePricePerShare: '21.00', basisTotal: '1980' })).toEqual({
+      proceeds: '2100.0000',
+      settlementCash: '2100.0000',
+      finalPnl: '120.0000',
+      percentOfBasis: '6.0606'
+    })
+  })
+
+  it('reports no percent when the basis is exactly zero', () => {
+    expect(settlePmccClose({ ...xyz, basisTotal: '0' })).toEqual({
+      proceeds: '2410.0000',
+      settlementCash: '2410.0000',
+      finalPnl: '2410.0000',
+      percentOfBasis: null
+    })
+  })
+
+  it('adds a negative basis to the P&L and reports no percent', () => {
+    // pnl = 2410 − (−150) = 2560
+    expect(settlePmccClose({ ...xyz, basisTotal: '-150' })).toEqual({
+      proceeds: '2410.0000',
+      settlementCash: '2410.0000',
+      finalPnl: '2560.0000',
+      percentOfBasis: null
+    })
+  })
+
+  it('reports a percent for the smallest positive basis', () => {
+    // pnl = 2410 − 0.0001 = 2409.9999; 2409.9999 / 0.0001 × 100 = 2409999900
+    expect(settlePmccClose({ ...xyz, basisTotal: '0.0001' }).percentOfBasis).toBe('2409999900.0000')
+  })
+
+  it('rounds a percent whose fifth decimal is 5 half up', () => {
+    // proceeds = 20.0001 × 100 = 2000.01; cash = 2000.01 − 0.009 = 2000.001; pnl = 0.001
+    // 0.001 / 2000 × 100 = 0.00005 → ROUND_HALF_UP → 0.0001 (ROUND_HALF_EVEN gives 0.0000)
+    expect(
+      settlePmccClose({
+        salePricePerShare: '20.0001',
+        contracts: 1,
+        fees: '0.0090',
+        basisTotal: '2000.0000'
+      })
+    ).toEqual({
+      proceeds: '2000.0100',
+      settlementCash: '2000.0010',
+      finalPnl: '0.0010',
+      percentOfBasis: '0.0001'
+    })
+  })
+
+  it.each([0, 1.5, -1])('throws a RangeError for contracts %s', (contracts) => {
+    const settle = (): PmccCloseSettlement => settlePmccClose({ ...xyz, contracts })
+    expect(settle).toThrow(RangeError)
+    expect(settle).toThrow('contracts must be a positive integer')
+  })
+
+  it.each([
+    ['salePricePerShare', 'abc'],
+    ['salePricePerShare', 'NaN'],
+    ['salePricePerShare', 'Infinity'],
+    ['fees', 'abc'],
+    ['basisTotal', 'abc']
+  ] as const)('throws a RangeError when %s is %s', (field, value) => {
+    const settle = (): PmccCloseSettlement => settlePmccClose({ ...xyz, [field]: value })
+    expect(settle).toThrow(RangeError)
+    expect(settle).toThrow(`${field} must be a finite number`)
   })
 })

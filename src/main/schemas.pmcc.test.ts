@@ -3,6 +3,7 @@ import type { PmccLedgerResult, PmccLedgerWithStrike } from './core/costbasis'
 import {
   PmccTriggerEvent,
   RollPmccLeapsPayloadSchema,
+  type PmccTerminalTriggerEvent,
   RollPmccShortCallPayloadSchema,
   type GetPositionResult,
   type PmccOpenLegs,
@@ -17,15 +18,20 @@ import {
 import type { RecordedPmccRoll } from './services/pmcc-roll-record'
 
 describe('PmccTriggerEvent', () => {
-  it('lists exactly the six PMCC trigger events in order', () => {
+  it('lists exactly the seven PMCC trigger events in order', () => {
     expect(PmccTriggerEvent.options).toEqual([
       'PMCC_OPEN',
       'PMCC_SHORT_OPEN',
       'PMCC_SHORT_EXPIRED',
       'PMCC_SHORT_CLOSED',
       'PMCC_SHORT_ROLL',
-      'PMCC_LEAPS_ROLL'
+      'PMCC_LEAPS_ROLL',
+      'PMCC_LEAPS_CLOSED'
     ])
+  })
+
+  it('names PMCC_LEAPS_CLOSED as the only terminal trigger', () => {
+    expectTypeOf<PmccTerminalTriggerEvent>().toEqualTypeOf<'PMCC_LEAPS_CLOSED'>()
   })
 
   it('rejects a wheel trigger event', () => {

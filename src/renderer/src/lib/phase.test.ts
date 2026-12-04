@@ -22,7 +22,8 @@ const ALL_PHASES = [
   'CC_CLOSED_PROFIT',
   'CC_CLOSED_LOSS',
   'WHEEL_COMPLETE',
-  'PMCC_OPEN'
+  'PMCC_OPEN',
+  'PMCC_CLOSED'
 ] as const satisfies readonly WheelPhase[]
 
 describe('phase labels', () => {
@@ -37,6 +38,11 @@ describe('phase labels', () => {
   it('labels PMCC_OPEN as LEAPS + short call open in both label maps', () => {
     expect(PHASE_LABEL.PMCC_OPEN).toBe('LEAPS + short call open')
     expect(PHASE_LABEL_SHORT.PMCC_OPEN).toBe('LEAPS + short call open')
+  })
+
+  it('labels the terminal PMCC_CLOSED phase PMCC Closed in detail and Closed in short', () => {
+    expect(PHASE_LABEL.PMCC_CLOSED).toBe('PMCC Closed')
+    expect(PHASE_LABEL_SHORT.PMCC_CLOSED).toBe('Closed')
   })
 
   it('covers every WheelPhase value in PHASE_LABEL', () => {
@@ -79,6 +85,10 @@ describe('PHASE_TOKEN', () => {
       WHEEL_COMPLETE: 'green',
       PMCC_OPEN: 'teal'
     })
+  })
+
+  it('draws the terminal PMCC_CLOSED phase muted', () => {
+    expect(PHASE_TOKEN.PMCC_CLOSED).toBe('text-muted')
   })
 
   it.each(ALL_PHASES)("PHASE_COLOR.%s is its token's --wb-* hex in index.css", (phase) => {

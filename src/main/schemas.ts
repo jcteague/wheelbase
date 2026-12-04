@@ -120,9 +120,12 @@ export const PmccTriggerEvent = z.enum([
   'PMCC_SHORT_EXPIRED',
   'PMCC_SHORT_CLOSED',
   'PMCC_SHORT_ROLL',
-  'PMCC_LEAPS_ROLL'
+  'PMCC_LEAPS_ROLL',
+  'PMCC_LEAPS_CLOSED'
 ])
 export type PmccTriggerEvent = z.infer<typeof PmccTriggerEvent>
+/** The triggers that close a PMCC, written once as its terminal snapshot. */
+export type PmccTerminalTriggerEvent = Extract<PmccTriggerEvent, 'PMCC_LEAPS_CLOSED'>
 
 type WheelTriggerEvent =
   | 'CSP_OPEN'

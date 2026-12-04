@@ -40,10 +40,20 @@ function parseMid(value: string, name: string): Decimal {
   return mid
 }
 
+/** Throws a `RangeError` unless `contracts` is a positive integer. */
 function assertPositiveContracts(contracts: number, name = 'contracts'): void {
   if (!Number.isInteger(contracts) || contracts < 1) {
-    throw new Error(`${name} must be a positive integer`)
+    throw new RangeError(`${name} must be a positive integer`)
   }
+}
+
+/** The string as a finite Decimal; throws `<name> must be a finite number` (a `RangeError`) otherwise. */
+function parseFinite(value: string, name: string): Decimal {
+  const parsed = toFiniteDecimal(value)
+  if (parsed === null) {
+    throw new RangeError(`${name} must be a finite number`)
+  }
+  return parsed
 }
 
 function calculateCycleDays(positionOpenedDate: string, fillDate: string): number {
@@ -341,10 +351,7 @@ function legMarkDollars(leg: PmccUnrealizedPnlInput['legs'][number]): Decimal {
 
 /** Marks every open PMCC leg at its mid and nets the result against the position's cost basis. */
 export function computePmccUnrealizedPnl(input: PmccUnrealizedPnlInput): PmccUnrealizedPnlResult {
-  const basisTotal = toFiniteDecimal(input.basisTotal)
-  if (basisTotal === null) {
-    throw new Error('basisTotal must be a finite number')
-  }
+  const basisTotal = parseFinite(input.basisTotal, 'basisTotal')
   if (!input.legs.some((leg) => leg.side === 'LONG')) {
     throw new Error('legs must include a LONG leg')
   }
@@ -558,4 +565,43 @@ export function projectPmccLedger(input: ProjectPmccLedgerInput): PmccLedgerWith
       sumSide(input.contributions, 'SHORT')
     )
   })
+}
+
+export interface PmccCloseSettlementInput {
+  salePricePerShare: string
+  /** The held LEAPS' contracts. */
+  contracts: number
+  fees: string
+  /** The US-103 ledger's basisTotal before the sale (may be ≤ 0 when credits ≥ LEAPS cost). */
+  basisTotal: string
+}
+
+export interface PmccCloseSettlement {
+  /** sale × 100 × contracts */
+  proceeds: string
+  /** proceeds − fees */
+  settlementCash: string
+  /** settlementCash − basisTotal */
+  finalPnl: string
+  /** finalPnl ÷ basisTotal × 100, 4 dp; null when basisTotal ≤ 0. */
+  percentOfBasis: string | null
+}
+
+/** Settles a PMCC closed by selling its LEAPS: the sale's cash, net of fees, against the ledger basis. */
+export function settlePmccClose(input: PmccCloseSettlementInput): PmccCloseSettlement {
+  assertPositiveContracts(input.contracts)
+  const salePrice = parseFinite(input.salePricePerShare, 'salePricePerShare')
+  const fees = parseFinite(input.fees, 'fees')
+  const basisTotal = parseFinite(input.basisTotal, 'basisTotal')
+
+  const proceeds = salePrice.times(sharesFromContracts(input.contracts))
+  const settlementCash = proceeds.minus(fees)
+  const finalPnl = settlementCash.minus(basisTotal)
+
+  return {
+    proceeds: money4(proceeds),
+    settlementCash: money4(settlementCash),
+    finalPnl: money4(finalPnl),
+    percentOfBasis: basisTotal.gt(0) ? fixed4(finalPnl.dividedBy(basisTotal).times(100)) : null
+  }
 }

@@ -183,17 +183,16 @@ function rollNet(contribution: PmccContribution, ledger: Ledger): PmccNet {
   }
 }
 
-type LeapsEvent = Extract<PmccTimelineEvent, { kind: 'LEAPS_OPEN' | 'LEAPS_ROLL' | 'LEAPS_CLOSE' }>
 type ShortEvent = Extract<PmccTimelineEvent, { kind: 'SHORT_OPEN' | 'SHORT_ROLL' | 'SHORT_END' }>
 type UnknownEvent = Extract<PmccTimelineEvent, { kind: 'UNKNOWN' }>
-
-const isLeapsEvent = (event: LeapsEvent | ShortEvent): event is LeapsEvent =>
-  event.kind === 'LEAPS_OPEN' || event.kind === 'LEAPS_ROLL' || event.kind === 'LEAPS_CLOSE'
+type LeapsCloseEvent = Extract<PmccTimelineEvent, { kind: 'LEAPS_CLOSE' }>
 
 /** What a known event's row takes from the replay: the basis after it and its fees. */
 type Step = { basisAfter: string; fees: string; ledger: Ledger }
 
-function rollCoverage(event: Extract<LeapsEvent, { kind: 'LEAPS_ROLL' }>): PmccLeapsRollCoverage {
+function rollCoverage(
+  event: Extract<LeapsHoldingEvent, { kind: 'LEAPS_ROLL' }>
+): PmccLeapsRollCoverage {
   const extensionDays = daysBetween(event.from.expiration, event.to.expiration)
   return event.openedOn <= event.closedOn
     ? { unbroken: true, extensionDays }
@@ -201,7 +200,7 @@ function rollCoverage(event: Extract<LeapsEvent, { kind: 'LEAPS_ROLL' }>): PmccL
 }
 
 function leapsRow(
-  event: LeapsEvent,
+  event: LeapsHoldingEvent,
   { basisAfter, fees, ledger }: Step,
   rollNumber: number
 ): PmccLeapsRow {
@@ -228,19 +227,11 @@ function leapsRow(
         basisAfter,
         fees
       }
-    case 'LEAPS_CLOSE':
-      return {
-        kind: 'CLOSE',
-        date: event.date,
-        contract: event.contract,
-        total: fillTotal(event.contract.pricePerShare, event.contracts),
-        fees
-      }
   }
 }
 
 /** A LEAPS event adds one row to the LEAPS track; a roll is numbered after the rolls before it. */
-function applyLeapsEvent(fold: Fold, event: LeapsEvent, step: Step): Fold {
+function applyLeapsEvent(fold: Fold, event: LeapsHoldingEvent, step: Step): Fold {
   const rollNumber = fold.leapsRows.filter((row) => row.kind === 'ROLL').length + 1
   return { ...fold, leapsRows: [...fold.leapsRows, leapsRow(event, step, rollNumber)] }
 }
@@ -369,8 +360,21 @@ function applyUnknownEvent(fold: Fold, event: UnknownEvent): Fold {
     : withCycleAt(fold, openOnDate, (cycle) => ({ ...cycle, rows: [...cycle.rows, row] }))
 }
 
+/** The sale that closes the LEAPS adds its row and leaves the replay alone: it moves no basis. */
+function applyLeapsClose(fold: Fold, event: LeapsCloseEvent): Fold {
+  const row: PmccLeapsRow = {
+    kind: 'CLOSE',
+    date: event.date,
+    contract: event.contract,
+    total: fillTotal(event.contract.pricePerShare, event.contracts),
+    fees: money4(event.fees)
+  }
+  return { ...fold, leapsRows: [...fold.leapsRows, row] }
+}
+
 function applyEvent(fold: Fold, event: PmccTimelineEvent, ledger: Ledger): Fold {
   if (event.kind === 'UNKNOWN') return applyUnknownEvent(fold, event)
+  if (event.kind === 'LEAPS_CLOSE') return applyLeapsClose(fold, event)
   const contributions = [...fold.contributions, event.contribution]
   const step: Step = {
     basisAfter: ledger.basisAfter(contributions),
@@ -378,7 +382,7 @@ function applyEvent(fold: Fold, event: PmccTimelineEvent, ledger: Ledger): Fold 
     ledger
   }
   const next: Fold = { ...fold, contributions }
-  return isLeapsEvent(event)
+  return isLeapsHolding(event)
     ? applyLeapsEvent(next, event, step)
     : applyShortEvent(next, event, step)
 }

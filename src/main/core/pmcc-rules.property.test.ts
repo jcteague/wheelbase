@@ -7,6 +7,7 @@ import { addDays, format, isAfter, isBefore, max, parseISO } from 'date-fns'
 import {
   pmccCrossLegIssues,
   pmccFillDateFloor,
+  pmccLeapsCloseIssues,
   pmccLeapsRollIssues,
   pmccShortCloseIssues,
   pmccShortRollIssues,
@@ -16,6 +17,8 @@ import {
   shortStrikeAboveLeaps,
   type PmccCrossLegValues,
   type PmccIssue,
+  type PmccLeapsCloseField,
+  type PmccLeapsCloseValues,
   type PmccSubsequentShortContext,
   type PmccSubsequentShortField,
   type PmccSubsequentShortInput,
@@ -23,6 +26,7 @@ import {
 } from './pmcc-rules'
 import {
   isoDay,
+  nonNegativeMoney,
   nonPositiveMoney,
   positiveMoney,
   strictlyOrderedDays
@@ -468,6 +472,93 @@ describe('pmccShortCloseIssues — expiration first', () => {
           code: 'close_date_after_expiration',
           message: `Fill date cannot be after the expiration (${input.openShort.expiration})`
         })
+      })
+    )
+  })
+})
+
+// [US-120] Selling the LEAPS: price > 0, fees ≥ 0 and floor ≤ fill ≤ today.
+
+/** A sale with every value decided, so the oracle reads them without guards. */
+type DecidedLeapsClose = PmccLeapsCloseValues & {
+  [K in PmccLeapsCloseField]: NonNullable<PmccLeapsCloseValues[K]>
+}
+
+// The floor sits a few days either side of today and the fill a few days either side of the
+// floor, and price and fees are mostly valid, so every rule holds in most draws and breaks in some.
+const leapsClose: fc.Arbitrary<DecidedLeapsClose> = fc
+  .record({
+    today: isoDay,
+    floorBack: fc.integer({ min: -2, max: 10 }),
+    fillAfterFloor: fc.integer({ min: -3, max: 12 }),
+    kind: fc.constantFrom('previousShort' as const, 'leaps' as const),
+    salePricePerShare: fc.oneof(
+      { arbitrary: positiveMoney(100), weight: 3 },
+      { arbitrary: nonPositiveMoney(100), weight: 1 }
+    ),
+    fees: fc.oneof(
+      { arbitrary: nonNegativeMoney(10), weight: 3 },
+      { arbitrary: nonPositiveMoney(10), weight: 1 }
+    )
+  })
+  .map(({ today, floorBack, fillAfterFloor, kind, salePricePerShare, fees }) => {
+    const floorDate = shiftDay(today, -floorBack)
+    return {
+      salePricePerShare,
+      fees,
+      fillDate: shiftDay(floorDate, fillAfterFloor),
+      floor: { kind, date: floorDate },
+      today
+    }
+  })
+
+describe('pmccLeapsCloseIssues — agreement', () => {
+  it('reports nothing iff price > 0, fees ≥ 0 and floor ≤ fill ≤ today by an independent oracle', () => {
+    fc.assert(
+      fc.property(leapsClose, (values) => {
+        const fill = parseISO(values.fillDate)
+        const valid =
+          new Decimal(values.salePricePerShare).gt(0) &&
+          new Decimal(values.fees).gte(0) &&
+          !isBefore(fill, parseISO(values.floor.date)) &&
+          !isAfter(fill, parseISO(values.today))
+        expect(pmccLeapsCloseIssues(values).length === 0).toBe(valid)
+      })
+    )
+  })
+})
+
+describe('pmccLeapsCloseIssues — undecided values', () => {
+  it('drops exactly the undecided field’s issues and adds none', () => {
+    const field = fc.constantFrom<PmccLeapsCloseField>('salePricePerShare', 'fees', 'fillDate')
+    fc.assert(
+      fc.property(leapsClose, field, (values, undecided) => {
+        const decided = pmccLeapsCloseIssues(values)
+        expect(pmccLeapsCloseIssues({ ...values, [undecided]: undefined })).toEqual(
+          decided.filter((issue) => issue.field !== undecided)
+        )
+      })
+    )
+  })
+})
+
+describe('pmccLeapsCloseIssues — floor message', () => {
+  it('reports a fill before the floor once, with the code of the binding floor and naming its date', () => {
+    const beforeFloor = fc
+      .record({ close: leapsClose, earlyBy: fc.integer({ min: 1, max: 30 }) })
+      .map(({ close, earlyBy }) => ({ ...close, fillDate: shiftDay(close.floor.date, -earlyBy) }))
+    fc.assert(
+      fc.property(beforeFloor, (values) => {
+        const floorIssues = pmccLeapsCloseIssues(values).filter(
+          ({ code }) => code === 'before_short_retired' || code === 'before_leaps_open'
+        )
+        expect(floorIssues).toHaveLength(1)
+        const [issue] = floorIssues
+        expect(issue.field).toBe('fillDate')
+        expect(issue.code).toBe(
+          values.floor.kind === 'previousShort' ? 'before_short_retired' : 'before_leaps_open'
+        )
+        expect(issue.message.endsWith(`(${values.floor.date})`)).toBe(true)
       })
     )
   })

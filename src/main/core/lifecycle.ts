@@ -7,16 +7,19 @@ import {
   FEES_NOT_NEGATIVE,
   NO_OPEN_SHORT_TO_RETIRE,
   pmccCrossLegIssues,
+  pmccLeapsCloseIssues,
   pmccLeapsRollIssues,
   pmccShortCloseIssues,
   pmccShortRollIssues,
   pmccSubsequentShortIssues,
   SHORT_CALL_ALREADY_OPEN,
+  SHORT_CALL_OPEN,
+  type PmccFillDateFloor,
   type PmccIssue,
   type PmccSubsequentShortContext,
   type PmccSubsequentShortField
 } from './pmcc-rules'
-import type { OptionInstrumentType, WheelPhase } from './types'
+import type { OptionInstrumentType, PmccClosedPhase, PmccOpenPhase, WheelPhase } from './types'
 
 export class ValidationError extends Error {
   constructor(
@@ -556,8 +559,10 @@ export function rollCc(input: RollCcInput): RollCcResult {
   return { phase: 'CC_OPEN' }
 }
 
-/** [US-104] The PMCC phase guard — shared by `rollPmccShortCall` and its service's leg lookup. */
-export function requirePmccOpenPhase(currentPhase: WheelPhase): void {
+/** [US-104] The PMCC phase guard — shared by every PMCC write engine and the services' leg lookup. */
+export function requirePmccOpenPhase(
+  currentPhase: WheelPhase
+): asserts currentPhase is PmccOpenPhase {
   if (currentPhase !== 'PMCC_OPEN') {
     throw new ValidationError('__phase__', 'invalid_phase', 'Position is not in PMCC_OPEN phase')
   }
@@ -818,4 +823,40 @@ export function rollPmccLeaps(input: RollPmccLeapsInput): RollPmccLeapsAccepted 
   if (firstIssue) throwIssue(firstIssue)
 
   return { phase: 'PMCC_OPEN' }
+}
+
+export interface ClosePmccLeapsInput {
+  currentPhase: WheelPhase
+  /** The open short call; `null` when the PMCC holds only its LEAPS — the only state that closes. */
+  openShort: PmccLegTerms | null
+  /** The actual sale price per share, 4-dp string. */
+  salePricePerShare: string
+  /** 4-dp string; '0.0000' when the trader entered none. */
+  fees: string
+  fillDate: string
+  /** The binding fill-date floor (`pmccFillDateFloor`). */
+  floor: PmccFillDateFloor
+  /** The New York date the fill may not be after. */
+  today: string
+}
+
+/** Selling the LEAPS ends the PMCC. */
+export interface ClosePmccLeapsAccepted {
+  phase: PmccClosedPhase
+}
+
+/**
+ * [US-120] Validates closing a PMCC by selling its LEAPS. Rules run in a fixed order and the first
+ * failure throws: phase → no open short (selling the LEAPS under one would leave it naked) → the
+ * rules shared with the Close Position form (`pmccLeapsCloseIssues`). The position ends in
+ * `PMCC_CLOSED`.
+ */
+export function closePmccLeaps(input: ClosePmccLeapsInput): ClosePmccLeapsAccepted {
+  requirePmccOpenPhase(input.currentPhase)
+  if (input.openShort !== null) throwIssue({ field: '__root__', ...SHORT_CALL_OPEN })
+
+  const [firstIssue] = pmccLeapsCloseIssues(input)
+  if (firstIssue) throwIssue(firstIssue)
+
+  return { phase: 'PMCC_CLOSED' }
 }

@@ -43,7 +43,8 @@ export type PmccTimelineEvent =
       /** The day the replacement was bought. */
       openedOn: string
     })
-  | (LedgerEventBase & Dated & { kind: 'LEAPS_CLOSE'; contract: Fill })
+  /** The sale that closes the position settles it: no contribution, so the basis stays put. */
+  | (EventBase & Dated & { kind: 'LEAPS_CLOSE'; contract: Fill; fees: string })
   | (LedgerEventBase & Dated & { kind: 'SHORT_OPEN'; contract: Fill })
   | (LedgerEventBase & Dated & { kind: 'SHORT_ROLL'; from: Fill; to: Fill })
   | (LedgerEventBase & Dated & { kind: 'SHORT_END'; contract: ContractRef } & PmccShortEnd)
