@@ -6,7 +6,7 @@
 // the real clock (`WHEELBASE_FAKE_NOW` does not reach the wheel writers) with the AC's dollar
 // figures. `setRecordedTime` sets the clock time a snapshot was recorded at. Every expected value
 // is the story's literal (plans/us-126/data-model.md § 5).
-import type { Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { localDate, localToday } from './dates'
 import { selectDate } from './helpers'
@@ -170,6 +170,13 @@ async function rollCcThroughApi(page: Page, positionId: string): Promise<void> {
   if (!result.ok) throw new Error(`rollCc failed: ${JSON.stringify(result)}`)
 }
 
+/** The open sheet: the nearest ancestor of its subtitle that also holds `bodyText`. */
+function openSheet(page: Page, bodyText: string): Locator {
+  return page
+    .getByTestId('sheet-subtitle')
+    .locator(`xpath=ancestor::*[contains(normalize-space(.), "${bodyText}")][1]`)
+}
+
 async function openWheelDetail(page: Page, positionId: string): Promise<void> {
   await page.evaluate((id) => {
     location.hash = `#/positions/${id}`
@@ -286,7 +293,7 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
 
     await buyBackOnJul02(page)
 
-    expect((await history(page, id)).slice(-2)).toEqual([
+    expect(await history(page, id)).toEqual([
       ['PMCC_SHORT_CLOSED', '2027-07-02'],
       ['PMCC_LEAPS_ROLL', '2027-07-09']
     ])
@@ -311,7 +318,7 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
     await page.click('[data-testid="call-away-submit"]')
     await page.waitForSelector('text=Cycle Summary')
 
-    const success = normalize(await page.textContent('body'))
+    const success = normalize(await openSheet(page, 'Cycle Summary').textContent())
     // The call-away views print P&L without a thousands separator.
     expect(success).toContain('+$1260.00')
     expect(success).not.toContain('1080')
@@ -346,10 +353,10 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
       triggerEvent: 'PMCC_LEAPS_CLOSED',
       finalPnl: '1560.0000'
     })
-    expect((await triggers(page, xyz)).slice(-3)).toEqual([
-      'PMCC_LEAPS_ROLL',
-      'PMCC_SHORT_EXPIRED',
-      'PMCC_LEAPS_CLOSED'
+    expect(await history(page, xyz)).toEqual([
+      ['PMCC_LEAPS_ROLL', '2027-07-09'],
+      ['PMCC_SHORT_EXPIRED', '2027-07-16'],
+      ['PMCC_LEAPS_CLOSED', '2027-07-19']
     ])
 
     // Wheel: each entry on its own day, rolled today.
@@ -364,8 +371,6 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
     await showPositions(page)
     expect(await footerText(cardFor(page, 'AAPL'))).toBe(CARD_AFTER_ROLL)
     await openWheelDetail(page, aapl)
-    const rows = await (await getLegHistoryTable(page)).locator('tbody tr').count()
-    expect(rows).toBeGreaterThan(0)
     expect(
       await Promise.all(
         ['CSP Open', 'Assign', 'CC Open', 'Roll From', 'Roll'].map((role) =>
@@ -386,14 +391,23 @@ describe('US-126 — covered-call actions after a roll', () => {
 
     await page.click('[data-testid="close-cc-early-btn"]')
     await page.waitForSelector('text=Close Covered Call Early')
-    expect(normalize(await page.textContent('body'))).toContain('$185.00')
+    // The sheet names the $185 call the roll opened, not the $182 call it replaced.
+    expect(normalize(await page.getByTestId('sheet-subtitle').textContent())).toBe(
+      `CALL $185.00 · ${localDate(60)}`
+    )
     await page.fill('[data-testid="cc-close-price"]', '1.00')
     await selectDate(page, '[data-testid="cc-close-fill-date"]', today)
     await page.click('[data-testid="cc-close-submit"]')
     await page.waitForSelector('text=AAPL CC Closed')
 
+    expect(normalize(await page.getByTestId('sheet-subtitle').textContent())).toBe(
+      'CALL $185.00 · filled $1.00'
+    )
+    const sheet = openSheet(page, 'Open premium')
+    const openPremium = sheet.locator('div:has(> span:text-is("Open premium"))')
+    expect(normalize(await openPremium.textContent())).toBe('Open premium$2.80')
     // ($2.80 rolled premium − $1.00 to close) × 100, not the $2.30 call the roll replaced.
-    expect(normalize(await page.textContent('body'))).toContain('180.00')
+    expect(await sheet.getByText('+$180.00', { exact: true }).count()).toBe(1)
     const legs = (await positionDetail(page, id)).legs
     expect(legs.find((leg) => leg.legRole === 'CC_CLOSE')).toMatchObject({
       strike: '185.0000',

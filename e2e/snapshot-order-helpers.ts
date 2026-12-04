@@ -2,6 +2,7 @@
 // recorded at, and read the position's current snapshot and list item over IPC. No expectations
 // live here.
 import type { Page } from 'playwright'
+import { execFileSync } from 'node:child_process'
 import { sqlite } from './pmcc-helpers'
 
 /**
@@ -18,11 +19,20 @@ export function setRecordedTime(
   if (!/^\d{2}:\d{2}$/.test(hhmm)) throw new Error(`setRecordedTime: bad time ${hhmm}`)
   const id = positionId.replace(/'/g, "''")
   const trigger = triggerEvent.replace(/'/g, "''")
+  const where = `position_id = '${id}' AND trigger_event = '${trigger}'`
+  const [{ n }] = JSON.parse(
+    execFileSync('sqlite3', [
+      '-json',
+      dbPath,
+      `SELECT count(*) AS n FROM cost_basis_snapshots WHERE ${where};`
+    ]).toString()
+  ) as Array<{ n: number }>
+  if (n !== 1) throw new Error(`setRecordedTime: ${n} ${triggerEvent} snapshots, expected 1`)
   sqlite(
     dbPath,
     `UPDATE cost_basis_snapshots
      SET snapshot_at = substr(snapshot_at, 1, 10) || 'T${hhmm}:00.000Z'
-     WHERE position_id = '${id}' AND trigger_event = '${trigger}';`
+     WHERE ${where};`
   )
 }
 
