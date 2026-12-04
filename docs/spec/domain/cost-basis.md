@@ -1,6 +1,6 @@
 # Cost Basis
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Overview
 
@@ -9,9 +9,9 @@ premiums are collected, rolls happen (CSP or CC), assignment lands shares,
 covered calls are sold or bought back, and the position closes. It lives in
 the **`cost_basis_snapshots`** table, which is **append-only** — every
 basis-changing event writes a new row stamped with `snapshot_at`, and the
-latest row wins via `ORDER BY snapshot_at DESC LIMIT 1`. The opening
-snapshot is never mutated, mirroring the immutable leg-pair pattern used
-for rolls.
+**most recently recorded** row is the current one (`ORDER BY rowid DESC
+LIMIT 1`, us-126). The opening snapshot is never mutated, mirroring the
+immutable leg-pair pattern used for rolls.
 
 Snapshots are produced by every lifecycle event that touches basis or P&L:
 **opening** (initial CSP), **rolling** (linked ROLL_FROM/ROLL_TO pair —
@@ -37,6 +37,29 @@ snapshot history (`allSnapshots`) against the leg history with a
 carry-forward pointer scan. This is a **display derivation**, not engine
 math — the canonical "what was the basis as of this leg row?" answer always
 comes from `cost_basis_snapshots`.
+
+**Which snapshot is current, and in what order history reads** (us-126).
+`snapshot_at` is `makeSnapshotAt(eventDate)`: the trade date followed by the
+local wall-clock time of _recording_. A trader journals after the fact, so a
+leg can be recorded with an earlier trade date than a row already present,
+or on the same date at an earlier clock time. Ordering by `snapshot_at` let
+such a leg lose to an older snapshot, and the wheel writers — which chain
+each new basis from `getPosition(...).costBasisSnapshot` — then dropped its
+delta (AAPL: a covered-call roll recorded the next morning left call-away
+P&L at $1,080 instead of $1,260). Since us-126 the current snapshot is the
+row with the highest `rowid` (recording order), and history
+(`allSnapshots`) is ordered by trade date (`substr(snapshot_at, 1, 10)`),
+then `rowid`. Both rules live in one module,
+`src/main/services/snapshot-order-sql.ts`; no writer, schema or IPC shape
+changed. History rows stay "as recorded": a backdated leg's row carries the
+cumulative figure at the time it was entered. See
+[us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md).
+
+us-126 also made the wheel's **open covered call** one rule,
+`openCoveredCallLeg` (`src/shared/covered-call-leg.ts`): the active leg when
+it is a call opened by `CC_OPEN` or `ROLL_TO`. Call-away and CC close early
+read the strike, expiration and premium from it, so both work after a
+covered-call roll.
 
 Alongside the realized snapshot history, the engine also exposes a pure
 `computeUnrealizedPnl({ entryPremium, currentMid, contracts })` for **open**
@@ -119,17 +142,60 @@ and the terminal `PMCC_LEAPS_CLOSED` snapshot carries it. See
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Key decisions
 
-### Append-only snapshots, latest wins
+### Append-only snapshots, most recently recorded wins
 
 - **Decision:** Every basis-changing event inserts a new row; the opening
-  snapshot is never updated.
-- **Why:** Free audit trail; matches the immutable leg-pair pattern; the
-  latest row is always retrievable via `ORDER BY snapshot_at DESC LIMIT 1`.
-- **Driven by:** [us-4 — Close a CSP early](../features/us-4-close-csp.md)
+  snapshot is never updated. The current row is the most recently recorded
+  one (`ORDER BY rowid DESC LIMIT 1`).
+- **Why:** Free audit trail; matches the immutable leg-pair pattern;
+  because rows are only appended, `rowid` order is recording order and the
+  current row is always retrievable without a tie.
+- **ADR:** [append-only-cost-basis-snapshots](../architecture/02-adrs/append-only-cost-basis-snapshots.md)
+- **Driven by:** [us-4 — Close a CSP early](../features/us-4-close-csp.md),
+  [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
+
+### The current snapshot is chosen by recording order, not by `snapshot_at`
+
+- **Decision:** `getPosition`'s `GET_QUERY` and `listPositions`'
+  `LIST_QUERY` join the snapshot returned by `latestSnapshotSubquery()` —
+  `ORDER BY rowid DESC LIMIT 1` per position. `snapshot_at` takes no part in
+  choosing it, and what `snapshot_at` holds is unchanged. The wheel and PMCC
+  writers are unchanged: the wheel writers chain from
+  `getPosition(...).costBasisSnapshot`, which is now the row recorded just
+  before; every PMCC snapshot is already a full ledger recompute.
+- **Why:** Each wheel writer reads the row recorded just before it and its
+  delta is additive, so recording order is the true order of the chain; for
+  the PMCC the most recently recorded row is the full recomputed ledger.
+  `rowid` never ties and needs no migration. A terminal snapshot is always
+  the last recorded row (every terminal writer closes the position), so it
+  also supersedes US-120's `(final_pnl IS NOT NULL) DESC` same-day term.
+  Rejected: `created_at DESC` (ties), recomputing the wheel from legs (no
+  wheel ledger engine), fixing `makeSnapshotAt` (a backdated leg has no
+  "right" time), an explicit `seq` column (a migration plus nine writers).
+- **Risk:** `rowid` is recording order only while rows are never rewritten.
+  The table has no `INTEGER PRIMARY KEY`, so `VACUUM` (or a dump/restore
+  that reorders rows) may renumber rowids. The app never runs `VACUUM`; a
+  story that adds it must keep rowid order or add an explicit sequence.
+- **ADR:** [append-only-cost-basis-snapshots](../architecture/02-adrs/append-only-cost-basis-snapshots.md)
+- **Driven by:** [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
+
+### History reads in trade-date order, recording order within a day
+
+- **Decision:** `GET_ALL_SNAPSHOTS_QUERY` orders by
+  `SNAPSHOT_HISTORY_ORDER` = `substr(snapshot_at, 1, 10) ASC, rowid ASC`.
+  Both order rules live in `src/main/services/snapshot-order-sql.ts`, beside
+  `active-leg-sql.ts`, and every read of the table uses them.
+- **Why:** The trader reads history as a timeline, so days are in trade-date
+  order; inside a day the journal knows no fill time, only entry order. The
+  first ten characters of `snapshot_at` are the trade date written
+  literally (not an instant), so `substr` reads it exactly; SQLite's `date()`
+  would reinterpret the local clock time as UTC. One module stops the two
+  current-snapshot readers from drifting apart.
+- **Driven by:** [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
 
 ### Cost-basis math lives in a pure engine
 
@@ -289,18 +355,39 @@ positionOpenedDate, fillDate })` computes
 
 - **Decision:** A renderer pure helper
   `deriveRunningBasis(legs, snapshots)` walks legs in `fill_date ASC`
-  order while advancing a pointer through snapshots sorted
-  `snapshot_at ASC`, recording the last seen `basis_per_share` against
-  each leg as `runningCostBasis`. Same-day chains (e.g. assign + open
-  CC on the same date) are sequenced so earlier rows keep their own
-  basis while later rows inherit the latest snapshot of the day.
-  CC_CLOSE legs — which write no snapshot — simply carry forward.
+  order while advancing a pointer through the snapshots, recording the
+  last seen `basis_per_share` against each leg as `runningCostBasis`.
+  Same-day chains (e.g. assign + open CC on the same date) are sequenced
+  so the day's n-th eligible leg takes the day's n-th snapshot and earlier
+  rows keep their own basis. CC_CLOSE legs — which write no snapshot —
+  simply carry forward. Since us-126 the snapshots are **stable-sorted by
+  trade date only** (`snapshotEventDate`), so within a day they keep the
+  order `positions:get` sent — recording order; the clock time in
+  `snapshotAt` orders nothing.
 - **Why:** Reconstructing "basis as of this leg row" is a display
   concern, not business logic; placing it in `src/renderer/src/lib/`
   alongside `format.ts` keeps the backend service free of presentation
   logic. The algorithm is O(n+m), needs no look-ahead, and matches the
-  existing renderer `lib/` pure-helper pattern.
-- **Driven by:** [us-11 — Wheel leg-chain display](../features/us-11-leg-history.md)
+  existing renderer `lib/` pure-helper pattern. Sorting by the full
+  `snapshotAt` put a roll recorded the next morning ahead of the covered
+  call it rolled; sorting by date only keeps days in order even when a
+  caller passes them unsorted.
+- **Driven by:** [us-11 — Wheel leg-chain display](../features/us-11-leg-history.md),
+  [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
+
+### The open covered call is a `CC_OPEN` or a `ROLL_TO` call
+
+- **Decision:** `openCoveredCallLeg(activeLeg)` in
+  `src/shared/covered-call-leg.ts` returns the active leg when it is a
+  `CALL` opened by `CC_OPEN` or `ROLL_TO`, otherwise `null`.
+  `recordCallAwayPosition`, `closeCoveredCallPosition` and the detail
+  page's Close Early and Call-Away sheets (`usePositionDetailSheets`) all
+  read the open covered call through it.
+- **Why:** After a covered-call roll the active leg is the `ROLL_TO` call.
+  The services accepted only `CC_OPEN`, so the sheets opened on the
+  replaced call and both services rejected it with `no_cc_open_leg`. One helper shared by
+  main and renderer keeps the services and the sheets on the same rule.
+- **Driven by:** [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
 
 ### Unrealized P&L for open option legs lives in the engine
 
@@ -735,7 +822,7 @@ ledger.basisTotal`, with the ledger read before the leg is written, from
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Cost basis on each lifecycle event
 
@@ -764,7 +851,7 @@ Snapshot row written:
 | `total_premium_collected` | copied from the opening snapshot (unchanged)          |
 | `final_pnl`               | `(openPremium − closePrice) × contracts × 100` (4 dp) |
 | `annualized_return`       | `NULL` (future story)                                 |
-| `snapshot_at`             | now                                                   |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                        |
 
 Breakeven (`finalPnl = 0`) is classified as `CSP_CLOSED_LOSS`, not profit.
 `pnlPercentage` is per-contract: total P&L scales with contracts, percentage
@@ -781,12 +868,15 @@ pnlPercentage  = "100.0000"   (literal constant)
 
 Snapshot row written:
 
-| Column                    | Value                                                   |
-| ------------------------- | ------------------------------------------------------- |
-| `basis_per_share`         | copied from the most recent prior snapshot              |
-| `total_premium_collected` | copied from the most recent prior snapshot              |
-| `final_pnl`               | equals `total_premium_collected` (100% captured)        |
-| `snapshot_at`             | `now + 1ms` (sorts strictly after the opening snapshot) |
+| Column                    | Value                                                 |
+| ------------------------- | ----------------------------------------------------- |
+| `basis_per_share`         | copied from the most recently recorded prior snapshot |
+| `total_premium_collected` | copied from the most recently recorded prior snapshot |
+| `final_pnl`               | equals `total_premium_collected` (100% captured)      |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                        |
+
+There is no `+1ms` offset: the expiration row is current because it is
+recorded last (`rowid DESC`), not because of its timestamp.
 
 `pnlPercentage` is kept explicit (`"100.0000"`) rather than derived to avoid
 future confusion. The expire leg's `premium_per_contract` is `'0.0000'`
@@ -834,7 +924,7 @@ Snapshot row written:
 | `basis_per_share`         | per branch above (4 dp)                                    |
 | `total_premium_collected` | `prevTotalPremiumCollected + net × contracts × 100` (4 dp) |
 | `final_pnl`               | `NULL` (position remains open)                             |
-| `snapshot_at`             | now                                                        |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                             |
 
 The position row is **not** updated on a roll — phase stays `CSP_OPEN`,
 `status` stays `ACTIVE`. The new ROLL_TO leg becomes the effective open leg.
@@ -863,7 +953,7 @@ Snapshot row written:
 | `basis_per_share`         | `prevBasisPerShare − (netTotal / totalShares)` (4 dp) |
 | `total_premium_collected` | `prevTotalPremiumCollected + netTotal` (4 dp)         |
 | `final_pnl`               | `NULL` (position remains open)                        |
-| `snapshot_at`             | now                                                   |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                        |
 
 The position row is **not** updated on a CC roll — phase stays `CC_OPEN`,
 `status` stays `ACTIVE`. ROLL_FROM (BUY CALL) and ROLL_TO (SELL CALL) legs
@@ -916,7 +1006,7 @@ Snapshot row written:
 | `total_premium_collected` | `Σ(premiumPerContract × leg.contracts × 100)` (4 dp)             |
 | `final_pnl`               | `NULL` (position still open — phase changes, status `ACTIVE`)    |
 | `annualized_return`       | `NULL` (future story)                                            |
-| `snapshot_at`             | now                                                              |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                                   |
 
 The position keeps `status='ACTIVE'` and `closed_date=NULL`; only `phase`
 and `updated_at` change. The ASSIGN leg is an event marker (like EXPIRE) —
@@ -941,7 +1031,7 @@ Snapshot row written:
 | `basis_per_share`         | `prevBasisPerShare − (totalCcIncome / totalShares)` (4 dp) |
 | `total_premium_collected` | `prevTotal + totalCcIncome` (4 dp)                         |
 | `final_pnl`               | `NULL` (position still open)                               |
-| `snapshot_at`             | now                                                        |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                             |
 
 The position row's `phase` flips to `CC_OPEN`; `status` stays `ACTIVE`. The
 strike-vs-basis guardrail (warn when CC strike ≤ basis) is a client-side
@@ -963,9 +1053,12 @@ and has no final P&L.
 
 The position row's `phase` flips back to `HOLDING_SHARES`; `status` stays
 `ACTIVE`, `closed_date` stays `NULL`. A single `CC_CLOSE` / `BUY` / `CALL`
-leg is inserted (strike, expiration, and contracts copied from the active
-CC_OPEN leg; `premium_per_contract` and `fill_price` both set to the close
-price). Partial CC close is not supported.
+leg is inserted (strike, expiration, and contracts copied from the open
+covered call — `openCoveredCallLeg`: the active `CC_OPEN` leg or, after a
+roll, the `ROLL_TO` call (us-126); `premium_per_contract` and `fill_price`
+both set to the close price). After a roll the leg P&L is measured from the
+rolled premium, and a close dated before the roll is refused. Partial CC
+close is not supported.
 
 The renderer's `CcPnlPreview` computes the displayed percentage with the
 same `(openPremium − closePrice) × contracts × 100` total but applies a
@@ -1008,8 +1101,9 @@ annualizedReturn  = (finalPnl / capitalDeployed) × (365 / cycleDays) × 100
                     (falls back to '0.0000' when cycleDays <= 0)
 ```
 
-`basisPerShare` is the **effective** basis from the latest snapshot —
-already net of every premium collected across the wheel. The formula
+`basisPerShare` is the **effective** basis from the current (most
+recently recorded, us-126) snapshot — already net of every premium
+collected across the wheel. The formula
 does not re-add `total_premium_collected`. A call-away below cost basis
 yields a negative `finalPnl`.
 
@@ -1020,14 +1114,18 @@ Snapshot row written:
 | `basis_per_share`         | copied from the prior (CC_OPEN) snapshot                 |
 | `total_premium_collected` | copied from the prior (CC_OPEN) snapshot                 |
 | `final_pnl`               | `(ccStrike − basisPerShare) × sharesHeld` (4 dp, signed) |
-| `snapshot_at`             | now                                                      |
+| `snapshot_at`             | `makeSnapshotAt(<event date>)`                           |
 
 The position row flips to `phase = 'WHEEL_COMPLETE'`,
 `status = 'CLOSED'`, and `closed_date = fillDate` (the CC expiration).
 A single `CC_CLOSE` leg is inserted with `action = 'EXERCISE'`,
 `premium_per_contract = '0.0000'`, `fill_price = ccStrike`, and
 `fill_date = ccOpenLeg.expiration` — fill date and price are derived
-from the active CC_OPEN leg, never user-entered. With us-11 the leg's
+from the open covered call (`openCoveredCallLeg`: the active `CC_OPEN`
+leg, or the `ROLL_TO` call after a roll, us-126), never user-entered.
+AAPL worked chain: $180 put at $3.50 assigned (basis $176.50), $182 call
+at $2.30 ($174.20), rolled to the $185 for $1.00 to close and $2.80
+($172.40) → call-away `final_pnl = (185 − 172.40) × 100 = 1260.0000`. With us-11 the leg's
 `leg_role` is persisted as `CALLED_AWAY` (distinct from `CC_CLOSE`) so
 the leg-history view can render the "Called Away" row label.
 
@@ -1044,21 +1142,29 @@ joining the position's full snapshot history against the leg list:
 
 ```
 deriveRunningBasis(legs, snapshots):
+  sorted = stableSort(snapshots, by snapshotEventDate)   # = snapshotAt[0..10)
   currentBasis = null
-  si = 0
-  for each leg in legs (sorted fill_date ASC):
-    while si < snapshots.length AND snapshots[si].snapshotAt.slice(0,10) <= leg.fillDate:
-      currentBasis = snapshots[si].basisPerShare
-      si++
-    leg.runningCostBasis = currentBasis
+  for each trade date d, legs in fill_date ASC:
+    eligible = d's legs except ROLL_FROM        # ROLL_FROM → null
+    n-th eligible leg ← n-th snapshot of d      # last eligible leg ← d's last snapshot
+    a leg with no snapshot of its own carries currentBasis forward
 ```
 
-Snapshots arrive sorted `snapshot_at ASC` from the backend as
-`allSnapshots` on the `positions:get` response. The pointer scan is
-O(n+m) with no look-ahead. CC_CLOSE legs — which by design never write
-a snapshot — carry forward the prior CC_OPEN basis. Same-day chains
-(assign + open CC on the same date) are sequenced so earlier rows keep
-their own basis while later rows inherit the day's latest snapshot.
+Snapshots arrive from the backend as `allSnapshots` on the
+`positions:get` response, ordered trade date then recording order
+(`substr(snapshot_at, 1, 10)`, `rowid`; us-126). The helper re-sorts by
+trade date only, with a stable sort, so days are in order even if a
+caller passes them unsorted while each day keeps its recording order —
+the clock time in `snapshotAt` orders nothing. The scan is O(n+m) with no
+look-ahead. CC_CLOSE legs — which by design never write a snapshot —
+carry forward the prior CC_OPEN basis. Same-day chains (assign + open CC,
+or open CC + a roll recorded the next morning) keep each row on its own
+basis: AAPL legs `CSP_OPEN, ASSIGN, CC_OPEN, ROLL_FROM, ROLL_TO` read
+`176.50, 176.50, 174.20, —, 172.40`.
+
+History rows are "as recorded": a leg backdated across days shows the
+cumulative basis at the time it was entered, not the basis as of its
+trade date (us-126 open question 4).
 
 The mapping from leg role to whether a snapshot exists at that row:
 
@@ -1185,8 +1291,9 @@ contracts with $0.01 fees per leg gives an initial net debit of $6,900.02, but
 `basis_per_share × 300` gives $6,900.00 or $6,900.03 depending on how the
 per-share value was rounded. Since us-103 the list row no longer carries
 `initialNetDebit`; it shows the running ledger total (`basisTotal`) instead.
-On the list, a PMCC's `premiumCollected` is still the latest snapshot's
-`total_premium_collected` and `effectiveCostBasis` its `basis_per_share`.
+On the list, a PMCC's `premiumCollected` is still the current (most
+recently recorded) snapshot's `total_premium_collected` and
+`effectiveCostBasis` its `basis_per_share`.
 
 See [us-101 — Open a PMCC position](../features/us-101-open-pmcc-position.md).
 
@@ -1663,7 +1770,7 @@ See [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Function signatures
 
@@ -1765,9 +1872,9 @@ export function calculateCcClose(input: CcCloseInput): CcCloseResult
 
 // Call-away — terminal: shares delivered at the CC strike
 export interface CallAwayInput {
-  ccStrike: string // from CC_OPEN leg
-  basisPerShare: string // from latest cost_basis_snapshot
-  contracts: number // from CC_OPEN leg
+  ccStrike: string // from the open covered call (CC_OPEN or ROLL_TO)
+  basisPerShare: string // from the most recently recorded cost_basis_snapshot
+  contracts: number // from the open covered call
   positionOpenedDate: string // position.openedDate
   fillDate: string // CC expiration date
 }
@@ -1835,6 +1942,24 @@ export const DEFAULT_PROFIT_TARGET_PERCENT = 50
 // Returns the override when non-null (including explicit 0), else the default.
 export function resolveProfitTarget(override: number | null): number
 ```
+
+### Service-layer snapshot order: `snapshot-order-sql.ts` (us-126)
+
+`src/main/services/snapshot-order-sql.ts` exports `latestSnapshotSubquery()`
+(the current-row subquery on `p.id`, `ORDER BY rowid DESC LIMIT 1`) and
+`SNAPSHOT_HISTORY_ORDER` (`ORDER BY substr(snapshot_at, 1, 10) ASC, rowid
+ASC`). `GET_QUERY` and `LIST_QUERY` interpolate the first,
+`GET_ALL_SNAPSHOTS_QUERY` the second. It mirrors `activeLegSubquery()` in
+`active-leg-sql.ts`. No new index: an `EXPLAIN QUERY PLAN` test asserts the
+subquery searches `idx_snapshots_position_at` by `position_id` rather than
+scanning the table.
+
+### Shared helper: `openCoveredCallLeg` (us-126)
+
+`src/shared/covered-call-leg.ts` exports `openCoveredCallLeg(activeLeg)` →
+the leg when it is a `CALL` with role `CC_OPEN` or `ROLL_TO`, else `null`.
+Used by `recordCallAwayPosition`, `closeCoveredCallPosition` and
+`usePositionDetailSheets`.
 
 ### Service-layer roll-chain grouping
 
@@ -2038,46 +2163,59 @@ export function deriveRunningBasis<T extends { fillDate: string }>(
 ```
 
 Inputs are the position's legs (sorted `fill_date ASC`) and full snapshot
-history (sorted `snapshot_at ASC`, exposed by `getPosition` as
-`allSnapshots`). Returns the same legs enriched with `runningCostBasis`,
-the latest `basis_per_share` whose `snapshot_at.slice(0,10) <= fillDate`
-— or `null` if no snapshot has been seen yet at that point. Same-day
-multi-leg chains are sequenced so earlier rows keep their own basis
-while later rows inherit the latest snapshot of the day.
+history in `allSnapshots` order (trade date, then recording order;
+us-126). The helper stable-sorts snapshots by `snapshotEventDate`
+(`snapshotAt.slice(0, 10)`, the literal trade date `makeSnapshotAt` wrote,
+not an instant), so within a day the input order — recording order — is
+kept. Returns the same legs enriched with `runningCostBasis`: the
+`basis_per_share` of the day's snapshot paired with that leg, else the
+last one carried forward — or `null` if no snapshot has been seen yet at
+that point (and always `null` on `ROLL_FROM`). `SnapshotInput` stays a
+plain type: order is a property of the array, not of an element.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Snapshot row reference
 
 `cost_basis_snapshots` columns (from `migrations/001_initial_schema.sql`,
 extended by `migrations/004_add_trigger_event_to_snapshots.sql`):
 
-| Column                    | Type        | When set                                           | When null                                  |
-| ------------------------- | ----------- | -------------------------------------------------- | ------------------------------------------ |
-| `id`                      | TEXT (UUID) | always — new UUID per row                          | never                                      |
-| `position_id`             | TEXT FK     | always — parent position                           | never                                      |
-| `basis_per_share`         | TEXT (4 dp) | always — effective basis after the event           | never                                      |
-| `total_premium_collected` | TEXT (4 dp) | always — running total across the chain            | never                                      |
-| `final_pnl`               | TEXT (4 dp) | set on terminal events (close, expiry, call-away)  | open snapshots, rolls, assignment, CC open |
-| `annualized_return`       | TEXT        | future story — reserved                            | always today                               |
-| `trigger_event`           | TEXT        | always — which lifecycle event produced this row   | never (defaults to `'UNKNOWN'`)            |
-| `snapshot_at`             | TEXT (ISO)  | always — event timestamp; used for latest-row sort | never                                      |
-| `created_at`              | TEXT (ISO)  | always — insert timestamp                          | never                                      |
+| Column                    | Type        | When set                                                                                                                                                   | When null                                  |
+| ------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `id`                      | TEXT (UUID) | always — new UUID per row                                                                                                                                  | never                                      |
+| `position_id`             | TEXT FK     | always — parent position                                                                                                                                   | never                                      |
+| `basis_per_share`         | TEXT (4 dp) | always — effective basis after the event                                                                                                                   | never                                      |
+| `total_premium_collected` | TEXT (4 dp) | always — running total across the chain                                                                                                                    | never                                      |
+| `final_pnl`               | TEXT (4 dp) | set on terminal events (close, expiry, call-away)                                                                                                          | open snapshots, rolls, assignment, CC open |
+| `annualized_return`       | TEXT        | future story — reserved                                                                                                                                    | always today                               |
+| `trigger_event`           | TEXT        | always — which lifecycle event produced this row                                                                                                           | never (defaults to `'UNKNOWN'`)            |
+| `snapshot_at`             | TEXT (ISO)  | always — `makeSnapshotAt(eventDate)`: trade date + local clock time of recording + literal `Z`; the date part orders history, the time part orders nothing | never                                      |
+| `created_at`              | TEXT (ISO)  | always — insert timestamp (orders nothing; can tie)                                                                                                        | never                                      |
+| `rowid` (implicit)        | INTEGER     | always — **recording order**; picks the current row and breaks ties within a trade date                                                                    | never                                      |
 
-Latest-row selector pattern used everywhere:
+Snapshot order (us-126), owned by `src/main/services/snapshot-order-sql.ts`:
 
 ```sql
-SELECT * FROM cost_basis_snapshots
-WHERE position_id = ?
-ORDER BY snapshot_at DESC
+-- current snapshot of position p (latestSnapshotSubquery)
+SELECT id FROM cost_basis_snapshots
+WHERE position_id = p.id
+ORDER BY rowid DESC
 LIMIT 1
+
+-- history (SNAPSHOT_HISTORY_ORDER)
+... WHERE position_id = ? ORDER BY substr(snapshot_at, 1, 10) ASC, rowid ASC
 ```
 
-Note: the expiration snapshot uses `snapshot_at = now + 1ms` so it sorts
-strictly after the opening snapshot in the same `ORDER BY snapshot_at DESC`
-query.
+Invariants this relies on (no code enforces them): rows are never deleted
+or updated in production and the database is never `VACUUM`ed, so `rowid`
+order equals recording order; a snapshot with `final_pnl` is the last row
+recorded for its position. The table has no `INTEGER PRIMARY KEY`, so
+`VACUUM` may renumber rowids (SQLite copies rows in rowid order, so the
+order survives in practice, but that is not guaranteed). Index
+`idx_snapshots_position_at (position_id, snapshot_at DESC)` serves the
+`position_id` lookup; no index was added.
 
 `trigger_event` values (`TriggerEvent` in `src/main/schemas.ts`; no SQL
 CHECK): wheel `CSP_OPEN`, `CSP_CLOSE`, `CSP_EXPIRE`, `CSP_ASSIGN`,
@@ -2115,7 +2253,7 @@ land in `cost_basis_snapshots`.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
 
 ## Driven by
 
@@ -2137,6 +2275,7 @@ land in `cost_basis_snapshots`.
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+- [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
 
 <!-- /generated -->
 
