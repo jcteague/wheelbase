@@ -154,4 +154,40 @@ describe('PmccCostBasis', () => {
     render(<PmccCostBasis ledger={rsRecorded} />)
     expect(screen.getByText('$21.80')).toHaveClass('text-wb-sky')
   })
+
+  // [US-120] A closed PMCC keeps the basis it closed at: the LEAPS sale is a settlement.
+  describe('closed', () => {
+    const xyzLedger: PmccLedgerResult = {
+      basisPerShare: '8.5000',
+      basisTotal: '850.0000',
+      leapsCostPerShare: '22.5000',
+      leapsCostTotal: '2250.0000',
+      shortCreditsPerShare: '14.0000',
+      shortCreditsTotal: '1400.0000',
+      effectiveShareCost: '93.5000',
+      premiumRecoveredPercent: '62.2222'
+    }
+
+    it('labels the per-share stat "Cost basis at close / share" with $8.50 in sky', () => {
+      render(<PmccCostBasis ledger={xyzLedger} closed />)
+      expect(cell('Cost basis at close / share')).toHaveTextContent(
+        /^Cost basis at close \/ share\$8\.50$/
+      )
+      expect(screen.getByText('$8.50')).toHaveClass('text-wb-sky')
+      expect(screen.queryByText('Cost basis / share')).not.toBeInTheDocument()
+    })
+
+    it('keeps the other five figures', () => {
+      render(<PmccCostBasis ledger={xyzLedger} closed />)
+      expect(cell('Total')).toHaveTextContent('$850.00')
+      expect(cell('Effective share cost')).toHaveTextContent('$93.50')
+      expect(cell('Premium recovered')).toHaveTextContent('62.2%')
+    })
+
+    it('an open PMCC keeps "Cost basis / share" (positive control)', () => {
+      render(<PmccCostBasis ledger={xyzLedger} />)
+      expect(cell('Cost basis / share')).toHaveTextContent(/^Cost basis \/ share\$8\.50$/)
+      expect(screen.queryByText('Cost basis at close / share')).not.toBeInTheDocument()
+    })
+  })
 })

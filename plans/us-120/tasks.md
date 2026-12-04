@@ -288,7 +288,7 @@ Same agent as Area 4, after it.
 
 ### Area 8 — Renderer: API adapter, mutation hook and form schema
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/schemas/close-pmcc.test.ts` and `src/renderer/src/hooks/useClosePmccPosition.test.ts` _(depends on: Area 3 Green ✓, Area 7 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/schemas/close-pmcc.test.ts` and `src/renderer/src/hooks/useClosePmccPosition.test.ts` _(depends on: Area 3 Green ✓, Area 7 Green ✓)_.
   - Test cases (full list in `plan.md` Area 8 Red):
     - The four field messages, each on its form path, each equal to the exported `pmcc-rules.ts` constant.
     - An empty sale is required, with no engine message.
@@ -296,12 +296,12 @@ Same agent as Area 4, after it.
     - `toClosePmccPayload` → numbers.
     - The hook invalidates `positions` and `position(id)`, maps field errors, and treats `internal_error` as a save failure.
   - Run `pnpm test src/renderer/src/schemas/close-pmcc.test.ts src/renderer/src/hooks/useClosePmccPosition.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/renderer/src/api/positions.ts`, `src/renderer/src/schemas/close-pmcc.ts`, `src/renderer/src/hooks/useClosePmccPosition.ts` and `src/renderer/src/hooks/useClosePmccForm.ts` _(depends on: Area 8 Red ✓)_.
+- [x] **[Green]** Implement in `src/renderer/src/api/positions.ts`, `src/renderer/src/schemas/close-pmcc.ts`, `src/renderer/src/hooks/useClosePmccPosition.ts` and `src/renderer/src/hooks/useClosePmccForm.ts` _(depends on: Area 8 Red ✓)_.
   - The `closePmcc` adapter uses `throwMappedIpcErrors`.
   - `closePmccSchema(ctx)` calls `pmccLeapsCloseIssues` in `superRefine`, taking the first issue per path.
   - `useClosePmccForm` mirrors `useRollPmccLeapsForm`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: share the decimal-string field helpers with `schemas/roll-pmcc-leaps.ts`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -312,7 +312,7 @@ Same agent as Area 4, after it.
 
 ### Area 10 — Renderer: Close Position sheet
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/components/ClosePmccSheet.test.tsx`, `ClosePmccForm.test.tsx` and `ClosePmccSuccess.test.tsx` _(depends on: Area 8 Green ✓, Area 9 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/components/ClosePmccSheet.test.tsx`, `ClosePmccForm.test.tsx` and `ClosePmccSuccess.test.tsx` _(depends on: Area 8 Green ✓, Area 9 Green ✓)_.
   - Mockup: `ClosePositionSheet`, presets `close-*`.
   - Test cases (full list in `plan.md` Area 10 Red):
     - Header and card texts.
@@ -326,13 +326,13 @@ Same agent as Area 4, after it.
     - Success: `PMCC closed`, `+$1,560.00`, the summary line, no `annualized` / `/yr`, and `Back to positions` → `/`.
     - Width 460, and the roll dialogs stay at 440.
   - Run `pnpm test src/renderer/src/components/ClosePmcc`. Every new test must fail.
-- [ ] **[Green]** Implement `ClosePmccSheet.tsx`, `ClosePmccForm.tsx` and `ClosePmccSuccess.tsx`, plus a `width` prop on `PmccRollSheetDialog.tsx` _(depends on: Area 10 Red ✓)_.
+- [x] **[Green]** Implement `ClosePmccSheet.tsx`, `ClosePmccForm.tsx` and `ClosePmccSuccess.tsx`, plus a `width` prop on `PmccRollSheetDialog.tsx` _(depends on: Area 10 Red ✓)_.
   - Follow the mockup anatomy in `plan.md` Area 10, with `wb-*` tokens only.
   - Fetch the LEAPS snapshot with `useOptionSnapshots` and `buildOccSymbol`.
   - The `today` prop defaults to `newYorkToday()`.
   - Submit through `useRollSheetSubmit`, with error routing keyed by `Record<CloseErrorField, keyof ClosePmccFormValues>`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on the three sheet files _(depends on: Area 10 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on the three sheet files _(depends on: Area 10 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: a shared `LeapsStatGrid` with the Roll LEAPS sheet, if the two match.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -343,7 +343,7 @@ Same agent as Area 4, after it.
 
 ### Area 11 — Header action and page wiring
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, `src/renderer/src/pages/PositionDetailPage.test.tsx` and `src/renderer/src/pages/PositionDetailContent.test.tsx` _(depends on: Area 10 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, `src/renderer/src/pages/PositionDetailPage.test.tsx` and `src/renderer/src/pages/PositionDetailContent.test.tsx` _(depends on: Area 10 Green ✓)_.
   - Test cases:
     - LEAPS-only `PMCC_OPEN` shows `close-pmcc-btn` and `roll-pmcc-leaps-btn`.
     - With a short open there is no `close-pmcc-btn`; `roll-pmcc-short-btn` is the positive control.
@@ -354,7 +354,7 @@ Same agent as Area 4, after it.
     - Badge: LEAPS-only `PMCC_OPEN` reads `LEAPS open · no short call` via `pmccCoverageLabel`; with a short open, `LEAPS + short call open`.
     - Closed labels: `PmccCostBasis` `closed` → `Cost basis at close / share`; closed `PmccCard` → `Cost basis at close`; open ones keep `Cost basis / share` / `Cost basis`.
   - Run `pnpm test src/renderer/src/components/PositionDetailActions.test.tsx src/renderer/src/components/position-cockpit/PmccCostBasis.spec.tsx src/renderer/src/components/position-card src/renderer/src/pages`. Every new test must fail.
-- [ ] **[Green]** Implement in `PositionDetailActions.tsx`, `usePositionDetailSheets.ts`, `PositionDetailPage.tsx`, `PositionDetailContent.tsx`, `PmccCostBasis.tsx` and `PmccCard.tsx` _(depends on: Area 11 Red ✓)_.
+- [x] **[Green]** Implement in `PositionDetailActions.tsx`, `usePositionDetailSheets.ts`, `PositionDetailPage.tsx`, `PositionDetailContent.tsx`, `PmccCostBasis.tsx` and `PmccCard.tsx` _(depends on: Area 11 Red ✓)_.
   - `PhaseBadge label={pmccCoverageLabel({ shortCount, shortContracts, leapsContracts })}` for `PMCC_OPEN` (create `lib/pmcc-coverage.ts` per US-115 Area 9 if absent); `PMCC_CLOSED` keeps `PHASE_LABEL`.
   - The "at close" basis labels on closed surfaces.
   - Gate every PMCC button on `phase === 'PMCC_OPEN'`.
@@ -362,7 +362,7 @@ Same agent as Area 4, after it.
   - Pass `pmccOpenLegs.long`, `pmccLedger`, `pmccTimeline` and `underlyingPrice`.
   - Do not change `pmccOpenLegs`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: one `strategyType === 'PMCC' && phase === 'PMCC_OPEN'` fragment, as the precursor of US-118's `pmccActionsFor`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.

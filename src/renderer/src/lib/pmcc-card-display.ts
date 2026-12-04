@@ -228,7 +228,8 @@ export function derivePmccCardDisplay(
     basis: deriveBasis(pmcc),
     credits: deriveCredits(pmcc)
   }
-  if (closed) {
+  // PMCC_CLOSED is a known phase, so the phase itself keeps a closed PMCC off the live branch.
+  if (closed || item.phase === 'PMCC_CLOSED') {
     return {
       kind: 'closed',
       price: null,

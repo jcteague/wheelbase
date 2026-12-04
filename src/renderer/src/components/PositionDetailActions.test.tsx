@@ -21,7 +21,8 @@ const BASE_PROPS = {
   onRollPmccLeaps: vi.fn(),
   onSellPmccShort: vi.fn(),
   onClosePmccShortEarly: vi.fn(),
-  onRecordPmccExpiration: vi.fn()
+  onRecordPmccExpiration: vi.fn(),
+  onClosePmcc: vi.fn()
 }
 
 const LEAPS_ONLY = { leapsContracts: 1, shortContracts: [] }
@@ -52,6 +53,7 @@ beforeEach(() => {
   BASE_PROPS.onSellPmccShort.mockReset()
   BASE_PROPS.onClosePmccShortEarly.mockReset()
   BASE_PROPS.onRecordPmccExpiration.mockReset()
+  BASE_PROPS.onClosePmcc.mockReset()
 })
 
 it('renders "Close CC Early →" button when phase=CC_OPEN', () => {
@@ -270,7 +272,7 @@ describe('PMCC roll LEAPS action', () => {
     WHEEL_TEST_IDS.forEach((testId) => expect(screen.queryByTestId(testId)).not.toBeInTheDocument())
   })
 
-  it('PMCC with open LEAPS and no short call shows "Sell Short Call →" then "Roll LEAPS →"', () => {
+  it('PMCC with open LEAPS and no short call shows "Sell Short Call →", "Roll LEAPS →" then "Close Position →"', () => {
     render(
       <PositionDetailActions
         {...BASE_PROPS}
@@ -281,7 +283,8 @@ describe('PMCC roll LEAPS action', () => {
     )
     expect(screen.getAllByRole('button').map((b) => b.dataset.testid)).toEqual([
       'sell-pmcc-short-btn',
-      'roll-pmcc-leaps-btn'
+      'roll-pmcc-leaps-btn',
+      'close-pmcc-btn'
     ])
   })
 
@@ -384,18 +387,17 @@ describe('PMCC sell short call action and coverage badge', () => {
     expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
   })
 
-  // Stand-in for a closed PMCC: US-120 adds `PMCC_CLOSED` and keeps `pmccOpenLegs` set. Until it
-  // lands, a non-`PMCC_OPEN` phase stands in; switch this to `phase="PMCC_CLOSED"` when it does.
+  // A closed PMCC keeps `pmccOpenLegs` set [US-120].
   it('closed PMCC with its legs still set offers no sell and reads its phase label', () => {
     render(
       <PositionDetailActions
         {...BASE_PROPS}
         strategyType="PMCC"
-        phase="WHEEL_COMPLETE"
+        phase="PMCC_CLOSED"
         pmccCoverage={LEAPS_ONLY}
       />
     )
-    expect(screen.getByText('Wheel Complete')).toBeInTheDocument()
+    expect(screen.getByText('PMCC Closed')).toBeInTheDocument()
     expect(screen.queryByText('LEAPS open · no short call')).not.toBeInTheDocument()
     expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
   })
@@ -498,18 +500,18 @@ describe('PMCC retire short call actions', () => {
     expect(BASE_PROPS.onClosePmccShortEarly).not.toHaveBeenCalled()
   })
 
-  // Stand-in for a closed PMCC, as above: its last short still set, nothing left to retire.
+  // A closed PMCC, as above: its last short still set, nothing left to retire.
   it('closed PMCC with its short still set offers neither retire action', () => {
     render(
       <PositionDetailActions
         {...BASE_PROPS}
         strategyType="PMCC"
-        phase="WHEEL_COMPLETE"
+        phase="PMCC_CLOSED"
         pmccCoverage={ONE_SHORT}
         pmccShortExpired
       />
     )
-    expect(screen.getByText('Wheel Complete')).toBeInTheDocument()
+    expect(screen.getByText('PMCC Closed')).toBeInTheDocument()
     PMCC_RETIRE_TEST_IDS.forEach((testId) =>
       expect(screen.queryByTestId(testId)).not.toBeInTheDocument()
     )
@@ -531,5 +533,123 @@ describe('PMCC retire short call actions', () => {
     PMCC_RETIRE_TEST_IDS.forEach((testId) =>
       expect(screen.queryByTestId(testId)).not.toBeInTheDocument()
     )
+  })
+})
+
+// [US-120] Close the PMCC by selling the LEAPS: offered only while the LEAPS is held alone
+describe('PMCC close position action', () => {
+  it('a LEAPS-only open PMCC offers "Close Position →" beside Roll LEAPS, and no Roll Short Call', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={LEAPS_ONLY}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Close Position →' })).toHaveAttribute(
+      'data-testid',
+      'close-pmcc-btn'
+    )
+    expect(screen.getByTestId('roll-pmcc-leaps-btn')).toBeInTheDocument()
+    expect(screen.queryByTestId('roll-pmcc-short-btn')).not.toBeInTheDocument()
+    expect(screen.getByText('LEAPS open · no short call')).toBeInTheDocument()
+    expect(screen.queryByText('LEAPS + short call open')).not.toBeInTheDocument()
+  })
+
+  it('calls onClosePmcc, and no other handler, when "Close Position →" is clicked', async () => {
+    const user = userEvent.setup()
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={LEAPS_ONLY}
+      />
+    )
+    await user.click(screen.getByTestId('close-pmcc-btn'))
+    expect(BASE_PROPS.onClosePmcc).toHaveBeenCalledOnce()
+    expect(BASE_PROPS.onRollPmccLeaps).not.toHaveBeenCalled()
+    expect(BASE_PROPS.onSellPmccShort).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a 1-contract short on 1 LEAPS contract', ONE_SHORT],
+    ['a 1-contract short on 3 LEAPS contracts', { leapsContracts: 3, shortContracts: [1] }]
+  ])('an open PMCC with %s offers no close; Roll Short Call is offered', (_case, coverage) => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={coverage}
+      />
+    )
+    expect(screen.getByTestId('roll-pmcc-short-btn')).toBeInTheDocument()
+    expect(screen.queryByTestId('close-pmcc-btn')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close Position →' })).not.toBeInTheDocument()
+  })
+
+  it('an open PMCC with no open LEAPS offers no close', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={null}
+      />
+    )
+    expect(screen.queryByTestId('close-pmcc-btn')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['its LEAPS still set', LEAPS_ONLY, false],
+    ['its last short still set and past expiration', ONE_SHORT, true]
+  ])(
+    'a closed PMCC with %s shows no button at all, only the PMCC Closed badge',
+    (_case, coverage, pmccShortExpired) => {
+      render(
+        <PositionDetailActions
+          {...BASE_PROPS}
+          strategyType="PMCC"
+          phase="PMCC_CLOSED"
+          pmccCoverage={coverage}
+          pmccShortExpired={pmccShortExpired}
+        />
+      )
+      expect(screen.getByText('PMCC Closed')).toBeInTheDocument()
+      expect(screen.queryAllByRole('button')).toHaveLength(0)
+    }
+  )
+
+  // The open control for the closed case above: the same legs on an open PMCC show buttons.
+  it('the same LEAPS on an open PMCC shows buttons', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={LEAPS_ONLY}
+      />
+    )
+    expect(screen.queryAllByRole('button')).toHaveLength(3)
+  })
+
+  it.each([
+    ['CSP_OPEN', ['roll-csp-btn', 'record-assignment-btn', 'record-expiration-btn']],
+    ['HOLDING_SHARES', ['open-covered-call-btn']],
+    ['CC_OPEN', ['roll-cc-btn', 'close-cc-early-btn', 'record-call-away-btn']],
+    ['WHEEL_COMPLETE', []]
+  ] as const)('a WHEEL in %s offers no close and keeps its own buttons', (phase, testIds) => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="WHEEL"
+        phase={phase}
+        pmccCoverage={LEAPS_ONLY}
+      />
+    )
+    expect(screen.queryByTestId('close-pmcc-btn')).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('button').map((b) => b.dataset.testid)).toEqual(testIds)
   })
 })

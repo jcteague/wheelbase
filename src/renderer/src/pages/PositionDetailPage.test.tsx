@@ -11,6 +11,7 @@ import {
   XYZ_UNRECORDED_TIMELINE
 } from '../components/position-cockpit/PmccLegTimeline.fixture'
 import { OPEN_LEAPS, OPEN_LEGS, OPEN_SHORT } from '../test-fixtures/pmcc-roll'
+import { XYZ_CLOSE_RESPONSE } from '../test-fixtures/pmcc-close'
 import {
   SELL_PMCC_ID,
   SOLD_RESPONSE,
@@ -232,6 +233,48 @@ vi.mock('../components/ClosePmccShortEarlySheet', () => ({
     >
       <button onClick={onSellNextShort}>sell next short from close</button>
       <button onClick={onClose}>close close-early sheet</button>
+    </div>
+  )
+}))
+
+// [US-120] Stand-in for the Close Position sheet: a dialog of the same name reporting what it
+// was opened with, whose button closes it.
+vi.mock('../components/ClosePmccSheet', () => ({
+  ClosePmccSheet: ({
+    positionId,
+    ticker,
+    leaps,
+    ledger,
+    timeline,
+    previousShortRetiredOn,
+    underlyingPrice,
+    today,
+    onClose
+  }: {
+    positionId: string
+    ticker: string
+    leaps: { strike: string }
+    ledger: { basisTotal: string }
+    timeline: { start: string; summary: { cycleCount: number } }
+    previousShortRetiredOn: string | null
+    underlyingPrice: string | null
+    today?: string
+    onClose: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label="Close Position"
+      data-position-id={positionId}
+      data-ticker={ticker}
+      data-leaps-strike={leaps.strike}
+      data-basis-total={ledger.basisTotal}
+      data-timeline-start={timeline.start}
+      data-cycle-count={timeline.summary.cycleCount}
+      data-fill-floor={previousShortRetiredOn ?? 'none'}
+      data-underlying={underlyingPrice ?? 'none'}
+      data-today={today ?? 'default'}
+    >
+      <button onClick={onClose}>close close-position sheet</button>
     </div>
   )
 }))
@@ -1576,13 +1619,12 @@ describe('PositionDetailPage — Sell Short Call', () => {
     expect(screen.queryByTestId('sell-pmcc-short-btn')).not.toBeInTheDocument()
   })
 
-  // Stand-in for a closed PMCC: US-120 adds `PMCC_CLOSED` and keeps `pmccOpenLegs` set. Until it
-  // lands, a non-`PMCC_OPEN` phase stands in; switch this to `PMCC_CLOSED` when it does.
+  // A closed PMCC keeps `pmccOpenLegs` set [US-120].
   it('a closed PMCC offers no Sell Short Call and renders no sheet, even with the slot set', async () => {
     const user = userEvent.setup()
     const closed: PositionDetail = {
       ...LEAPS_ONLY_DETAIL,
-      position: { ...LEAPS_ONLY_DETAIL.position, phase: 'WHEEL_COMPLETE' }
+      position: { ...LEAPS_ONLY_DETAIL.position, phase: 'PMCC_CLOSED' }
     }
     const { rerender } = renderPmcc(LEAPS_ONLY_DETAIL)
     await user.click(screen.getByTestId('sell-pmcc-short-btn'))
@@ -1722,6 +1764,125 @@ describe('PositionDetailPage — retire the short call', () => {
       expect(sellSheet()).toBeInTheDocument()
     }
   )
+})
+
+// ---------------------------------------------------------------------------
+// [US-120] Close Position — the header action, the sheet's context and the closed page
+// ---------------------------------------------------------------------------
+
+/** The LEAPS-only XYZ valued 2027-07-19: eight cycles, the last retired 2027-07-16. */
+const TO_CLOSE_DETAIL: PositionDetail = {
+  ...LEAPS_ONLY_DETAIL,
+  pmccTimeline: {
+    ...XYZ_TIMELINE,
+    valuationDate: '2027-07-19',
+    cycles: XYZ_TIMELINE.cycles.slice(0, 8),
+    summary: { ...XYZ_TIMELINE.summary, cycleCount: 8 }
+  }
+}
+
+/** The same PMCC as the close's refetch returns it: closed with the terminal snapshot. */
+const CLOSED_PMCC_DETAIL: PositionDetail = {
+  ...TO_CLOSE_DETAIL,
+  position: {
+    ...TO_CLOSE_DETAIL.position,
+    phase: 'PMCC_CLOSED',
+    status: 'CLOSED',
+    closedDate: '2027-07-19'
+  },
+  legs: [XYZ_LEAPS, XYZ_CLOSE_RESPONSE.leg],
+  costBasisSnapshot: XYZ_CLOSE_RESPONSE.costBasisSnapshot,
+  allSnapshots: [XYZ_CLOSE_RESPONSE.costBasisSnapshot]
+}
+
+const closePositionSheet = (): HTMLElement | null =>
+  screen.queryByRole('dialog', { name: 'Close Position' })
+
+describe('PositionDetailPage — Close Position', () => {
+  beforeEach(() => {
+    mockStockQuotes({
+      XYZ: {
+        price: '103.10',
+        bid: '103.05',
+        ask: '103.15',
+        prevClose: '102.40',
+        volume: 0,
+        timestamp: '2027-07-19T15:59:00.000Z'
+      }
+    })
+  })
+
+  it("opens the sheet on the held LEAPS, the ledger, the timeline, the server's fill floor and the valuation day", async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_CLOSE_DETAIL)
+    expect(closePositionSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Close Position →' }))
+
+    const sheet = screen.getByRole('dialog', { name: 'Close Position' })
+    expect(sheet).toHaveAttribute('data-position-id', 'pmcc-xyz')
+    expect(sheet).toHaveAttribute('data-ticker', 'XYZ')
+    expect(sheet).toHaveAttribute('data-leaps-strike', '85.0000')
+    expect(sheet).toHaveAttribute('data-basis-total', '850.0000')
+    expect(sheet).toHaveAttribute('data-timeline-start', '2026-09-14')
+    expect(sheet).toHaveAttribute('data-cycle-count', '8')
+    expect(sheet).toHaveAttribute('data-fill-floor', '2027-07-16')
+    expect(sheet).toHaveAttribute('data-underlying', '103.10')
+    expect(sheet).toHaveAttribute('data-today', '2027-07-19')
+  })
+
+  it('blurs the content while open, and closing it clears it', async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_CLOSE_DETAIL)
+    const detail = screen.getByTestId('position-detail')
+
+    await user.click(screen.getByTestId('close-pmcc-btn'))
+    expect(detail).toHaveStyle({ filter: 'blur(1.5px)', opacity: '0.35', pointerEvents: 'none' })
+
+    await user.click(screen.getByText('close close-position sheet'))
+    expect(closePositionSheet()).not.toBeInTheDocument()
+    expect(detail).not.toHaveStyle({ filter: 'blur(1.5px)' })
+  })
+
+  it('opening it closes an open Roll LEAPS sheet', async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_CLOSE_DETAIL)
+    await user.click(screen.getByTestId('roll-pmcc-leaps-btn'))
+    expect(screen.getByRole('dialog', { name: 'Roll LEAPS' })).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('close-pmcc-btn'))
+
+    expect(closePositionSheet()).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Roll LEAPS' })).not.toBeInTheDocument()
+  })
+
+  it('stays on its success view once the refetched position is closed, with no header action left', async () => {
+    const user = userEvent.setup()
+    const { rerender } = renderPmcc(TO_CLOSE_DETAIL)
+    await user.click(screen.getByTestId('close-pmcc-btn'))
+
+    mockPmccDetail(CLOSED_PMCC_DETAIL)
+    rerender(<PositionDetailPage />)
+
+    expect(closePositionSheet()).toHaveAttribute('data-today', '2027-07-19')
+    expect(screen.queryByTestId('close-pmcc-btn')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('roll-pmcc-leaps-btn')).not.toBeInTheDocument()
+  })
+
+  it('offers no Close Position while a short call is open', () => {
+    renderPmcc(SHORT_OPEN_DETAIL)
+    expect(screen.getByRole('button', { name: 'Roll Short Call →' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close Position →' })).not.toBeInTheDocument()
+  })
+
+  it('a closed PMCC shows no header actions, the PMCC Closed badge and the final P&L banner', () => {
+    renderPmcc(CLOSED_PMCC_DETAIL)
+    expect(screen.getByText('PMCC Closed')).toBeInTheDocument()
+    expect(screen.queryAllByRole('button', { name: /→$/ })).toHaveLength(0)
+    expect(screen.getByTestId('position-closed-banner')).toHaveTextContent(
+      /^Closed on 2027-07-19 · Final P&L \+\$1,560\.00$/
+    )
+  })
 })
 
 // ---------------------------------------------------------------------------

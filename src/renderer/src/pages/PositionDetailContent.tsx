@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js'
 import type { OptionSnapshot } from '../api/market-data'
 import type { PositionDetail } from '../api/positions'
 import { CloseCspForm } from '../components/CloseCspForm'
@@ -5,6 +6,7 @@ import { PositionAlertOverridesForm } from '../components/PositionAlertOverrides
 import { Caption } from '../components/ui/Caption'
 import { SectionCard } from '../components/ui/SectionCard'
 import { PositionCockpit } from '../components/position-cockpit/PositionCockpit'
+import { signedMoneyGrouped } from '../lib/money-format'
 
 const DETAIL_OVERLAY_STYLE: React.CSSProperties = {
   filter: 'blur(1.5px)',
@@ -28,6 +30,44 @@ function NoteBlock({ label, text }: { label: string; text: string }): React.JSX.
         <Caption>{label}</Caption>
       </div>
       <div className="font-wb-mono text-sm text-wb-text-primary">{text}</div>
+    </div>
+  )
+}
+
+/** [US-120] A closed PMCC's realized result, from its latest (terminal) snapshot; the wheel's
+ *  banner states no figure. */
+function pmccFinalPnl({ position, costBasisSnapshot }: PositionDetail): string | null {
+  if (position.strategyType !== 'PMCC') return null
+  return costBasisSnapshot?.finalPnl ?? null
+}
+
+function ClosedBanner({
+  closedDate,
+  finalPnl
+}: {
+  closedDate: string
+  finalPnl: string | null
+}): React.JSX.Element {
+  const loss = finalPnl !== null && new Decimal(finalPnl).lt(0)
+  return (
+    <div
+      data-testid="position-closed-banner"
+      className={`py-2.5 px-4 rounded-md border text-wb-text-secondary text-sm font-wb-mono ${
+        loss ? 'bg-wb-red-dim border-wb-red/25' : 'bg-wb-green-dim border-wb-green-border'
+      }`}
+    >
+      Closed on {closedDate}
+      {finalPnl !== null && (
+        <>
+          {' · Final P&L '}
+          <span
+            data-testid="position-closed-final-pnl"
+            className={loss ? 'text-wb-red' : 'text-wb-green'}
+          >
+            {signedMoneyGrouped(finalPnl)}
+          </span>
+        </>
+      )}
     </div>
   )
 }
@@ -72,9 +112,7 @@ export function PositionDetailContent({
       )}
 
       {position.phase !== 'CSP_OPEN' && position.closedDate && (
-        <div className="py-2.5 px-4 rounded-md bg-wb-green-dim border border-wb-green-border text-wb-text-secondary text-sm font-wb-mono">
-          Closed on {position.closedDate}
-        </div>
+        <ClosedBanner closedDate={position.closedDate} finalPnl={pmccFinalPnl(detail)} />
       )}
 
       {position.phase === 'CSP_OPEN' && activeLeg && (

@@ -250,6 +250,18 @@ export async function closePmccShortEarly(
   return result
 }
 
+export type ClosePmccPayload = IpcPayload<'closePmcc'>
+
+export type ClosePmccResponse = IpcSuccess<'closePmcc'>
+
+export async function closePmcc(payload: ClosePmccPayload): Promise<ClosePmccResponse> {
+  const result = await window.api.closePmcc(payload)
+  if (!result.ok) {
+    throwMappedIpcErrors(result.errors)
+  }
+  return result
+}
+
 export type SaveAlertOverridesPayload = IpcPayload<'saveAlertOverrides'>
 
 export type SaveAlertOverridesResponse = IpcSuccess<'saveAlertOverrides'>
