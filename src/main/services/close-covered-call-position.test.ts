@@ -5,6 +5,7 @@ import { assignCspPosition } from './assign-csp-position'
 import { closeCoveredCallPosition } from './close-covered-call-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { createPosition } from './positions'
+import { rollCcPosition } from './roll-cc-position'
 
 const CC_STRIKE = 182
 const CC_PREMIUM = 2.3
@@ -262,5 +263,67 @@ describe('closeCoveredCallPosition', () => {
       expect((err as ValidationError).field).toBe('fillDate')
       expect((err as ValidationError).code).toBe('close_date_after_expiration')
     }
+  })
+})
+
+describe('[US-126] closeCoveredCallPosition — after the covered call was rolled', () => {
+  const ROLL_DATE = isoDate(10)
+
+  // Roll the $182 call up and out to $185 at a new 2.75 premium.
+  function rollCallUpAndOut(db: ReturnType<typeof makeTestDb>, positionId: string): string {
+    const newExpiration = isoDate(90)
+    rollCcPosition(db, positionId, {
+      positionId,
+      costToClosePerContract: 1,
+      newPremiumPerContract: 2.75,
+      newStrike: 185,
+      newExpiration,
+      fillDate: ROLL_DATE
+    })
+    return newExpiration
+  }
+
+  it('buys back the rolled call: its strike and expiration go on the CC_CLOSE leg', () => {
+    const db = makeTestDb()
+    const { position } = makeCcOpenPosition(db)
+    const rolledExpiration = rollCallUpAndOut(db, position.id)
+
+    const result = closeCoveredCallPosition(db, position.id, {
+      positionId: position.id,
+      closePricePerContract: 1,
+      fillDate: isoDate(70)
+    })
+
+    expect(result.position.phase).toBe('HOLDING_SHARES')
+    expect(result.leg.strike).toBe('185.0000')
+    expect(result.leg.expiration).toBe(rolledExpiration)
+  })
+
+  it('measures the leg P&L from the rolled premium: (2.75 - 1.00) × 100 = 175.00', () => {
+    const db = makeTestDb()
+    const { position } = makeCcOpenPosition(db)
+    rollCallUpAndOut(db, position.id)
+
+    const result = closeCoveredCallPosition(db, position.id, {
+      positionId: position.id,
+      closePricePerContract: 1,
+      fillDate: ROLL_DATE
+    })
+
+    expect(result.ccLegPnl).toBe('175.0000')
+  })
+
+  it('rejects a close dated before the roll', () => {
+    const db = makeTestDb()
+    const { position } = makeCcOpenPosition(db)
+    rollCallUpAndOut(db, position.id)
+
+    expect(() =>
+      closeCoveredCallPosition(db, position.id, {
+        positionId: position.id,
+        closePricePerContract: 1,
+        fillDate: isoDate(5)
+      })
+    ).toThrow(expect.objectContaining({ code: 'close_date_before_open' }))
   })
 })

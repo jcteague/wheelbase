@@ -4,6 +4,7 @@ import { isoDate, makeTestDb } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { recordCallAwayPosition } from './record-call-away-position'
+import { rollCcPosition } from './roll-cc-position'
 import { createPosition } from './positions'
 
 const CC_STRIKE = 182
@@ -230,5 +231,42 @@ describe('recordCallAwayPosition', () => {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).code).toBe('no_cc_open_leg')
     }
+  })
+})
+
+describe('[US-126] recordCallAwayPosition — after the covered call was rolled', () => {
+  // Roll the $182 call up and out to $185 for a 1.75 net credit: basis 174.20 → 172.45.
+  function rollCallUpAndOut(db: ReturnType<typeof makeTestDb>, positionId: string): string {
+    const newExpiration = isoDate(90)
+    rollCcPosition(db, positionId, {
+      positionId,
+      costToClosePerContract: 1,
+      newPremiumPerContract: 2.75,
+      newStrike: 185,
+      newExpiration,
+      fillDate: isoDate(10)
+    })
+    return newExpiration
+  }
+
+  it('calls the shares away at the rolled strike on the rolled expiration', () => {
+    const db = makeTestDb()
+    const { positionId } = makeCcOpenPosition(db)
+    const rolledExpiration = rollCallUpAndOut(db, positionId)
+
+    const result = recordCallAwayPosition(db, positionId, { positionId })
+
+    expect(result.leg.strike).toBe('185.0000')
+    expect(result.leg.fillPrice).toBe('185.0000')
+    expect(result.leg.fillDate).toBe(rolledExpiration)
+    expect(result.position.closedDate).toBe(rolledExpiration)
+  })
+
+  it('books the final P&L against the rolled strike: (185 - 172.45) × 100 = 1,255.00', () => {
+    const db = makeTestDb()
+    const { positionId } = makeCcOpenPosition(db)
+    rollCallUpAndOut(db, positionId)
+
+    expect(recordCallAwayPosition(db, positionId, { positionId }).finalPnl).toBe('1255.0000')
   })
 })

@@ -7,6 +7,7 @@ import { deriveRunningBasis } from '../../renderer/src/lib/deriveRunningBasis'
 import { makeTestDb } from '../test-utils'
 import { getPosition } from './get-position'
 import { listPositions } from './positions'
+import { recordCallAwayPosition } from './record-call-away-position'
 import { rollCcPosition } from './roll-cc-position'
 import { recordAaplWheelThroughCcOpen } from './test-fixtures/wheel-chain'
 
@@ -58,6 +59,12 @@ const runningBasis = (db: Database.Database, positionId: string): Array<string |
 const triggers = (db: Database.Database, positionId: string): string[] =>
   getPosition(db, positionId)!.allSnapshots.map((s) => s.triggerEvent)
 
+const callAway = (db: Database.Database, positionId: string): string | null => {
+  vi.setSystemTime(at(5, 21, 16, 30))
+  recordCallAwayPosition(db, positionId, { positionId })
+  return getPosition(db, positionId)!.costBasisSnapshot!.finalPnl
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
 })
@@ -85,6 +92,13 @@ describe('a wheel roll recorded a day late (§ 5.6)', () => {
       effectiveCostBasis: '172.4000',
       premiumCollected: '760.0000'
     })
+  })
+
+  it('is the basis the call-away builds on: $1,260.00, not $1,080.00', () => {
+    const db = makeTestDb()
+    const positionId = recordRollADayLate(db)
+
+    expect(callAway(db, positionId)).toBe('1260.0000')
   })
 
   it('stays in trade-date then recording order in the history and the running basis', () => {
@@ -120,5 +134,6 @@ describe('wheel entries recorded in date order, each on its own day (§ 5.7)', (
       null,
       '172.4000'
     ])
+    expect(callAway(db, positionId)).toBe('1260.0000')
   })
 })

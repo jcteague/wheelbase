@@ -6,6 +6,7 @@ import { ValidationError, closeCoveredCall } from '../core/lifecycle'
 import { localToday } from '../dates'
 import { logger } from '../logger'
 import type { CloseCcPayload, CloseCcPositionResult } from '../schemas'
+import { openCoveredCallLeg } from './covered-call-leg'
 import { getPosition } from './get-position'
 
 export function closeCoveredCallPosition(
@@ -31,8 +32,7 @@ export function closeCoveredCallPosition(
     throw new ValidationError('__phase__', 'invalid_phase', 'No open covered call on this position')
   }
 
-  const ccOpenLeg =
-    positionDetail.activeLeg?.legRole === 'CC_OPEN' ? positionDetail.activeLeg : null
+  const ccOpenLeg = openCoveredCallLeg(positionDetail.activeLeg)
 
   if (!ccOpenLeg) {
     throw new ValidationError('__root__', 'no_cc_open_leg', 'Position has no open covered call leg')
