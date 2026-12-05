@@ -6,17 +6,12 @@ import { recordCallAway, ValidationError } from '../core/lifecycle'
 import { makeSnapshotAt } from '../dates'
 import { logger } from '../logger'
 import type { RecordCallAwayPayload, RecordCallAwayResult } from '../schemas'
+import { openCoveredCallLeg } from '../../shared/covered-call-leg'
 import { getPosition } from './get-position'
 
 const CALL_AWAY_PHASE = 'WHEEL_COMPLETE' as const
 const CLOSED_STATUS = 'CLOSED' as const
 const ZERO_PREMIUM = '0.0000' as const
-
-function getCcOpenLeg(
-  positionDetail: NonNullable<ReturnType<typeof getPosition>>
-): NonNullable<ReturnType<typeof getPosition>>['activeLeg'] {
-  return positionDetail.activeLeg?.legRole === 'CC_OPEN' ? positionDetail.activeLeg : null
-}
 
 export function recordCallAwayPosition(
   db: Database.Database,
@@ -33,7 +28,7 @@ export function recordCallAwayPosition(
     throw new ValidationError('positionId', 'not_found', 'Position not found')
   }
 
-  const ccOpenLeg = getCcOpenLeg(positionDetail)
+  const ccOpenLeg = openCoveredCallLeg(positionDetail.activeLeg)
   const fillDate = ccOpenLeg?.expiration ?? positionDetail.position.openedDate
 
   recordCallAway({

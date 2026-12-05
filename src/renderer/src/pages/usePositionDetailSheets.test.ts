@@ -240,7 +240,7 @@ describe('usePositionDetailSheets — covered-call sheets', () => {
     expect(result.current.callAwayCtx).toBeNull()
   })
 
-  it('falls back to an active CC_OPEN leg missing from the leg list', () => {
+  it('reads the active CC_OPEN leg even when the leg list lacks it', () => {
     const result = hookFor({ ...CC_DETAIL, legs: [CSP_LEG, ASSIGN_LEG] })
     act(() => result.current.handleCloseCcEarly())
     expect(result.current.closeCcCtx).toMatchObject({ strike: '182.0000', contracts: 2 })
@@ -308,6 +308,103 @@ const LEAPS_ROLL_RESPONSE: RollPmccLeapsResponse = {
   }),
   leapsRollNumber: 1
 }
+
+describe('[US-126] usePositionDetailSheets — covered-call sheets read the call that is open now', () => {
+  const ROLL_FROM_CC = leg({
+    id: 'leg-5',
+    legRole: 'ROLL_FROM',
+    action: 'BUY',
+    instrumentType: 'CALL',
+    strike: '182.0000',
+    expiration: '2026-05-15',
+    contracts: 2,
+    premiumPerContract: '1.0000',
+    fillDate: '2026-05-01'
+  })
+  const ROLL_TO_CC = leg({
+    id: 'leg-6',
+    legRole: 'ROLL_TO',
+    instrumentType: 'CALL',
+    strike: '185.0000',
+    expiration: '2026-06-19',
+    contracts: 2,
+    premiumPerContract: '2.7500',
+    fillDate: '2026-05-01'
+  })
+  const ROLLED_CC_DETAIL: PositionDetail = {
+    ...CC_DETAIL,
+    activeLeg: ROLL_TO_CC,
+    legs: [CSP_LEG, ASSIGN_LEG, CC_LEG, ROLL_FROM_CC, ROLL_TO_CC]
+  }
+
+  it('close-early opens on the rolled call, not the call it replaced', () => {
+    const result = hookFor(ROLLED_CC_DETAIL)
+
+    act(() => result.current.handleCloseCcEarly())
+
+    expect(result.current.closeCcCtx).toEqual({
+      contracts: 2,
+      openPremium: '2.7500',
+      ccOpenFillDate: '2026-05-01',
+      ccExpiration: '2026-06-19',
+      strike: '185.0000',
+      basisPerShare: '177.5000'
+    })
+  })
+
+  it('call-away opens on the rolled strike and expiration', () => {
+    const result = hookFor(ROLLED_CC_DETAIL)
+
+    act(() => result.current.handleRecordCallAway())
+
+    expect(result.current.callAwayCtx).toMatchObject({
+      ccStrike: '185.0000',
+      ccExpiration: '2026-06-19'
+    })
+  })
+
+  it('reads the second covered call after the first was closed early', () => {
+    const closedFirstCall = leg({
+      id: 'leg-7',
+      legRole: 'CC_CLOSE',
+      action: 'BUY',
+      instrumentType: 'CALL',
+      strike: '182.0000',
+      expiration: '2026-05-15',
+      contracts: 2,
+      premiumPerContract: '0.5000',
+      fillDate: '2026-05-01'
+    })
+    const secondCall = leg({ ...CC_LEG, id: 'leg-8', strike: '190.0000', fillDate: '2026-05-04' })
+    const result = hookFor({
+      ...CC_DETAIL,
+      activeLeg: secondCall,
+      legs: [CSP_LEG, ASSIGN_LEG, CC_LEG, closedFirstCall, secondCall]
+    })
+
+    act(() => result.current.handleRecordCallAway())
+
+    expect(result.current.callAwayCtx).toMatchObject({ ccStrike: '190.0000' })
+  })
+
+  it('stays closed once the only covered call was closed early', () => {
+    const result = hookFor({ ...HOLDING_DETAIL, legs: [CSP_LEG, ASSIGN_LEG, CC_LEG] })
+
+    act(() => result.current.handleCloseCcEarly())
+    act(() => result.current.handleRecordCallAway())
+
+    expect(result.current.closeCcCtx).toBeNull()
+    expect(result.current.callAwayCtx).toBeNull()
+  })
+
+  it('stays closed while the active leg is a rolled CSP', () => {
+    const result = hookFor({ ...CSP_DETAIL, activeLeg: ROLL_TO_LEG, legs: [CSP_LEG, ROLL_TO_LEG] })
+
+    act(() => result.current.handleCloseCcEarly())
+
+    expect(result.current.closeCcCtx).toBeNull()
+  })
+})
 
 describe('usePositionDetailSheets — roll sheets', () => {
   it.each([

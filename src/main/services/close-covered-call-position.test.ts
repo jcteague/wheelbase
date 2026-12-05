@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
 import { isoDate, makeTestDb } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { closeCoveredCallPosition } from './close-covered-call-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { createPosition } from './positions'
+import { rollCcPosition } from './roll-cc-position'
 
 const CC_STRIKE = 182
 const CC_PREMIUM = 2.3
@@ -262,5 +263,81 @@ describe('closeCoveredCallPosition', () => {
       expect((err as ValidationError).field).toBe('fillDate')
       expect((err as ValidationError).code).toBe('close_date_after_expiration')
     }
+  })
+})
+
+describe('[US-126] closeCoveredCallPosition — after the covered call was rolled', () => {
+  // The $182 call sold 2027-03-01 (expiring 2027-04-30) is rolled on 2027-03-11 up and out to the
+  // $185 expiring 2027-05-28 for 1.00 to close and a new 2.75 premium: basis 174.20 → 172.45.
+  const ROLL_DATE = '2027-03-11'
+  const ROLLED_EXPIRATION = '2027-05-28'
+
+  const at = (iso: string, hour: number): Date => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d, hour, 0)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(at('2027-03-01', 10))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function rolledCallPosition(db: ReturnType<typeof makeTestDb>): string {
+    const positionId = makeCcOpenPosition(db).position.id
+    vi.setSystemTime(at(ROLL_DATE, 11))
+    rollCcPosition(db, positionId, {
+      positionId,
+      costToClosePerContract: 1,
+      newPremiumPerContract: 2.75,
+      newStrike: 185,
+      newExpiration: ROLLED_EXPIRATION,
+      fillDate: ROLL_DATE
+    })
+    return positionId
+  }
+
+  function closeOn(
+    db: ReturnType<typeof makeTestDb>,
+    positionId: string,
+    fillDate: string
+  ): ReturnType<typeof closeCoveredCallPosition> {
+    vi.setSystemTime(at(fillDate, 15))
+    return closeCoveredCallPosition(db, positionId, {
+      positionId,
+      closePricePerContract: 1,
+      fillDate
+    })
+  }
+
+  it('buys back the rolled call: its strike and expiration go on the CC_CLOSE leg', () => {
+    const db = makeTestDb()
+    const positionId = rolledCallPosition(db)
+
+    // After the replaced call's 2027-04-30 expiration, before the rolled call's.
+    const result = closeOn(db, positionId, '2027-05-10')
+
+    expect(result.position.phase).toBe('HOLDING_SHARES')
+    expect(result.leg.strike).toBe('185.0000')
+    expect(result.leg.expiration).toBe(ROLLED_EXPIRATION)
+  })
+
+  it('measures the leg P&L from the rolled premium: (2.75 - 1.00) × 100 = 175.00', () => {
+    const db = makeTestDb()
+    const positionId = rolledCallPosition(db)
+
+    expect(closeOn(db, positionId, ROLL_DATE).ccLegPnl).toBe('175.0000')
+  })
+
+  it('rejects a close dated before the roll', () => {
+    const db = makeTestDb()
+    const positionId = rolledCallPosition(db)
+
+    expect(() => closeOn(db, positionId, '2027-03-05')).toThrow(
+      expect.objectContaining({ code: 'close_date_before_open' })
+    )
   })
 })
