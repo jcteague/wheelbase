@@ -3,8 +3,9 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
-import { addDays, format, isAfter, isBefore, max, parseISO } from 'date-fns'
+import { addDays, format, isAfter, isBefore, max, min, parseISO } from 'date-fns'
 import {
+  pmccAssignmentIssues,
   pmccCrossLegIssues,
   pmccFillDateFloor,
   pmccLeapsCloseIssues,
@@ -15,6 +16,8 @@ import {
   SHORT_NOT_BEFORE_LONG,
   shortExpiresBeforeLeaps,
   shortStrikeAboveLeaps,
+  type PmccAssignmentField,
+  type PmccAssignmentValues,
   type PmccCrossLegValues,
   type PmccIssue,
   type PmccLeapsCloseField,
@@ -559,6 +562,138 @@ describe('pmccLeapsCloseIssues — floor message', () => {
           values.floor.kind === 'previousShort' ? 'before_short_retired' : 'before_leaps_open'
         )
         expect(issue.message.endsWith(`(${values.floor.date})`)).toBe(true)
+      })
+    )
+  })
+})
+
+// [US-111] Recording the assignment of the open short call.
+
+const SETTLEMENTS = ['EXERCISE', 'SELL_AND_COVER', 'COVER_AND_KEEP'] as const
+
+const ASSIGNMENT_FIELDS: readonly PmccAssignmentField[] = [
+  'assignmentDate',
+  'settlementDate',
+  'salePricePerShare',
+  'sharePricePerShare',
+  'leapsFees',
+  'shareFees',
+  'settlement'
+]
+
+// The short is sold on a day, expires up to 60 days on, and today, the last trade, the
+// assignment and the settlement all fall in a 120-day window around the sale, so every date rule
+// holds in most draws and breaks in some. Prices and fees are mostly valid.
+const assignment: fc.Arbitrary<PmccAssignmentValues> = fc
+  .record({
+    settlement: fc.constantFrom(...SETTLEMENTS),
+    soldOn: isoDay,
+    life: fc.integer({ min: 1, max: 60 }),
+    todayAfterSale: fc.integer({ min: 0, max: 90 }),
+    lastTradeAfterSale: fc.integer({ min: 0, max: 30 }),
+    assignmentAfterSale: fc.integer({ min: -10, max: 100 }),
+    settlementAfterAssignment: fc.integer({ min: -5, max: 10 }),
+    shortContracts: fc.integer({ min: 1, max: 5 }),
+    leapsContracts: fc.integer({ min: 1, max: 5 }),
+    salePricePerShare: fc.oneof(
+      { arbitrary: positiveMoney(100), weight: 3 },
+      { arbitrary: nonPositiveMoney(100), weight: 1 }
+    ),
+    sharePricePerShare: fc.oneof(
+      { arbitrary: positiveMoney(500), weight: 3 },
+      { arbitrary: nonPositiveMoney(500), weight: 1 }
+    ),
+    leapsFees: fc.oneof(
+      { arbitrary: nonNegativeMoney(10), weight: 3 },
+      { arbitrary: nonPositiveMoney(10), weight: 1 }
+    ),
+    shareFees: fc.oneof(
+      { arbitrary: nonNegativeMoney(10), weight: 3 },
+      { arbitrary: nonPositiveMoney(10), weight: 1 }
+    )
+  })
+  .map((draw) => {
+    const assignmentDate = shiftDay(draw.soldOn, draw.assignmentAfterSale)
+    return {
+      settlement: draw.settlement,
+      openShort: {
+        strike: '118.0000',
+        expiration: shiftDay(draw.soldOn, draw.life),
+        contracts: draw.shortContracts,
+        fillDate: draw.soldOn
+      },
+      leapsContracts: draw.leapsContracts,
+      lastTradeDate: shiftDay(draw.soldOn, draw.lastTradeAfterSale),
+      today: shiftDay(draw.soldOn, draw.todayAfterSale),
+      assignmentDate,
+      settlementDate: shiftDay(assignmentDate, draw.settlementAfterAssignment),
+      salePricePerShare: draw.salePricePerShare,
+      sharePricePerShare: draw.sharePricePerShare,
+      leapsFees: draw.leapsFees,
+      shareFees: draw.shareFees
+    }
+  })
+
+// The short call's sale as the last recorded trade, so the exercise's last-trade floor on the
+// assignment date coincides with the sale floor and adds no assignment-date issue of its own.
+const assignmentSoldLast = assignment.map((values) => ({
+  ...values,
+  lastTradeDate: values.openShort.fillDate
+}))
+
+const fieldIssues = (
+  values: PmccAssignmentValues,
+  field: PmccAssignmentField
+): PmccIssue<PmccAssignmentField>[] =>
+  pmccAssignmentIssues(values).filter((issue) => issue.field === field)
+
+describe('pmccAssignmentIssues — assignment window', () => {
+  it('reports an assignment-date issue iff the date is outside [sale, min(expiration, today)]', () => {
+    fc.assert(
+      fc.property(assignmentSoldLast, (values) => {
+        const assigned = parseISO(values.assignmentDate)
+        const ceiling = min([parseISO(values.openShort.expiration), parseISO(values.today)])
+        const outside =
+          isBefore(assigned, parseISO(values.openShort.fillDate)) || isAfter(assigned, ceiling)
+        expect(fieldIssues(values, 'assignmentDate').length > 0).toBe(outside)
+      })
+    )
+  })
+})
+
+describe('pmccAssignmentIssues — fields', () => {
+  it('reports every issue on a field of PmccAssignmentField, at most once per field', () => {
+    fc.assert(
+      fc.property(assignment, (values) => {
+        const fields = pmccAssignmentIssues(values).map(({ field }) => field)
+        for (const field of fields) expect(ASSIGNMENT_FIELDS).toContain(field)
+        expect(new Set(fields).size).toBe(fields.length)
+      })
+    )
+  })
+})
+
+describe('pmccAssignmentIssues — settlement independence', () => {
+  it('reports the same assignment-date issues whichever way the short is settled', () => {
+    fc.assert(
+      fc.property(assignmentSoldLast, (values) => {
+        const [first, ...rest] = SETTLEMENTS.map((settlement) =>
+          fieldIssues({ ...values, settlement }, 'assignmentDate')
+        )
+        for (const other of rest) expect(other).toEqual(first)
+      })
+    )
+  })
+})
+
+describe('pmccAssignmentIssues — contract rule', () => {
+  it('reports a contract issue iff an exercise’s LEAPS count differs from the short’s', () => {
+    fc.assert(
+      fc.property(assignment, (values) => {
+        const mismatched = values.leapsContracts !== values.openShort.contracts
+        expect(fieldIssues(values, 'settlement').length > 0).toBe(
+          values.settlement === 'EXERCISE' && mismatched
+        )
       })
     )
   })

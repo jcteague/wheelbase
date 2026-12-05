@@ -2,6 +2,10 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { PmccRetiredCycle } from './core/pmcc-cycle'
 import {
   AssignCspPayloadSchema,
+  PMCC_ASSIGNMENT_SETTLEMENT,
+  PmccAssignmentSettlement,
+  PmccTriggerEvent,
+  type PmccTerminalTriggerEvent,
   ClosePmccShortPayloadSchema,
   CollectIvrNowBatchSchema,
   CreatePmccPositionPayloadSchema,
@@ -17,6 +21,7 @@ import {
   SetStockQuoteTickersPayloadSchema,
   WatchlistEntryPayloadSchema,
   WatchlistRemovePayloadSchema,
+  type AssignPmccShortPositionResult,
   type ClosePmccShortResult,
   type ExpirePmccShortResult,
   type SellPmccShortResult,
@@ -862,5 +867,66 @@ describe('SavePmccScreeningCriteriaPayloadSchema', () => {
       longDteMin: 40
     })
     expect(result.data).toMatchObject({ longDteMin: 40, shortDteMax: 45 })
+  })
+})
+
+describe('PmccTriggerEvent — assignment triggers', () => {
+  it.each(['PMCC_ASSIGNMENT_CLOSED', 'PMCC_SHORT_ASSIGNED'] as const)(
+    'contains %s exactly once',
+    (trigger) => {
+      expect(PmccTriggerEvent.options.filter((t) => t === trigger)).toHaveLength(1)
+    }
+  )
+
+  it('makes both closing triggers terminal', () => {
+    expectTypeOf<PmccTerminalTriggerEvent>().toEqualTypeOf<
+      'PMCC_LEAPS_CLOSED' | 'PMCC_ASSIGNMENT_CLOSED'
+    >()
+  })
+})
+
+describe('PMCC_ASSIGNMENT_SETTLEMENT', () => {
+  it('names the three settlements', () => {
+    expect(PmccAssignmentSettlement.options).toEqual([
+      'EXERCISE',
+      'SELL_AND_COVER',
+      'COVER_AND_KEEP'
+    ])
+  })
+
+  it('closes the position when the LEAPS is exercised', () => {
+    expect(PMCC_ASSIGNMENT_SETTLEMENT.EXERCISE).toEqual({
+      closes: true,
+      phase: 'PMCC_CLOSED',
+      triggerEvent: 'PMCC_ASSIGNMENT_CLOSED',
+      leapsRole: 'LEAPS_EXERCISED'
+    })
+  })
+
+  it('closes the position when the LEAPS is sold and shares are bought', () => {
+    expect(PMCC_ASSIGNMENT_SETTLEMENT.SELL_AND_COVER).toEqual({
+      closes: true,
+      phase: 'PMCC_CLOSED',
+      triggerEvent: 'PMCC_ASSIGNMENT_CLOSED',
+      leapsRole: 'LEAPS_CLOSE'
+    })
+  })
+
+  it('keeps the position open when the trader covers and keeps the LEAPS', () => {
+    expect(PMCC_ASSIGNMENT_SETTLEMENT.COVER_AND_KEEP).toEqual({
+      closes: false,
+      phase: 'PMCC_OPEN',
+      triggerEvent: 'PMCC_SHORT_ASSIGNED',
+      leapsRole: null
+    })
+  })
+})
+
+describe('AssignPmccShortPositionResult', () => {
+  it('narrowing on the settlement narrows the figures with it', () => {
+    type Exercised = Extract<AssignPmccShortPositionResult, { settlement: 'EXERCISE' }>
+    type Sold = Extract<AssignPmccShortPositionResult, { settlement: 'SELL_AND_COVER' }>
+    expectTypeOf<Exercised['figures']['settlement']>().toEqualTypeOf<'EXERCISE'>()
+    expectTypeOf<Sold['figures']['settlement']>().toEqualTypeOf<'SELL_AND_COVER'>()
   })
 })

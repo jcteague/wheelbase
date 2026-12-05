@@ -5,8 +5,10 @@ import fc from 'fast-check'
 import Decimal from 'decimal.js'
 import { addDays, format, isAfter, parseISO } from 'date-fns'
 import { calculateCspClose } from './costbasis'
+import { PMCC_ASSIGNMENT_SETTLEMENT, PmccAssignmentSettlement } from '../schemas'
 import {
   ValidationError,
+  assignPmccShort,
   closeCoveredCall,
   closeCsp,
   closePmccLeaps,
@@ -26,6 +28,7 @@ import {
   sellPmccShort
 } from './lifecycle'
 import type {
+  AssignPmccShortInput,
   ClosePmccLeapsInput,
   ClosePmccShortEarlyInput,
   OpenPmccInput,
@@ -35,6 +38,8 @@ import type {
   SellPmccShortInput
 } from './lifecycle'
 import {
+  pmccAssignmentIssues,
+  pmccClosingDate,
   pmccCrossLegIssues,
   pmccLeapsCloseIssues,
   pmccShortCloseIssues,
@@ -227,6 +232,21 @@ describe('phase guards', () => {
           fillDate: DAY,
           floor: { kind: 'leaps', date: '2025-06-01' },
           today: DAY
+        })
+    },
+    {
+      name: 'assignPmccShort',
+      requiredPhase: 'PMCC_OPEN',
+      run: (currentPhase) =>
+        assignPmccShort({
+          currentPhase,
+          settlement: 'EXERCISE',
+          openShort: { strike: '100', expiration: DAY, fillDate: '2025-12-15', contracts: 1 },
+          leapsContracts: 1,
+          lastTradeDate: '2025-12-15',
+          today: DAY,
+          assignmentDate: DAY,
+          settlementDate: DAY
         })
     }
   ]
@@ -1489,6 +1509,131 @@ describe('closePmccLeaps', () => {
           const error = validationErrorOf(() => closePmccLeaps(sale))
           expect({ field: error.field, code: error.code, message: error.message }).toEqual(first)
         }
+      })
+    )
+  })
+})
+
+describe('assignPmccShort', () => {
+  const shift = (day: string, days: number): string =>
+    format(addDays(parseISO(day), days), 'yyyy-MM-dd')
+
+  // A day offset inside [lo, hi] in most draws, else 1–5 days past either end.
+  const offsetAround = (lo: number, hi: number): fc.Arbitrary<number> =>
+    fc.oneof(
+      { arbitrary: fc.integer({ min: lo, max: hi }), weight: 4 },
+      { arbitrary: fc.integer({ min: 1, max: 5 }).map((n) => lo - n), weight: 1 },
+      { arbitrary: fc.integer({ min: 1, max: 5 }).map((n) => hi + n), weight: 1 }
+    )
+
+  // Valid in most draws (weight 9), the guarded bad value otherwise.
+  const mostly = (
+    valid: fc.Arbitrary<string>,
+    invalid: fc.Arbitrary<string>
+  ): fc.Arbitrary<string> =>
+    fc.oneof({ arbitrary: valid, weight: 9 }, { arbitrary: invalid, weight: 1 })
+
+  // Any assignment of a PMCC_OPEN position's open short call, sold on a day and expiring up to
+  // 60 days on. Each date sits mostly inside its window and otherwise just past one end (the
+  // assignment around [sale, min(expiration, today)], the settlement around [assignment, today],
+  // the last trade up to 30 days before the closing date); prices and fees are mostly valid, and
+  // the LEAPS mostly match the short contracts — so roughly a third of draws are accepted and
+  // every rule breaks in some.
+  const assignment: fc.Arbitrary<AssignPmccShortInput> = fc
+    .record({
+      settlement: fc.constantFrom(...PmccAssignmentSettlement.options),
+      soldOn: isoDay,
+      strike: positiveMoney(500),
+      life: fc.integer({ min: 1, max: 60 }),
+      todayAfterSale: fc.integer({ min: 0, max: 90 }),
+      shortContracts: fc.integer({ min: 1, max: 5 }),
+      extraLeaps: fc.oneof(
+        { arbitrary: fc.constant(0), weight: 3 },
+        { arbitrary: fc.integer({ min: -4, max: 4 }), weight: 1 }
+      ),
+      salePricePerShare: mostly(positiveMoney(100), nonPositiveMoney(100)),
+      sharePricePerShare: mostly(positiveMoney(500), nonPositiveMoney(500)),
+      leapsFees: mostly(nonNegativeMoney(10), nonPositiveMoney(10)),
+      shareFees: mostly(nonNegativeMoney(10), nonPositiveMoney(10))
+    })
+    .chain((draw) =>
+      offsetAround(0, Math.min(draw.life, draw.todayAfterSale)).chain((assignmentAfterSale) =>
+        fc.record({
+          draw: fc.constant(draw),
+          assignmentAfterSale: fc.constant(assignmentAfterSale),
+          settlementAfterAssignment: offsetAround(
+            0,
+            Math.max(0, draw.todayAfterSale - assignmentAfterSale)
+          ),
+          lastTradeBeforeClosing: offsetAround(0, 30)
+        })
+      )
+    )
+    .map(({ draw, assignmentAfterSale, settlementAfterAssignment, lastTradeBeforeClosing }) => {
+      const assignmentDate = shift(draw.soldOn, assignmentAfterSale)
+      const settlementDate = shift(assignmentDate, settlementAfterAssignment)
+      const closingDate = draw.settlement === 'EXERCISE' ? assignmentDate : settlementDate
+      return {
+        currentPhase: 'PMCC_OPEN' as const,
+        settlement: draw.settlement,
+        openShort: {
+          strike: draw.strike,
+          expiration: shift(draw.soldOn, draw.life),
+          fillDate: draw.soldOn,
+          contracts: draw.shortContracts
+        },
+        leapsContracts: Math.max(1, draw.shortContracts + draw.extraLeaps),
+        lastTradeDate: shift(closingDate, -lastTradeBeforeClosing),
+        today: shift(draw.soldOn, draw.todayAfterSale),
+        assignmentDate,
+        settlementDate,
+        salePricePerShare: draw.salePricePerShare,
+        sharePricePerShare: draw.sharePricePerShare,
+        leapsFees: draw.leapsFees,
+        shareFees: draw.shareFees
+      }
+    })
+
+  it('refuses every assignment of a PMCC with no open short call, whatever its other values', () => {
+    fc.assert(
+      fc.property(assignment, (input) => {
+        const error = validationErrorOf(() => assignPmccShort({ ...input, openShort: null }))
+        expect({ field: error.field, code: error.code, message: error.message }).toEqual({
+          field: '__root__',
+          code: 'no_open_short_call',
+          message: 'This PMCC has no open short call to assign.'
+        })
+      })
+    )
+  })
+
+  it('throws exactly when the shared rules report an issue, and throws the first', () => {
+    fc.assert(
+      fc.property(assignment, ({ openShort, ...input }) => {
+        if (openShort === null) throw new Error('the generator always draws an open short')
+        const [first] = pmccAssignmentIssues({ ...input, openShort })
+        if (first === undefined) {
+          expect(() => assignPmccShort({ ...input, openShort })).not.toThrow()
+        } else {
+          const error = validationErrorOf(() => assignPmccShort({ ...input, openShort }))
+          expect({ field: error.field, code: error.code, message: error.message }).toEqual(first)
+        }
+      })
+    )
+  })
+
+  it("when accepted, returns the settlement map's phase and closes, and pmccClosingDate", () => {
+    fc.assert(
+      fc.property(assignment, ({ openShort, ...input }) => {
+        if (openShort === null) throw new Error('the generator always draws an open short')
+        if (pmccAssignmentIssues({ ...input, openShort }).length > 0) return
+        const { closes, phase } = PMCC_ASSIGNMENT_SETTLEMENT[input.settlement]
+        expect(assignPmccShort({ ...input, openShort })).toEqual({
+          settlement: input.settlement,
+          phase,
+          closes,
+          closingDate: pmccClosingDate(input)
+        })
       })
     )
   })

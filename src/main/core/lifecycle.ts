@@ -5,7 +5,10 @@ import Decimal from 'decimal.js'
 import {
   expirationNotPassedMessage,
   FEES_NOT_NEGATIVE,
+  NO_OPEN_SHORT_TO_ASSIGN,
   NO_OPEN_SHORT_TO_RETIRE,
+  pmccAssignmentIssues,
+  pmccClosingDate,
   pmccCrossLegIssues,
   pmccLeapsCloseIssues,
   pmccLeapsRollIssues,
@@ -14,11 +17,14 @@ import {
   pmccSubsequentShortIssues,
   SHORT_CALL_ALREADY_OPEN,
   SHORT_CALL_OPEN,
+  type PmccAssignedShortTerms,
+  type PmccAssignmentValues,
   type PmccFillDateFloor,
   type PmccIssue,
   type PmccSubsequentShortContext,
   type PmccSubsequentShortField
 } from './pmcc-rules'
+import { PMCC_ASSIGNMENT_SETTLEMENT } from '../schemas'
 import type { OptionInstrumentType, PmccClosedPhase, PmccOpenPhase, WheelPhase } from './types'
 
 export class ValidationError extends Error {
@@ -859,4 +865,45 @@ export function closePmccLeaps(input: ClosePmccLeapsInput): ClosePmccLeapsAccept
   if (firstIssue) throwIssue(firstIssue)
 
   return { phase: 'PMCC_CLOSED' }
+}
+
+export interface AssignPmccShortInput extends Omit<PmccAssignmentValues, 'openShort'> {
+  currentPhase: WheelPhase
+  /** The open short call being assigned; `null` when the PMCC holds only its LEAPS. */
+  openShort: PmccAssignedShortTerms | null
+}
+
+/** The outcome of a settlement: an exercise or a sale ends the PMCC; a cover keeps the LEAPS. */
+export type AssignPmccShortAccepted =
+  | {
+      settlement: 'EXERCISE' | 'SELL_AND_COVER'
+      phase: PmccClosedPhase
+      closes: true
+      closingDate: string
+    }
+  | { settlement: 'COVER_AND_KEEP'; phase: PmccOpenPhase; closes: false; closingDate: string }
+
+/**
+ * [US-111] Validates recording the assignment of a PMCC's short call. Rules run in a fixed order
+ * and the first failure throws: phase → open short → the rules shared with the Record Assignment
+ * form (`pmccAssignmentIssues`). The outcome comes from `PMCC_ASSIGNMENT_SETTLEMENT`, and the
+ * closing date is the one the snapshot is written for (`pmccClosingDate`).
+ */
+export function assignPmccShort(input: AssignPmccShortInput): AssignPmccShortAccepted {
+  requirePmccOpenPhase(input.currentPhase)
+
+  const openShort = requireOpenShort(input.openShort, NO_OPEN_SHORT_TO_ASSIGN)
+  const [firstIssue] = pmccAssignmentIssues({ ...input, openShort })
+  if (firstIssue) throwIssue(firstIssue)
+
+  const { settlement } = input
+  const closingDate = pmccClosingDate(input)
+  // One lookup per settlement family, so the literal phase and `closes` narrow together.
+  // Stryker disable next-line ConditionalExpression,EqualityOperator,BlockStatement,StringLiteral: equivalent — both branches return the same value; the split only lets TypeScript narrow
+  if (settlement === 'COVER_AND_KEEP') {
+    const { phase, closes } = PMCC_ASSIGNMENT_SETTLEMENT[settlement]
+    return { settlement, phase, closes, closingDate }
+  }
+  const { phase, closes } = PMCC_ASSIGNMENT_SETTLEMENT[settlement]
+  return { settlement, phase, closes, closingDate }
 }

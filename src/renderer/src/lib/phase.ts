@@ -86,7 +86,11 @@ export const LEG_ROLE_LABEL: Record<string, string> = {
   ROLL_FROM: 'Roll From',
   ROLL_TO: 'Roll',
   LEAPS_OPEN: 'Buy LEAPS call',
-  SHORT_CALL_OPEN: 'Sell short call'
+  SHORT_CALL_OPEN: 'Sell short call',
+  SHORT_CALL_ASSIGNED: 'Short call assigned',
+  LEAPS_CLOSE: 'LEAPS sold to close',
+  LEAPS_EXERCISED: 'LEAPS exercised',
+  ASSIGNMENT_COVER: 'Shares bought to deliver'
 }
 
 export const PHASE_LABEL_SHORT: Record<WheelPhase, string> = {

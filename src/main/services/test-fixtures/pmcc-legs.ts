@@ -525,3 +525,125 @@ export function pmccOpenPayload(day: DayFn): CreatePmccPositionPayload {
     short: { ...leg, strike: 110, expiration: day(32), fillPrice: 2.0, fillDate: day(0), fees: 0 }
   }
 }
+
+/** [US-111] Cycle 9's short call: $118 · 2027-08-20, sold 2027-07-23 at $1.95. */
+const XYZ_CYCLE_9 = { strike: '118.0000', expiration: '2027-08-20' } as const
+/** [US-111] The LEAPS the Background rolled into on 2027-07-09: $85 · 2028-01-21. */
+const XYZ_LEAPS = { strike: '85.0000', expiration: '2028-01-21' } as const
+
+/**
+ * [US-111] The full XYZ Background (plans/us-111/data-model.md § 7): the Background without
+ * cycle 9 plus cycle 9's $118 · 2027-08-20 call, sold 2027-07-23 at $1.95 and still open against
+ * the $85 · 2028-01-21 LEAPS. Basis $6.55 / share ($655.00), short credits $1,595.00.
+ */
+export function xyzBackground(positionId: string): LegRecord[] {
+  return [
+    ...xyzBackgroundWithoutCycle9(positionId),
+    makePmccLeg(positionId, {
+      ...XYZ_CYCLE_9,
+      legRole: 'SHORT_CALL_OPEN',
+      action: 'SELL',
+      fillDate: '2027-07-23',
+      premiumPerContract: '1.9500'
+    })
+  ]
+}
+
+/** What an assigned leg carries beyond the short's terms: data-model.md § 3.1. */
+type AssignedCover = Partial<Pick<LegRecord, 'action' | 'fees' | 'fillDate'>> & {
+  premiumPerContract?: string
+}
+
+/**
+ * [US-111] Cycle 9 assigned (data-model.md § 3.1): `ASSIGN` at 0 on 2027-08-20 unless `cover`
+ * says otherwise. Cover-and-keep carries its cover on this leg (`BUY` a debit, `SELL` a credit,
+ * per share) and the share fee as its `fees`.
+ */
+export function xyzCycle9Assigned(positionId: string, cover: AssignedCover = {}): LegRecord {
+  return makePmccLeg(positionId, {
+    ...XYZ_CYCLE_9,
+    legRole: 'SHORT_CALL_ASSIGNED',
+    action: 'ASSIGN',
+    fillDate: '2027-08-20',
+    premiumPerContract: '0.0000',
+    ...cover,
+    fillPrice: XYZ_CYCLE_9.strike
+  })
+}
+
+/** [US-111] The $85 LEAPS exercised to deliver (data-model.md § 3.2), after the assigned leg. */
+export function xyzLeapsExercised(positionId: string, fillDate = '2027-08-20'): LegRecord {
+  return makePmccLeg(
+    positionId,
+    {
+      ...XYZ_LEAPS,
+      legRole: 'LEAPS_EXERCISED',
+      action: 'EXERCISE',
+      fillDate,
+      premiumPerContract: '0.0000',
+      fillPrice: XYZ_LEAPS.strike
+    },
+    1
+  )
+}
+
+/** [US-111] The $85 LEAPS sold to close at `price` / share (data-model.md § 3.2). */
+export function xyzLeapsSold(
+  positionId: string,
+  fillDate = '2027-08-23',
+  price = '37.2000'
+): LegRecord {
+  return makePmccLeg(
+    positionId,
+    { ...XYZ_LEAPS, legRole: 'LEAPS_CLOSE', action: 'SELL', fillDate, premiumPerContract: price },
+    1
+  )
+}
+
+/**
+ * [US-111] The 100 shares bought to deliver at `sharePrice` (data-model.md § 3.2): a STOCK leg on
+ * the short's strike and expiration, premium 0, the share price as its fill price.
+ */
+export function xyzAssignmentCover(
+  positionId: string,
+  { fillDate = '2027-08-23', sharePrice = '121.4000', fees = '0.0000' } = {}
+): LegRecord {
+  return makePmccLeg(
+    positionId,
+    {
+      ...XYZ_CYCLE_9,
+      legRole: 'ASSIGNMENT_COVER',
+      action: 'BUY',
+      instrumentType: 'STOCK',
+      fillDate,
+      premiumPerContract: '0.0000',
+      fillPrice: sharePrice,
+      fees
+    },
+    2
+  )
+}
+
+/**
+ * [US-111] The legs each settlement writes for the XYZ worked examples (data-model.md § 3 and
+ * § 7): exercise on 2027-08-20; sell at 37.20 and buy shares at 121.40 on 2027-08-23; cover at
+ * 121.40 on 2027-08-23 with the $3.40 debit on the assigned leg.
+ */
+export function xyzAssignmentLegs(positionId: string): {
+  EXERCISE: LegRecord[]
+  SELL_AND_COVER: LegRecord[]
+  COVER_AND_KEEP: LegRecord[]
+} {
+  return {
+    EXERCISE: [xyzCycle9Assigned(positionId), xyzLeapsExercised(positionId)],
+    SELL_AND_COVER: [
+      xyzCycle9Assigned(positionId),
+      xyzLeapsSold(positionId),
+      xyzAssignmentCover(positionId)
+    ],
+    COVER_AND_KEEP: [
+      xyzCycle9Assigned(positionId, { action: 'BUY', premiumPerContract: '3.4000' }),
+      xyzAssignmentCover(positionId)
+    ]
+  }
+}

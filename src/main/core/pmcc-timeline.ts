@@ -292,17 +292,41 @@ function rollCycle(
 
 type ShortEndEvent = Extract<ShortEvent, { kind: 'SHORT_END' }>
 
-/** A close's buyback price and gross total; an expiry or assignment moves no cash. */
-const endCash = (event: ShortEndEvent): PmccEndCash =>
-  event.outcome === 'CLOSED'
-    ? {
+/**
+ * [US-111] An assignment's cover: the net of the shares bought to deliver, fees apart, from its
+ * contribution; null when no cover cash moved (the shares were delivered at the strike).
+ */
+function assignmentCover(contribution: PmccContribution, ledger: Ledger): PmccNet | null {
+  if (new Decimal(contribution.cashPerShare).isZero()) return null
+  return rollNet({ ...contribution, fees: '0' }, ledger)
+}
+
+/** A close's buyback price and gross total; an expiry moves no cash; an assignment its cover. */
+function endCash(event: ShortEndEvent, ledger: Ledger): PmccEndCash {
+  switch (event.outcome) {
+    case 'CLOSED':
+      return {
         outcome: event.outcome,
         pricePerShare: event.pricePerShare,
         total: fillTotal(event.pricePerShare, event.contracts)
       }
-    : { outcome: event.outcome, pricePerShare: null, total: null }
+    case 'EXPIRED':
+      return { outcome: event.outcome, pricePerShare: null, total: null }
+    case 'ASSIGNED':
+      return {
+        outcome: event.outcome,
+        pricePerShare: null,
+        total: null,
+        cover: assignmentCover(event.contribution, ledger)
+      }
+  }
+}
 
-function endCycle(cycle: CycleDraft, event: ShortEndEvent, { basisAfter, fees }: Step): CycleDraft {
+function endCycle(
+  cycle: CycleDraft,
+  event: ShortEndEvent,
+  { basisAfter, fees, ledger }: Step
+): CycleDraft {
   return {
     ...cycle,
     basisAfter,
@@ -310,7 +334,7 @@ function endCycle(cycle: CycleDraft, event: ShortEndEvent, { basisAfter, fees }:
     end: { outcome: event.outcome, endedOn: event.date },
     rows: [
       ...cycle.rows,
-      { kind: 'END', date: event.date, contract: event.contract, fees, ...endCash(event) }
+      { kind: 'END', date: event.date, contract: event.contract, fees, ...endCash(event, ledger) }
     ]
   }
 }
@@ -360,14 +384,18 @@ function applyUnknownEvent(fold: Fold, event: UnknownEvent): Fold {
     : withCycleAt(fold, openOnDate, (cycle) => ({ ...cycle, rows: [...cycle.rows, row] }))
 }
 
-/** The sale that closes the LEAPS adds its row and leaves the replay alone: it moves no basis. */
+/**
+ * The sale or exercise that closes the LEAPS adds its row and leaves the replay alone: it moves
+ * no basis.
+ */
 function applyLeapsClose(fold: Fold, event: LeapsCloseEvent): Fold {
   const row: PmccLeapsRow = {
     kind: 'CLOSE',
     date: event.date,
     contract: event.contract,
     total: fillTotal(event.contract.pricePerShare, event.contracts),
-    fees: money4(event.fees)
+    fees: money4(event.fees),
+    disposal: event.disposal
   }
   return { ...fold, leapsRows: [...fold.leapsRows, row] }
 }

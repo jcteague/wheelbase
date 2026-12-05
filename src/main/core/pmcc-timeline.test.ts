@@ -8,6 +8,7 @@ import {
   type PmccCycleRow,
   type PmccCycleStatus,
   type PmccGap,
+  type PmccLeapsRow,
   type PmccTimeline,
   type PmccTimelineEvent,
   type PmccTimelineInput,
@@ -17,6 +18,7 @@ import {
   cycle9ExpiredEvent,
   endedCycleInput,
   leapsCloseEvent,
+  leapsExercisedEvent,
   leapsOnlyInput,
   lossCycleInput,
   outlastingShortInput,
@@ -566,7 +568,7 @@ describe('buildPmccTimeline — assignment and close', () => {
     })
   })
 
-  it('gives the assignment row no price and no total', () => {
+  it('gives the assignment row no price, no total and, delivered at the strike, no cover', () => {
     expect(cycleOf(timeline, 9).rows.at(-1)).toEqual({
       kind: 'END',
       date: '2027-08-20',
@@ -574,6 +576,7 @@ describe('buildPmccTimeline — assignment and close', () => {
       contract: { strike: '118.0000', expiration: '2027-08-20' },
       pricePerShare: null,
       total: null,
+      cover: null,
       fees: '0.0000'
     })
   })
@@ -590,7 +593,8 @@ describe('buildPmccTimeline — assignment and close', () => {
       date: '2027-08-20',
       contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '37.2000' },
       total: '3720.0000',
-      fees: '0.0000'
+      fees: '0.0000',
+      disposal: 'SOLD'
     })
     expect(cycleOf(closed, 9).basisAfter).toBe('6.5500')
   })
@@ -611,6 +615,104 @@ describe('buildPmccTimeline — assignment and close', () => {
   })
 })
 
+// [US-111] A settled assignment (plans/us-111/data-model.md § 7): cover-and-keep's share purchase
+// rides on the assigned leg as a cover, and an exercised LEAPS closes the LEAPS track at its strike.
+describe('buildPmccTimeline — a settled assignment', () => {
+  const assigned = (cycle9Cover?: { cashPerShare: string; fees?: string }): PmccTimeline =>
+    timelineOf(
+      xyzBackground({ cycle9AssignedOn: '2027-08-20', cycle9Cover, valuationDate: '2027-08-24' })
+    )
+  const endRow = (timeline: PmccTimeline): PmccCycleRow | undefined =>
+    cycleOf(timeline, 9).rows.at(-1)
+
+  it('gives a cover-and-keep debit of $3.40 a cover of $340.00 on the assigned row', () => {
+    expect(endRow(assigned({ cashPerShare: '3.4000' }))).toEqual({
+      kind: 'END',
+      date: '2027-08-20',
+      outcome: 'ASSIGNED',
+      contract: { strike: '118.0000', expiration: '2027-08-20' },
+      pricePerShare: null,
+      total: null,
+      cover: { direction: 'debit', perShare: '3.4000', total: '340.0000' },
+      fees: '0.0000'
+    })
+  })
+
+  it('nets cycle 9 to a $1.45 debit and raises the basis to $9.95 after a $3.40 cover', () => {
+    expect(cycleOf(assigned({ cashPerShare: '3.4000' }), 9)).toMatchObject({
+      status: 'ENDED',
+      outcome: 'ASSIGNED',
+      netPerShare: '-1.4500',
+      netTotal: '-145.0000',
+      basisAfter: '9.9500'
+    })
+  })
+
+  it('reads a cover below the strike as a $0.50 credit, cycle 9 netting $2.45 and the basis $6.05', () => {
+    const timeline = assigned({ cashPerShare: '-0.5000' })
+    expect(endRow(timeline)).toMatchObject({
+      cover: { direction: 'credit', perShare: '0.5000', total: '50.0000' }
+    })
+    expect(cycleOf(timeline, 9)).toMatchObject({ netPerShare: '2.4500', basisAfter: '6.0500' })
+  })
+
+  it('keeps the share fee out of the cover and in the row fees, the cycle net and the basis', () => {
+    const timeline = assigned({ cashPerShare: '3.4000', fees: '1.0000' })
+    expect(endRow(timeline)).toMatchObject({
+      cover: { direction: 'debit', perShare: '3.4000', total: '340.0000' },
+      fees: '1.0000'
+    })
+    expect(cycleOf(timeline, 9)).toMatchObject({
+      netPerShare: '-1.4600',
+      netTotal: '-146.0000',
+      basisAfter: '9.9600'
+    })
+  })
+
+  it('gives an assignment that moved only a fee no cover', () => {
+    expect(endRow(assigned({ cashPerShare: '0.0000', fees: '1.0000' }))).toMatchObject({
+      cover: null,
+      fees: '1.0000'
+    })
+  })
+
+  it('counts an early assignment on 2027-08-11 as 19 days held', () => {
+    const early = timelineOf(
+      xyzBackground({ cycle9AssignedOn: '2027-08-11', valuationDate: '2027-08-24' })
+    )
+    expect(cycleOf(early, 9)).toMatchObject({
+      status: 'ENDED',
+      outcome: 'ASSIGNED',
+      endedOn: '2027-08-11',
+      daysHeld: 19
+    })
+  })
+
+  describe('the LEAPS exercised to deliver', () => {
+    const closedBackground = (): PmccTimelineInput =>
+      xyzBackground({ cycle9AssignedOn: '2027-08-20', closedDate: '2027-08-20' })
+    const exercised = (): PmccTimeline =>
+      timelineOf(withEvents(closedBackground(), leapsExercisedEvent(21, '2027-08-20')))
+
+    it('closes the LEAPS track with an exercised row at the $85.00 strike', () => {
+      expect(exercised().leapsTrack.rows.at(-1)).toEqual({
+        kind: 'CLOSE',
+        date: '2027-08-20',
+        contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '85.0000' },
+        total: '8500.0000',
+        fees: '0.0000',
+        disposal: 'EXERCISED'
+      })
+    })
+
+    it('moves no figure: the summary and the cycles are the history before the exercise', () => {
+      const before = timelineOf(closedBackground())
+      expect(exercised().summary).toEqual(before.summary)
+      expect(exercised().cycles).toEqual(before.cycles)
+    })
+  })
+})
+
 // [US-120] Selling the LEAPS settles the position: the sale's cash is the final P&L's, not the
 // basis's, so the replay never sees it.
 describe('buildPmccTimeline — a LEAPS sale outside the ledger', () => {
@@ -625,7 +727,8 @@ describe('buildPmccTimeline — a LEAPS sale outside the ledger', () => {
       date: '2027-08-20',
       contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '24.1000' },
       total: '2410.0000',
-      fees: '0.6500'
+      fees: '0.6500',
+      disposal: 'SOLD'
     })
   })
 
@@ -1835,7 +1938,10 @@ describe('PmccTimelineEvent and PmccCycleRow — only a close has a buyback pric
       EndRowWith<{ outcome: 'CLOSED'; pricePerShare: string; total: string }>
     >().toExtend<PmccCycleRow>()
     expectTypeOf<
-      EndRowWith<{ outcome: 'EXPIRED' | 'ASSIGNED'; pricePerShare: null; total: null }>
+      EndRowWith<{ outcome: 'EXPIRED'; pricePerShare: null; total: null }>
+    >().toExtend<PmccCycleRow>()
+    expectTypeOf<
+      EndRowWith<{ outcome: 'ASSIGNED'; pricePerShare: null; total: null; cover: null }>
     >().toExtend<PmccCycleRow>()
   })
 
@@ -1862,8 +1968,40 @@ describe('PmccTimelineEvent and PmccCycleRow — only a close has a buyback pric
       EndRowWith<{ outcome: 'EXPIRED'; pricePerShare: string; total: string }>
     >().not.toExtend<PmccCycleRow>()
     expectTypeOf<
-      EndRowWith<{ outcome: 'ASSIGNED'; pricePerShare: null; total: string }>
+      EndRowWith<{ outcome: 'ASSIGNED'; pricePerShare: null; total: string; cover: null }>
     >().not.toExtend<PmccCycleRow>()
+  })
+})
+
+type LeapsCloseEvent = Extract<PmccTimelineEvent, { kind: 'LEAPS_CLOSE' }>
+type LeapsCloseRow = Extract<PmccLeapsRow, { kind: 'CLOSE' }>
+
+// [US-111] The cover is derived from the assigned event's contribution, so only the row has it.
+describe('PmccCycleRow — only an assigned row carries a cover', () => {
+  it('requires an assigned row to say whether it had a cover', () => {
+    expectTypeOf<
+      EndRowWith<{ outcome: 'ASSIGNED'; pricePerShare: null; total: null }>
+    >().not.toExtend<PmccCycleRow>()
+    expectTypeOf<
+      EndRowWith<{
+        outcome: 'ASSIGNED'
+        pricePerShare: null
+        total: null
+        cover: { direction: 'debit'; perShare: string; total: string }
+      }>
+    >().toExtend<PmccCycleRow>()
+  })
+
+  it('gives an expired or closed row no cover, and the assigned event none either', () => {
+    expectTypeOf<Extract<EndRow, { outcome: 'EXPIRED' | 'CLOSED' }>>().not.toHaveProperty('cover')
+    expectTypeOf<ShortEndEvent>().not.toHaveProperty('cover')
+  })
+})
+
+describe('PmccLeapsRow and its close event — a close says how the LEAPS went', () => {
+  it('requires a disposal on the close event and the close row', () => {
+    expectTypeOf<LeapsCloseEvent['disposal']>().toEqualTypeOf<'SOLD' | 'EXERCISED'>()
+    expectTypeOf<LeapsCloseRow['disposal']>().toEqualTypeOf<'SOLD' | 'EXERCISED'>()
   })
 })
 

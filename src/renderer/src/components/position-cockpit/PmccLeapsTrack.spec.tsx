@@ -11,7 +11,8 @@ const SOLD_TO_CLOSE: PmccLeapsRow = {
   date: '2027-08-20',
   contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '24.1000' },
   total: '2410.0000',
-  fees: '0.0000'
+  fees: '0.0000',
+  disposal: 'SOLD'
 }
 
 const UNKNOWN_LEAPS_ROW: PmccLeapsRow = {

@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  ASSIGNMENT_DATE_IN_FUTURE,
   beforeLeapsBought,
   beforePreviousShortRetired,
   beforeShortRetired,
@@ -9,9 +10,13 @@ import {
   expirationNotPassedMessage,
   FEES_NOT_NEGATIVE,
   latestFillDate,
+  LEAPS_SALE_PRICE_NOT_POSITIVE,
   leapsStrikeNotBelowShortMessage,
   LONG_NOT_AFTER_SHORT,
+  NO_OPEN_SHORT_TO_ASSIGN,
   NO_OPEN_SHORT_TO_RETIRE,
+  pmccAssignmentIssues,
+  pmccClosingDate,
   pmccCrossLegIssues,
   pmccFillDateFloor,
   pmccLeapsCloseIssues,
@@ -21,11 +26,15 @@ import {
   pmccSubsequentShortIssues,
   ROLL_NO_CHANGE,
   SALE_PRICE_NOT_POSITIVE,
+  SETTLEMENT_DATE_IN_FUTURE,
+  SHARE_PRICE_NOT_POSITIVE,
   SHORT_CALL_OPEN,
   SHORT_NOT_BEFORE_LONG,
   shortExpiresBeforeLeaps,
   shortStrikeAboveLeaps,
   STRIKE_NOT_BELOW_SHORT_CODE,
+  type PmccAssignmentField,
+  type PmccAssignmentValues,
   type PmccCrossLegInput,
   type PmccCrossLegValues,
   type PmccIssue,
@@ -1128,5 +1137,428 @@ describe('LEAPS-sale rule constants', () => {
   it('keep their fixed codes as literal types', () => {
     expectTypeOf(beforeShortRetired('2027-07-16').code).toEqualTypeOf<'before_short_retired'>()
     expectTypeOf(beforeLeapsBought('2027-06-01').code).toEqualTypeOf<'before_leaps_open'>()
+  })
+})
+
+// [US-111] Record the assignment of the XYZ short call — the Background: the $118 short
+// expiring 2027-08-20 was sold on 2027-07-23 (the last recorded trade) against 1 LEAPS, and the
+// assignment is recorded on 2027-08-24.
+describe('pmccAssignmentIssues', () => {
+  const COMMON = {
+    openShort: {
+      strike: '118.0000',
+      expiration: '2027-08-20',
+      contracts: 1,
+      fillDate: '2027-07-23'
+    },
+    leapsContracts: 1,
+    lastTradeDate: '2027-07-23',
+    today: '2027-08-24',
+    assignmentDate: '2027-08-20'
+  }
+  const VALID: Record<PmccAssignmentValues['settlement'], PmccAssignmentValues> = {
+    EXERCISE: {
+      ...COMMON,
+      settlement: 'EXERCISE',
+      settlementDate: '2027-08-20',
+      leapsFees: '0.0000'
+    },
+    SELL_AND_COVER: {
+      ...COMMON,
+      settlement: 'SELL_AND_COVER',
+      settlementDate: '2027-08-23',
+      salePricePerShare: '37.2000',
+      sharePricePerShare: '121.4000',
+      leapsFees: '0.0000',
+      shareFees: '0.0000'
+    },
+    COVER_AND_KEEP: {
+      ...COMMON,
+      settlement: 'COVER_AND_KEEP',
+      settlementDate: '2027-08-23',
+      sharePricePerShare: '121.4000',
+      shareFees: '0.0000'
+    }
+  }
+  const SETTLEMENTS = ['EXERCISE', 'SELL_AND_COVER', 'COVER_AND_KEEP'] as const
+  const issues = (
+    settlement: PmccAssignmentValues['settlement'],
+    patch: Partial<PmccAssignmentValues> = {}
+  ): PmccIssue<PmccAssignmentField>[] => pmccAssignmentIssues({ ...VALID[settlement], ...patch })
+
+  const BEFORE_OPEN = {
+    field: 'assignmentDate',
+    code: 'assignment_before_open',
+    message: 'Assignment date cannot be before the short call was sold (2027-07-23)'
+  }
+  const AFTER_EXPIRATION = {
+    field: 'assignmentDate',
+    code: 'assignment_after_expiration',
+    message: 'Assignment date cannot be after the expiration (2027-08-20)'
+  }
+  const ASSIGNMENT_IN_FUTURE = {
+    field: 'assignmentDate',
+    code: 'cannot_be_future',
+    message: 'Assignment date cannot be in the future'
+  }
+  const BEFORE_ASSIGNMENT = {
+    field: 'settlementDate',
+    code: 'before_assignment',
+    message: 'Settlement date cannot be before the assignment date'
+  }
+  const SETTLEMENT_IN_FUTURE = {
+    field: 'settlementDate',
+    code: 'cannot_be_future',
+    message: 'Settlement date cannot be in the future'
+  }
+  const SALE_NOT_POSITIVE = {
+    field: 'salePricePerShare',
+    code: 'must_be_positive',
+    message: 'LEAPS sale price must be greater than zero'
+  }
+  const SHARE_NOT_POSITIVE = {
+    field: 'sharePricePerShare',
+    code: 'must_be_positive',
+    message: 'Share purchase price must be greater than zero'
+  }
+  const feesNegative = (field: 'leapsFees' | 'shareFees'): PmccIssue<PmccAssignmentField> => ({
+    field,
+    code: 'must_be_non_negative',
+    message: 'Fees cannot be negative.'
+  })
+
+  it.each(SETTLEMENTS)('accepts the XYZ %s', (settlement) => {
+    expect(issues(settlement)).toEqual([])
+  })
+
+  describe('the outline rows, each the only issue', () => {
+    it.each(SETTLEMENTS)(
+      'reports a %s assigned 2027-07-22, the day before the short call was sold',
+      (settlement) => {
+        expect(issues(settlement, { assignmentDate: '2027-07-22' })).toEqual([BEFORE_OPEN])
+      }
+    )
+
+    it.each(SETTLEMENTS)(
+      'reports a %s assigned 2027-08-21, the day after the expiration',
+      (settlement) => {
+        expect(issues(settlement, { assignmentDate: '2027-08-21' })).toEqual([AFTER_EXPIRATION])
+      }
+    )
+
+    it('reports an assignment on 2027-08-25 as in the future, not as after the expiration', () => {
+      expect(issues('EXERCISE', { assignmentDate: '2027-08-25' })).toEqual([ASSIGNMENT_IN_FUTURE])
+    })
+
+    it('leads with the future message for a 2027-08-25 assignment of every settlement', () => {
+      for (const settlement of SETTLEMENTS) {
+        expect(issues(settlement, { assignmentDate: '2027-08-25' })[0]).toEqual(
+          ASSIGNMENT_IN_FUTURE
+        )
+      }
+    })
+
+    it.each(['SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+      'reports a %s settled 2027-08-19, the day before the 2027-08-20 assignment',
+      (settlement) => {
+        expect(issues(settlement, { settlementDate: '2027-08-19' })).toEqual([BEFORE_ASSIGNMENT])
+      }
+    )
+
+    it('reports a LEAPS sale price of 0.0000', () => {
+      expect(issues('SELL_AND_COVER', { salePricePerShare: '0.0000' })).toEqual([SALE_NOT_POSITIVE])
+    })
+
+    it.each(['SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+      'reports a %s share price of 0.0000',
+      (settlement) => {
+        expect(issues(settlement, { sharePricePerShare: '0.0000' })).toEqual([SHARE_NOT_POSITIVE])
+      }
+    )
+  })
+
+  describe('boundaries', () => {
+    it.each(['2027-07-23', '2027-08-20', '2027-08-11'])(
+      'accepts an assignment on %s for every settlement',
+      (assignmentDate) => {
+        for (const settlement of SETTLEMENTS) {
+          expect(issues(settlement, { assignmentDate })).toEqual([])
+        }
+      }
+    )
+
+    it('accepts a settlement on the assignment date', () => {
+      expect(issues('SELL_AND_COVER', { settlementDate: '2027-08-20' })).toEqual([])
+      expect(issues('COVER_AND_KEEP', { settlementDate: '2027-08-20' })).toEqual([])
+    })
+
+    it('accepts a settlement on today', () => {
+      expect(issues('SELL_AND_COVER', { settlementDate: '2027-08-24' })).toEqual([])
+      expect(issues('COVER_AND_KEEP', { settlementDate: '2027-08-24' })).toEqual([])
+    })
+
+    it.each(['-0.0001', '-1.0000'])('reports prices of %s as not positive', (price) => {
+      expect(
+        issues('SELL_AND_COVER', { salePricePerShare: price, sharePricePerShare: price })
+      ).toEqual([SALE_NOT_POSITIVE, SHARE_NOT_POSITIVE])
+    })
+
+    it('accepts the smallest positive prices', () => {
+      expect(
+        issues('SELL_AND_COVER', { salePricePerShare: '0.0001', sharePricePerShare: '0.0001' })
+      ).toEqual([])
+    })
+  })
+
+  describe('settlement date in the future', () => {
+    it.each(['SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+      'reports a %s settled 2027-08-25',
+      (settlement) => {
+        expect(issues(settlement, { settlementDate: '2027-08-25' })).toEqual([SETTLEMENT_IN_FUTURE])
+      }
+    )
+  })
+
+  describe('before the last recorded trade', () => {
+    const LATER_TRADE = { lastTradeDate: '2027-08-01' }
+
+    it('reports a sell and cover settled 2027-07-30 on the settlement date', () => {
+      expect(
+        issues('SELL_AND_COVER', {
+          ...LATER_TRADE,
+          assignmentDate: '2027-07-30',
+          settlementDate: '2027-07-30'
+        })
+      ).toEqual([
+        {
+          field: 'settlementDate',
+          code: 'before_last_trade',
+          message: 'Settlement date cannot be before the last recorded trade (2027-08-01)'
+        }
+      ])
+    })
+
+    it('reports an exercise on 2027-07-30 on the assignment date', () => {
+      expect(issues('EXERCISE', { ...LATER_TRADE, assignmentDate: '2027-07-30' })).toEqual([
+        {
+          field: 'assignmentDate',
+          code: 'before_last_trade',
+          message: 'Assignment date cannot be before the last recorded trade (2027-08-01)'
+        }
+      ])
+    })
+
+    it('judges a sell and cover by its settlement date, not its assignment date', () => {
+      expect(
+        issues('SELL_AND_COVER', {
+          ...LATER_TRADE,
+          assignmentDate: '2027-07-30',
+          settlementDate: '2027-08-01'
+        })
+      ).toEqual([])
+    })
+
+    it('accepts an exercise on the last recorded trade date', () => {
+      expect(issues('EXERCISE', { ...LATER_TRADE, assignmentDate: '2027-08-01' })).toEqual([])
+    })
+  })
+
+  describe('fees', () => {
+    it('reports negative LEAPS fees on an exercise and a sell and cover', () => {
+      expect(issues('EXERCISE', { leapsFees: '-1' })).toEqual([feesNegative('leapsFees')])
+      expect(issues('SELL_AND_COVER', { leapsFees: '-1' })).toEqual([feesNegative('leapsFees')])
+    })
+
+    it('reports negative share fees on a sell and cover and a cover and keep', () => {
+      expect(issues('SELL_AND_COVER', { shareFees: '-1' })).toEqual([feesNegative('shareFees')])
+      expect(issues('COVER_AND_KEEP', { shareFees: '-1' })).toEqual([feesNegative('shareFees')])
+    })
+
+    it('ignores the fee a settlement does not charge', () => {
+      expect(issues('EXERCISE', { shareFees: '-1' })).toEqual([])
+      expect(issues('COVER_AND_KEEP', { leapsFees: '-1' })).toEqual([])
+    })
+
+    it('accepts fees of zero and skips fees not yet typed', () => {
+      expect(issues('SELL_AND_COVER', { leapsFees: undefined, shareFees: undefined })).toEqual([])
+    })
+  })
+
+  describe('contracts', () => {
+    it('refuses to exercise 1 LEAPS against 2 short contracts', () => {
+      expect(issues('EXERCISE', { openShort: { ...COMMON.openShort, contracts: 2 } })).toEqual([
+        {
+          field: 'settlement',
+          code: 'leaps_cannot_cover',
+          message:
+            '1 LEAPS contract cannot deliver 200 shares — sell and cover, or cover from the market'
+        }
+      ])
+    })
+
+    it('names the plural for 2 LEAPS against 3 short contracts', () => {
+      expect(
+        issues('EXERCISE', {
+          leapsContracts: 2,
+          openShort: { ...COMMON.openShort, contracts: 3 }
+        })
+      ).toEqual([
+        {
+          field: 'settlement',
+          code: 'leaps_cannot_cover',
+          message:
+            '2 LEAPS contracts cannot deliver 300 shares — sell and cover, or cover from the market'
+        }
+      ])
+    })
+
+    it.each(['SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+      'accepts a %s with 1 LEAPS against 2 short contracts',
+      (settlement) => {
+        expect(issues(settlement, { openShort: { ...COMMON.openShort, contracts: 2 } })).toEqual([])
+      }
+    )
+
+    it('refuses to exercise 1 short contract against 2 LEAPS', () => {
+      expect(issues('EXERCISE', { leapsContracts: 2 })).toEqual([
+        {
+          field: 'settlement',
+          code: 'exercise_leaves_leaps_open',
+          message:
+            'Exercising 1 of 2 LEAPS contracts would leave 1 open — sell and cover, or cover from the market'
+        }
+      ])
+    })
+
+    it('accepts an exercise with as many LEAPS as short contracts', () => {
+      expect(
+        issues('EXERCISE', { leapsContracts: 3, openShort: { ...COMMON.openShort, contracts: 3 } })
+      ).toEqual([])
+    })
+  })
+
+  describe('values a settlement does not read', () => {
+    it.each(['salePricePerShare', 'sharePricePerShare'] as const)(
+      'gives no price issue for a %s not yet typed',
+      (field) => {
+        expect(issues('SELL_AND_COVER', { [field]: undefined })).toEqual([])
+      }
+    )
+
+    it('ignores the sale price, the share price and the settlement date on an exercise', () => {
+      expect(
+        issues('EXERCISE', {
+          salePricePerShare: '0.0000',
+          sharePricePerShare: '0.0000',
+          settlementDate: '2027-08-19'
+        })
+      ).toEqual([])
+      expect(issues('EXERCISE', { settlementDate: '2027-08-25' })).toEqual([])
+    })
+
+    it('ignores the sale price on a cover and keep', () => {
+      expect(issues('COVER_AND_KEEP', { salePricePerShare: '0.0000' })).toEqual([])
+    })
+  })
+
+  describe('order', () => {
+    it('lists assignment date → settlement date → sale → share → LEAPS fees → share fees', () => {
+      expect(
+        issues('SELL_AND_COVER', {
+          assignmentDate: '2027-07-22',
+          settlementDate: '2027-07-21',
+          salePricePerShare: '0.0000',
+          sharePricePerShare: '0.0000',
+          leapsFees: '-1',
+          shareFees: '-1'
+        })
+      ).toEqual([
+        BEFORE_OPEN,
+        BEFORE_ASSIGNMENT,
+        SALE_NOT_POSITIVE,
+        SHARE_NOT_POSITIVE,
+        feesNegative('leapsFees'),
+        feesNegative('shareFees')
+      ])
+    })
+
+    it('lists an exercise’s assignment date → LEAPS fees → contracts', () => {
+      expect(
+        issues('EXERCISE', { assignmentDate: '2027-08-21', leapsFees: '-1', leapsContracts: 2 })
+      ).toEqual([
+        AFTER_EXPIRATION,
+        feesNegative('leapsFees'),
+        expect.objectContaining({ field: 'settlement', code: 'exercise_leaves_leaps_open' })
+      ])
+    })
+
+    it('reports one issue per date field: the first broken rule of each', () => {
+      // Each date breaks two rules of its field: only the first is reported.
+      expect(
+        issues('EXERCISE', { lastTradeDate: '2027-08-01', assignmentDate: '2027-07-22' })
+      ).toEqual([BEFORE_OPEN])
+      expect(
+        issues('SELL_AND_COVER', {
+          lastTradeDate: '2027-08-22',
+          assignmentDate: '2027-08-21',
+          settlementDate: '2027-08-20'
+        })
+      ).toEqual([AFTER_EXPIRATION, BEFORE_ASSIGNMENT])
+    })
+  })
+
+  it('keys its issues off the Record Assignment form fields', () => {
+    expectTypeOf<PmccAssignmentField>().toEqualTypeOf<
+      | 'assignmentDate'
+      | 'settlementDate'
+      | 'salePricePerShare'
+      | 'sharePricePerShare'
+      | 'leapsFees'
+      | 'shareFees'
+      | 'settlement'
+    >()
+  })
+})
+
+describe('pmccClosingDate', () => {
+  const DATES = { assignmentDate: '2027-08-20', settlementDate: '2027-08-23' }
+
+  it('closes an exercise on the assignment date', () => {
+    expect(pmccClosingDate({ settlement: 'EXERCISE', ...DATES })).toBe('2027-08-20')
+  })
+
+  it.each(['SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+    'closes a %s on the settlement date',
+    (settlement) => {
+      expect(pmccClosingDate({ settlement, ...DATES })).toBe('2027-08-23')
+    }
+  )
+})
+
+describe('assignment rule constants', () => {
+  it('reports a missing open short call on assignment with its own message', () => {
+    expect(NO_OPEN_SHORT_TO_ASSIGN).toEqual({
+      code: 'no_open_short_call',
+      message: 'This PMCC has no open short call to assign.'
+    })
+  })
+
+  it('names each date and price rule as the acceptance criteria word it', () => {
+    expect(ASSIGNMENT_DATE_IN_FUTURE).toEqual({
+      code: 'cannot_be_future',
+      message: 'Assignment date cannot be in the future'
+    })
+    expect(SETTLEMENT_DATE_IN_FUTURE).toEqual({
+      code: 'cannot_be_future',
+      message: 'Settlement date cannot be in the future'
+    })
+    expect(LEAPS_SALE_PRICE_NOT_POSITIVE).toEqual({
+      code: 'must_be_positive',
+      message: 'LEAPS sale price must be greater than zero'
+    })
+    expect(SHARE_PRICE_NOT_POSITIVE).toEqual({
+      code: 'must_be_positive',
+      message: 'Share purchase price must be greater than zero'
+    })
   })
 })

@@ -283,7 +283,7 @@ describe('US-109 — PMCC leg timeline', () => {
     const badge = region(page, 'Cycle 9').getByText('Assigned', { exact: true }).first()
     expect(await badge.getAttribute('class')).toContain('text-wb-red')
     expect(cycle9.net).toBe('+$1.95 / share (+$195.00)')
-    expect(cycle9.rows.at(-1)?.slice(3)).toEqual(['— (assigned)', 'settlement recorded by US-111'])
+    expect(cycle9.rows.at(-1)?.slice(3)).toEqual(['— (assigned)', 'delivered at $118.00'])
 
     expect(await summaryStat(page, 'Cycles')).toBe('9 · 9 closed')
     expect(await summaryStat(page, 'Realized net credits')).toContain('+$15.95 / share')
