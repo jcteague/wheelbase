@@ -1,20 +1,17 @@
 // [US-120] The Close Position sheet: a 460px portal dialog owning the LEAPS-sale form, the LEAPS
 // quote its sale price starts at, the mutation, where a rejected close's server errors land, and
 // the success state. Always mounted open: the page renders it with the context captured at open.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FormProvider, type UseFormReturn } from 'react-hook-form'
 import type { PmccLedgerResult } from '../../../main/core/costbasis'
 import { pmccFillDateFloor, type PmccLeapsCloseField } from '../../../main/core/pmcc-rules'
-import { occSymbolForLeg } from '../../../shared/option-symbol'
-import type { OptionSnapshot } from '../api/market-data'
 import type { ClosePmccPayload, ClosePmccResponse, LegDetail } from '../api/positions'
 import { useClosePmccForm } from '../hooks/useClosePmccForm'
 import { useClosePmccPosition } from '../hooks/useClosePmccPosition'
-import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
+import { useLeapsSnapshot } from '../hooks/useLeapsSnapshot'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
 import { newYorkToday } from '../lib/dates'
 import { fieldTargetFrom } from '../lib/ipc-field-errors'
-import { usableSnapshot } from '../lib/option-mark'
 import { closePmccSuccess, type ClosePmccTimeline } from '../lib/pmcc-close-view'
 import {
   closePmccDefaults,
@@ -57,24 +54,6 @@ const errorTarget = fieldTargetFrom<CloseErrorField, keyof ClosePmccFormValues>(
   fees: 'fees'
 })
 
-/** The held LEAPS' option snapshot, `undefined` until (or unless) one is quoted. */
-function useLeapsSnapshot(ticker: string, leaps: LegDetail): OptionSnapshot | undefined {
-  const legs = useMemo(
-    () => [
-      {
-        ticker,
-        expiration: leaps.expiration,
-        strike: leaps.strike,
-        instrumentType: 'CALL' as const
-      }
-    ],
-    [ticker, leaps.expiration, leaps.strike]
-  )
-  const { data } = useOptionSnapshots(legs)
-  const symbol = occSymbolForLeg(legs[0])
-  return symbol === null ? undefined : data?.[symbol]
-}
-
 /**
  * Seeds the sale price with the mid once, when the quote arrives after the form opened, unless the
  * trader has already typed a price. Later polls never move it.
@@ -108,7 +87,7 @@ export function ClosePmccSheet({
 }: ClosePmccSheetProps): React.JSX.Element {
   const [closed, setClosed] = useState<ClosePmccResponse | null>(null)
   const snapshot = useLeapsSnapshot(ticker, leaps)
-  const mid = usableSnapshot(snapshot)?.mid ?? null
+  const mid = snapshot?.mid ?? null
   const floor = pmccFillDateFloor({ previousShortRetiredOn, leapsFillDate: leaps.fillDate })
   const { methods, schema } = useClosePmccForm({ floor, today }, mid)
   useSeedSalePrice(methods, mid, today)
@@ -144,7 +123,7 @@ export function ClosePmccSheet({
             leaps={leaps}
             ledger={ledger}
             timeline={timeline}
-            snapshot={snapshot}
+            snapshot={snapshot ?? undefined}
             underlyingPrice={underlyingPrice}
             today={today}
             isPending={mutation.isPending}
