@@ -1,6 +1,6 @@
 # Database Tables
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-35,us-37,us-44,us-50,us-121,us-101,us-103,us-104,us-105,us-115,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-35,us-37,us-44,us-50,us-121,us-101,us-103,us-104,us-105,us-115,us-120,us-111 -->
 
 ## Overview
 
@@ -47,7 +47,7 @@ and [Cost Basis](../domain/cost-basis.md) for how snapshots are produced.
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-57-58,us-101,us-104,us-105,us-115,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-57-58,us-101,us-104,us-105,us-115,us-120,us-111 -->
 
 ## `positions`
 
@@ -125,10 +125,19 @@ list view can render an "Active" / "Closed" split.
   addition (no CHECK on `phase`), shared with US-111's assignment close.
   Driven by
   [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
+- **Record a PMCC short call assignment** (US-111): an exercise or a sell
+  and cover runs the same UPDATE (`phase='PMCC_CLOSED'`, `status='CLOSED'`,
+  `updated_at` = now), with `closed_date` = the closing date: the
+  assignment date for an exercise, the settlement date for a sell and
+  cover. It runs after the legs and before the terminal snapshot, in one
+  transaction. Cover and keep makes no UPDATE: `phase` stays `PMCC_OPEN`
+  and the position reads as having no short. The phase per settlement comes
+  from `PMCC_ASSIGNMENT_SETTLEMENT`. Driven by
+  [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-101,us-103,us-104,us-105,us-115,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-101,us-103,us-104,us-105,us-115,us-120,us-111 -->
 
 ## `legs`
 
@@ -139,32 +148,33 @@ immutability is what lets cost basis and P&L be re-derived from leg history.
 
 ### Columns
 
-| Column                 | Type    | Nullable | Purpose                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------- | ------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                   | TEXT    | No       | UUID primary key                                                                                                                                                                                                                                                                                                                                         |
-| `position_id`          | TEXT    | No       | FK → `positions.id`                                                                                                                                                                                                                                                                                                                                      |
-| `leg_role`             | TEXT    | No       | Wheel: `CSP_OPEN`, `CSP_CLOSE`, `CC_OPEN`, `CC_CLOSE`, `CC_EXPIRED`, `CALLED_AWAY`, `ROLL_FROM`, `ROLL_TO`, `ASSIGN`, `EXPIRE`; PMCC: `LEAPS_OPEN`, `SHORT_CALL_OPEN` (US-101), `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`, `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` (US-103; `LEAPS_CLOSE` first written by US-120); PMCC rolls reuse `ROLL_FROM` / `ROLL_TO` |
-| `action`               | TEXT    | No       | `SELL`, `BUY`, `EXPIRE`, `ASSIGN`, or `EXERCISE` (see enum evolution below)                                                                                                                                                                                                                                                                              |
-| `instrument_type`      | TEXT    | No       | `PUT`, `CALL`, or `STOCK` (renamed from `option_type` in migration 003)                                                                                                                                                                                                                                                                                  |
-| `strike`               | TEXT    | No       | 4-dp Decimal string                                                                                                                                                                                                                                                                                                                                      |
-| `expiration`           | TEXT    | No       | ISO date                                                                                                                                                                                                                                                                                                                                                 |
-| `contracts`            | INTEGER | No       | Contract count for this leg                                                                                                                                                                                                                                                                                                                              |
-| `premium_per_contract` | TEXT    | No       | 4-dp Decimal string; `'0.0000'` for `EXPIRE` and `ASSIGN` event markers                                                                                                                                                                                                                                                                                  |
-| `fill_price`           | TEXT    | Yes      | 4-dp Decimal string; `NULL` for `EXPIRE` and `ASSIGN` legs (no broker fill occurs)                                                                                                                                                                                                                                                                       |
-| `fill_date`            | TEXT    | No       | ISO date                                                                                                                                                                                                                                                                                                                                                 |
-| `order_id`             | TEXT    | Yes      | Broker order id for the fill; `NULL` for manually entered or event-marker legs                                                                                                                                                                                                                                                                           |
-| `roll_chain_id`        | TEXT    | Yes      | Shared UUID stamped on both legs of a roll pair; lets the chain be queried as a unit                                                                                                                                                                                                                                                                     |
-| `fees`                 | TEXT    | No       | Total fees for the leg, dollars, 4 dp, never negative; `NOT NULL DEFAULT '0.0000'` (migration 017, US-101). Wheel legs keep the default; PMCC legs carry their fees                                                                                                                                                                                      |
-| `created_at`           | TEXT    | No       | ISO timestamp                                                                                                                                                                                                                                                                                                                                            |
-| `updated_at`           | TEXT    | No       | ISO timestamp                                                                                                                                                                                                                                                                                                                                            |
+| Column                 | Type    | Nullable | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                   | TEXT    | No       | UUID primary key                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `position_id`          | TEXT    | No       | FK → `positions.id`                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `leg_role`             | TEXT    | No       | Wheel: `CSP_OPEN`, `CSP_CLOSE`, `CC_OPEN`, `CC_CLOSE`, `CC_EXPIRED`, `CALLED_AWAY`, `ROLL_FROM`, `ROLL_TO`, `ASSIGN`, `EXPIRE`; PMCC: `LEAPS_OPEN`, `SHORT_CALL_OPEN` (US-101), `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`, `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` (US-103; `LEAPS_CLOSE` first written by US-120, `SHORT_CALL_ASSIGNED` by US-111), `LEAPS_EXERCISED`, `ASSIGNMENT_COVER` (US-111); PMCC rolls reuse `ROLL_FROM` / `ROLL_TO` |
+| `action`               | TEXT    | No       | `SELL`, `BUY`, `EXPIRE`, `ASSIGN`, or `EXERCISE` (see enum evolution below)                                                                                                                                                                                                                                                                                                                                                               |
+| `instrument_type`      | TEXT    | No       | `PUT`, `CALL`, or `STOCK` (renamed from `option_type` in migration 003)                                                                                                                                                                                                                                                                                                                                                                   |
+| `strike`               | TEXT    | No       | 4-dp Decimal string                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `expiration`           | TEXT    | No       | ISO date                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `contracts`            | INTEGER | No       | Contract count for this leg                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `premium_per_contract` | TEXT    | No       | 4-dp Decimal string; `'0.0000'` for `EXPIRE` and `ASSIGN` event markers                                                                                                                                                                                                                                                                                                                                                                   |
+| `fill_price`           | TEXT    | Yes      | 4-dp Decimal string; `NULL` for `EXPIRE` and `ASSIGN` legs (no broker fill occurs)                                                                                                                                                                                                                                                                                                                                                        |
+| `fill_date`            | TEXT    | No       | ISO date                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `order_id`             | TEXT    | Yes      | Broker order id for the fill; `NULL` for manually entered or event-marker legs                                                                                                                                                                                                                                                                                                                                                            |
+| `roll_chain_id`        | TEXT    | Yes      | Shared UUID stamped on both legs of a roll pair; lets the chain be queried as a unit                                                                                                                                                                                                                                                                                                                                                      |
+| `fees`                 | TEXT    | No       | Total fees for the leg, dollars, 4 dp, never negative; `NOT NULL DEFAULT '0.0000'` (migration 017, US-101). Wheel legs keep the default; PMCC legs carry their fees                                                                                                                                                                                                                                                                       |
+| `created_at`           | TEXT    | No       | ISO timestamp                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `updated_at`           | TEXT    | No       | ISO timestamp                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ### CHECK constraints
 
 - `leg_role` — **no SQL CHECK**; membership is enforced only by the Zod
-  `LegRole` enum (wheel roles plus the six PMCC roles, see the column
+  `LegRole` enum (wheel roles plus the eight PMCC roles, see the column
   table). `CC_EXPIRED` and `CALLED_AWAY` (US-11), `LEAPS_OPEN` and
-  `SHORT_CALL_OPEN` (US-101), and `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`,
-  `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` (US-103) were all added as
+  `SHORT_CALL_OPEN` (US-101), `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`,
+  `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` (US-103), and
+  `LEAPS_EXERCISED`, `ASSIGNMENT_COVER` (US-111) were all added as
   type-only changes for that reason.
 - `action IN ('SELL', 'BUY', 'EXPIRE', 'ASSIGN', 'EXERCISE')` — enforced
   via the Zod `LegAction` enum; no DB CHECK exists on `action` at the SQL
@@ -257,6 +267,12 @@ misread which short is open.
   `PmccLegRole` subset). Type-only change, no migration. US-103 writes none
   of them in production; the leg events that do belong to US-104 / 105 /
   111 / 115 / 119 / 120.
+- **US-111**: `LegRole` extended with two settlement roles,
+  `LEAPS_EXERCISED` (`EXERCISE` / `CALL`) and `ASSIGNMENT_COVER` (`BUY` /
+  `STOCK`). Both are in `PMCC_SETTLEMENT_ROLE_VALUES`, so the ledger gives
+  them no contribution. A new role was chosen over reusing the wheel's
+  `ASSIGN` / `CALLED_AWAY`, which `isPmccLegRole` would reject. Type-only
+  change, no migration.
 
 ### How rows are inserted
 
@@ -315,8 +331,9 @@ feature in [the feature pages](../features/); the common shape is:
   side comes from `leg_role`, the direction from `action` —
   `SHORT_CALL_OPEN` `SELL` (subsequent short, US-115 — shipped, below), `SHORT_CALL_CLOSE`
   `BUY` and `SHORT_CALL_EXPIRED` `EXPIRE` with premium `0` (US-119),
-  `SHORT_CALL_ASSIGNED` `ASSIGN` with premium `0` (US-111), `LEAPS_CLOSE`
-  `SELL` (US-120 — shipped, below; a settlement leg the ledger skips). PMCC rolls are an ordinary `ROLL_FROM` / `ROLL_TO` pair
+  `SHORT_CALL_ASSIGNED` (US-111 — shipped, below), `LEAPS_CLOSE`
+  `SELL` (US-120 — shipped, below; a settlement leg the ledger skips). US-111's
+  `ASSIGNMENT_COVER` row is the one PMCC leg with `instrument_type='STOCK'`. PMCC rolls are an ordinary `ROLL_FROM` / `ROLL_TO` pair
   on one `roll_chain_id` — `BUY`+`SELL` for a short roll, `SELL`+`BUY` for
   a LEAPS roll, side read from the `ROLL_FROM` leg's `action` (US-104 /
   US-105). Until each story ships, e2e records its rows through the
@@ -395,17 +412,45 @@ feature in [the feature pages](../features/); the common shape is:
   value, no migration. Driven by
   [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+- PMCC short call assignment (US-111, `assignPmccShortPosition`): the
+  `SHORT_CALL_ASSIGNED` row first, then the settlement's rows, all
+  `roll_chain_id=NULL` and inserted through `insertLegRow`:
+  - `SHORT_CALL_ASSIGNED` — `instrument_type='CALL'`, `strike` /
+    `expiration` / `contracts` copied from the open short, `fill_price` = the
+    strike, `fill_date` = the assignment date. On an exercise or a sell and
+    cover: `action='ASSIGN'`, premium `0`, fees `0`. On cover and keep:
+    `premium_per_contract` = |share price − strike| (`money4`), `action`
+    `BUY` for a debit, `SELL` for a credit or `ASSIGN` for zero, and `fees` =
+    the share fees. This makes the cover a short-side contribution, so the
+    basis moves (`6.5500` → `9.9500` in the XYZ example).
+  - `LEAPS_EXERCISED` (exercise) — `action='EXERCISE'`,
+    `instrument_type='CALL'` on the held LEAPS, `premium_per_contract` `0`,
+    `fill_price` = the LEAPS strike, `fees` = the LEAPS fees.
+  - `LEAPS_CLOSE` (sell and cover) — `action='SELL'` on the held LEAPS,
+    `premium_per_contract` = `fill_price` = the sale price, `fees` = the
+    LEAPS fees.
+  - `ASSIGNMENT_COVER` (sell and cover, cover and keep) —
+    `action='BUY'`, `instrument_type='STOCK'`, on the short's `strike` and
+    `expiration`, `premium_per_contract` `0`, `fill_price` = the share
+    price. `fees` = the share fees on a sell and cover; `0` on cover and
+    keep, where the fees ride on the assigned row instead.
+
+  The settlement rows are settlement legs, so the ledger skips them.
+  Then comes the `positions` UPDATE (closing settlements only), and last the
+  snapshot, in one transaction. No migration. Driven by
+  [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 **One full-column insert helper.** `insertLegRow(db, leg: LegRecord)`
 (`src/main/services/leg-rows.ts`, US-104) is the single INSERT built from
 the same column list `readLegs` maps back — the inverse of the reader. Both
-PMCC roll services (through `recordPmccRoll`), the US-115 sell-short service, the US-120 close service, `createPmccPosition`'s `insertPmccLeg`, the PMCC unit
+PMCC roll services (through `recordPmccRoll`), the US-115 sell-short service, the US-120 close service, the US-111 assignment service, `createPmccPosition`'s `insertPmccLeg`, the PMCC unit
 fixtures and the `_test:pmcc-record-leg-event` seam all go through it. The
 wheel open / roll services keep their own literal INSERTs, since they never
 build a `LegRecord` first.
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-101,us-103,us-104,us-105,us-115,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-14,us-33,us-101,us-103,us-104,us-105,us-115,us-120,us-111 -->
 
 ## `cost_basis_snapshots`
 
@@ -417,38 +462,40 @@ audit trail of how basis evolved over the life of the wheel.
 
 ### Columns
 
-| Column                    | Type | Nullable | Purpose                                                                                                                                                                                                                                                                                              |
-| ------------------------- | ---- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                      | TEXT | No       | UUID primary key                                                                                                                                                                                                                                                                                     |
-| `position_id`             | TEXT | No       | FK → `positions.id`                                                                                                                                                                                                                                                                                  |
-| `basis_per_share`         | TEXT | No       | 4-dp Decimal string; effective per-share entry price after the event                                                                                                                                                                                                                                 |
-| `total_premium_collected` | TEXT | No       | 4-dp Decimal string; running sum of all premium credits net of debits                                                                                                                                                                                                                                |
-| `final_pnl`               | TEXT | Yes      | 4-dp Decimal string; **only** set on terminal events (CSP close, CSP expiry, call-away; PMCC close `PMCC_LEAPS_CLOSED`, US-120)                                                                                                                                                                      |
-| `annualized_return`       | TEXT | Yes      | Reserved for a future story; written as `NULL` today                                                                                                                                                                                                                                                 |
-| `trigger_event`           | TEXT | No       | Event that wrote the row (`TriggerEvent`); `NOT NULL DEFAULT 'UNKNOWN'` (migration 004), no CHECK. PMCC values (`PmccTriggerEvent`, US-103): `PMCC_OPEN`, `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`, `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`; `PMCC_LEAPS_CLOSED` (US-120, terminal) |
-| `snapshot_at`             | TEXT | No       | ISO timestamp used for "latest wins" ordering                                                                                                                                                                                                                                                        |
-| `created_at`              | TEXT | No       | ISO timestamp                                                                                                                                                                                                                                                                                        |
+| Column                    | Type | Nullable | Purpose                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------- | ---- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                      | TEXT | No       | UUID primary key                                                                                                                                                                                                                                                                                                                                                                  |
+| `position_id`             | TEXT | No       | FK → `positions.id`                                                                                                                                                                                                                                                                                                                                                               |
+| `basis_per_share`         | TEXT | No       | 4-dp Decimal string; effective per-share entry price after the event                                                                                                                                                                                                                                                                                                              |
+| `total_premium_collected` | TEXT | No       | 4-dp Decimal string; running sum of all premium credits net of debits                                                                                                                                                                                                                                                                                                             |
+| `final_pnl`               | TEXT | Yes      | 4-dp Decimal string; **only** set on terminal events (CSP close, CSP expiry, call-away; PMCC close `PMCC_LEAPS_CLOSED`, US-120; PMCC assignment close `PMCC_ASSIGNMENT_CLOSED`, US-111)                                                                                                                                                                                           |
+| `annualized_return`       | TEXT | Yes      | Reserved for a future story; written as `NULL` today                                                                                                                                                                                                                                                                                                                              |
+| `trigger_event`           | TEXT | No       | Event that wrote the row (`TriggerEvent`); `NOT NULL DEFAULT 'UNKNOWN'` (migration 004), no CHECK. PMCC values (`PmccTriggerEvent`, US-103): `PMCC_OPEN`, `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`, `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`; `PMCC_LEAPS_CLOSED` (US-120, terminal); `PMCC_ASSIGNMENT_CLOSED` (US-111, terminal), `PMCC_SHORT_ASSIGNED` (US-111) |
+| `snapshot_at`             | TEXT | No       | ISO timestamp used for "latest wins" ordering                                                                                                                                                                                                                                                                                                                                     |
+| `created_at`              | TEXT | No       | ISO timestamp                                                                                                                                                                                                                                                                                                                                                                     |
 
 ### Which events write a snapshot
 
-| Event                                        | Writes row?               | `final_pnl`                                                        |
-| -------------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
-| CSP open (US-1)                              | Yes                       | `NULL`                                                             |
-| Roll CSP (US-12)                             | Yes                       | `NULL`                                                             |
-| Close CSP early (US-4)                       | Yes                       | `(openPremium − closePrice) × contracts × 100`                     |
-| Expire CSP worthless (US-5)                  | Yes                       | equals `total_premium_collected` (100% captured)                   |
-| Record assignment (US-6)                     | Yes                       | `NULL` (position still active)                                     |
-| Open covered call (US-7)                     | Yes                       | `NULL`                                                             |
-| **Close CC early (US-8)**                    | **No**                    | n/a — CC_OPEN snapshot unchanged; `ccLegPnl` returned via IPC only |
-| **CC expires worthless (US-9)**              | **No**                    | n/a — CC_OPEN snapshot unchanged                                   |
-| Shares called away (US-10)                   | Yes                       | `(ccStrike − basisPerShare) × contracts × 100` — terminal          |
-| Roll CC (US-14)                              | Yes                       | `NULL`                                                             |
-| PMCC open (US-101)                           | Yes                       | `NULL`                                                             |
-| Roll PMCC short call (US-104)                | Yes — `PMCC_SHORT_ROLL`   | `NULL`                                                             |
-| Roll PMCC LEAPS (US-105)                     | Yes — `PMCC_LEAPS_ROLL`   | `NULL`                                                             |
-| Sell subsequent PMCC short call (US-115)     | Yes — `PMCC_SHORT_OPEN`   | `NULL`                                                             |
-| Close PMCC by selling the LEAPS (US-120)     | Yes — `PMCC_LEAPS_CLOSED` | `settlementCash − basisTotal` — terminal                           |
-| Any later PMCC leg event (US-103 convention) | Yes — one row per event   | `NULL` (the PMCC assignment close is US-111)                       |
+| Event                                                | Writes row?                    | `final_pnl`                                                        |
+| ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------ |
+| CSP open (US-1)                                      | Yes                            | `NULL`                                                             |
+| Roll CSP (US-12)                                     | Yes                            | `NULL`                                                             |
+| Close CSP early (US-4)                               | Yes                            | `(openPremium − closePrice) × contracts × 100`                     |
+| Expire CSP worthless (US-5)                          | Yes                            | equals `total_premium_collected` (100% captured)                   |
+| Record assignment (US-6)                             | Yes                            | `NULL` (position still active)                                     |
+| Open covered call (US-7)                             | Yes                            | `NULL`                                                             |
+| **Close CC early (US-8)**                            | **No**                         | n/a — CC_OPEN snapshot unchanged; `ccLegPnl` returned via IPC only |
+| **CC expires worthless (US-9)**                      | **No**                         | n/a — CC_OPEN snapshot unchanged                                   |
+| Shares called away (US-10)                           | Yes                            | `(ccStrike − basisPerShare) × contracts × 100` — terminal          |
+| Roll CC (US-14)                                      | Yes                            | `NULL`                                                             |
+| PMCC open (US-101)                                   | Yes                            | `NULL`                                                             |
+| Roll PMCC short call (US-104)                        | Yes — `PMCC_SHORT_ROLL`        | `NULL`                                                             |
+| Roll PMCC LEAPS (US-105)                             | Yes — `PMCC_LEAPS_ROLL`        | `NULL`                                                             |
+| Sell subsequent PMCC short call (US-115)             | Yes — `PMCC_SHORT_OPEN`        | `NULL`                                                             |
+| Close PMCC by selling the LEAPS (US-120)             | Yes — `PMCC_LEAPS_CLOSED`      | `settlementCash − basisTotal` — terminal                           |
+| PMCC assignment, exercise or sell and cover (US-111) | Yes — `PMCC_ASSIGNMENT_CLOSED` | `settlementCash − basisTotal` — terminal                           |
+| PMCC assignment, cover and keep (US-111)             | Yes — `PMCC_SHORT_ASSIGNED`    | `NULL` (position still open)                                       |
+| Any later PMCC leg event (US-103 convention)         | Yes — one row per event        | `NULL`                                                             |
 
 The two "no snapshot" cases are deliberate: at CC close / CC expiry the
 existing CC_OPEN snapshot already reflects the CC premium reduction, the
@@ -481,7 +528,8 @@ a snapshot:
 - `total_premium_collected` — short-call credits to date in dollars, after
   short-leg fees (a short roll contributes its one net amount).
 - `final_pnl` — `NULL` on every PMCC row except the terminal one: the
-  `PMCC_LEAPS_CLOSED` row carries the settlement's final P&L (US-120).
+  `PMCC_LEAPS_CLOSED` row carries the settlement's final P&L (US-120), and
+  so does US-111's `PMCC_ASSIGNMENT_CLOSED` row.
   `appendPmccSnapshot`'s types require it for a terminal trigger and forbid
   it for every other.
 - `trigger_event` — one `PmccTriggerEvent` value (column table above).
@@ -540,6 +588,26 @@ the transaction that inserts the `LEAPS_CLOSE` leg and closes the
 850.0000 = 1560.0000`), `snapshot_at = makeSnapshotAt(fillDate)`. The
 closed detail banner reads `final_pnl` from this row. Driven by
 [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
+
+US-111's assignment writes one row, by the same writer, last in its
+transaction, with `snapshot_at = makeSnapshotAt(closingDate)`; the closing
+date is the assignment date for an exercise and the settlement date
+otherwise. The trigger comes from `PMCC_ASSIGNMENT_SETTLEMENT`. In the XYZ
+example:
+
+- Exercise writes the terminal `PMCC_ASSIGNMENT_CLOSED` row on 2027-08-20:
+  `basis_per_share` `6.5500`, `total_premium_collected` `1595.0000`,
+  `final_pnl` `2645.0000` (settlement cash `3300.0000` − `655.0000`).
+- Sell and cover writes the same trigger on 2027-08-23, with the same basis
+  figures and `final_pnl` `2725.0000`. The settlement legs contribute
+  nothing, so the basis repeats the pre-assignment ledger.
+- Cover and keep writes a `PMCC_SHORT_ASSIGNED` row with `final_pnl` `NULL`
+  at the basis the cover raised: `basis_per_share` `9.9500`,
+  `total_premium_collected` `1255.0000` (the $340 debit cover on the short
+  side).
+
+Driven by
+[us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
 
 ### Tie-breaking on simultaneous snapshots
 
