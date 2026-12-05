@@ -279,6 +279,49 @@ vi.mock('../components/ClosePmccSheet', () => ({
   )
 }))
 
+// [US-111] Stand-in for the Record Assignment sheet: a dialog of the same name reporting the
+// context it was opened with, whose buttons take cover-and-keep's next step or close it.
+vi.mock('../components/RecordPmccAssignmentSheet', () => ({
+  RecordPmccAssignmentSheet: ({
+    context,
+    underlyingPrice,
+    onClose,
+    onSellNextShort
+  }: {
+    context: {
+      positionId: string
+      ticker: string
+      openShort: { strike: string; pricePerShare: string }
+      leaps: { strike: string }
+      ledger: { basisPerShare: string }
+      openCycle: { number: number } | null
+      lastTradeDate: string
+      today: string
+    }
+    underlyingPrice: string | null
+    onClose: () => void
+    onSellNextShort: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label="Record Assignment"
+      data-position-id={context.positionId}
+      data-ticker={context.ticker}
+      data-short-strike={context.openShort.strike}
+      data-sold-at={context.openShort.pricePerShare}
+      data-leaps-strike={context.leaps.strike}
+      data-basis={context.ledger.basisPerShare}
+      data-cycle={context.openCycle?.number ?? 'none'}
+      data-last-trade={context.lastTradeDate}
+      data-today={context.today}
+      data-underlying={underlyingPrice ?? 'none'}
+    >
+      <button onClick={onSellNextShort}>Sell the next short call →</button>
+      <button onClick={onClose}>close assignment sheet</button>
+    </div>
+  )
+}))
+
 // Mock PositionAlertOverridesForm to avoid testing it in isolation here
 vi.mock('../components/PositionAlertOverridesForm', () => ({
   PositionAlertOverridesForm: ({
@@ -1882,6 +1925,127 @@ describe('PositionDetailPage — Close Position', () => {
     expect(screen.getByTestId('position-closed-banner')).toHaveTextContent(
       /^Closed on 2027-07-19 · Final P&L \+\$1,560\.00$/
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// [US-111] Record Assignment — the header action, the sheet's context and the next sale
+// ---------------------------------------------------------------------------
+
+/** Cycle 9's $118 · 2027-08-20 short open, valued 2027-08-23 with the full timeline. */
+const TO_ASSIGN_DETAIL: PositionDetail = shortOpenOn('2027-08-23')
+
+/** The same PMCC as the exercise's refetch returns it: closed, its legs still set. */
+const ASSIGNED_CLOSED_DETAIL: PositionDetail = {
+  ...TO_ASSIGN_DETAIL,
+  position: {
+    ...TO_ASSIGN_DETAIL.position,
+    phase: 'PMCC_CLOSED',
+    status: 'CLOSED',
+    closedDate: '2027-08-20'
+  }
+}
+
+/** The same PMCC as cover-and-keep's refetch returns it: only the LEAPS left open. */
+const ASSIGNED_KEPT_DETAIL: PositionDetail = {
+  ...TO_ASSIGN_DETAIL,
+  legs: [XYZ_LEAPS],
+  pmccOpenLegs: { long: XYZ_LEAPS, short: null }
+}
+
+const assignmentSheet = (): HTMLElement | null =>
+  screen.queryByRole('dialog', { name: 'Record Assignment' })
+
+describe('PositionDetailPage — Record Assignment', () => {
+  beforeEach(() => {
+    mockStockQuotes({
+      XYZ: {
+        price: '121.40',
+        bid: '121.35',
+        ask: '121.45',
+        prevClose: '119.80',
+        volume: 0,
+        timestamp: '2027-08-23T15:59:00.000Z'
+      }
+    })
+  })
+
+  it('opens the sheet on the open short, the LEAPS, the ledger, cycle 9, the last trade and the quote', async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_ASSIGN_DETAIL)
+    expect(assignmentSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('record-pmcc-assignment-btn'))
+
+    const sheet = screen.getByRole('dialog', { name: 'Record Assignment' })
+    expect(sheet).toHaveAttribute('data-position-id', 'pmcc-xyz')
+    expect(sheet).toHaveAttribute('data-ticker', 'XYZ')
+    expect(sheet).toHaveAttribute('data-short-strike', '118.0000')
+    expect(sheet).toHaveAttribute('data-sold-at', '1.9500')
+    expect(sheet).toHaveAttribute('data-leaps-strike', '85.0000')
+    expect(sheet).toHaveAttribute('data-basis', '8.5000')
+    expect(sheet).toHaveAttribute('data-cycle', '9')
+    expect(sheet).toHaveAttribute('data-last-trade', '2027-07-23')
+    expect(sheet).toHaveAttribute('data-today', '2027-08-23')
+    expect(sheet).toHaveAttribute('data-underlying', '121.40')
+  })
+
+  it('blurs the content while open, and closing it clears it', async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_ASSIGN_DETAIL)
+    const detail = screen.getByTestId('position-detail')
+
+    await user.click(screen.getByRole('button', { name: 'Record Assignment →' }))
+    expect(detail).toHaveStyle({ filter: 'blur(1.5px)', opacity: '0.35', pointerEvents: 'none' })
+
+    await user.click(screen.getByText('close assignment sheet'))
+    expect(assignmentSheet()).not.toBeInTheDocument()
+    expect(detail).not.toHaveStyle({ filter: 'blur(1.5px)' })
+  })
+
+  it('opening it closes an open Roll Short Call sheet', async () => {
+    const user = userEvent.setup()
+    renderPmcc(TO_ASSIGN_DETAIL)
+    await user.click(screen.getByTestId('roll-pmcc-short-btn'))
+    expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('record-pmcc-assignment-btn'))
+
+    expect(assignmentSheet()).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Roll Short Call' })).not.toBeInTheDocument()
+  })
+
+  it('stays on its success view once the refetched position is closed, with no header action left', async () => {
+    const user = userEvent.setup()
+    const { rerender } = renderPmcc(TO_ASSIGN_DETAIL)
+    await user.click(screen.getByTestId('record-pmcc-assignment-btn'))
+
+    mockPmccDetail(ASSIGNED_CLOSED_DETAIL)
+    rerender(<PositionDetailPage />)
+
+    expect(assignmentSheet()).toHaveAttribute('data-short-strike', '118.0000')
+    expect(screen.getByText('PMCC Closed')).toBeInTheDocument()
+    expect(screen.queryByTestId('record-pmcc-assignment-btn')).not.toBeInTheDocument()
+  })
+
+  it("cover-and-keep's Sell the next short call → closes it and opens the Sell Short Call sheet", async () => {
+    const user = userEvent.setup()
+    const { rerender } = renderPmcc(TO_ASSIGN_DETAIL)
+    await user.click(screen.getByTestId('record-pmcc-assignment-btn'))
+    mockPmccDetail(ASSIGNED_KEPT_DETAIL)
+    rerender(<PositionDetailPage />)
+    expect(screen.getByText('LEAPS open · no short call')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Sell the next short call →' }))
+
+    expect(assignmentSheet()).not.toBeInTheDocument()
+    expect(sellSheet()).toHaveAttribute('data-leaps-strike', '85.0000')
+  })
+
+  it('offers no Record Assignment on a LEAPS-only PMCC', () => {
+    renderPmcc(LEAPS_ONLY_DETAIL)
+    expect(screen.getByRole('button', { name: 'Sell Short Call →' })).toBeInTheDocument()
+    expect(screen.queryByTestId('record-pmcc-assignment-btn')).not.toBeInTheDocument()
   })
 })
 
