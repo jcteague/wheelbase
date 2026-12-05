@@ -27,8 +27,12 @@ import {
   insertLegs,
   makePmccLeg,
   pmccFixtures,
-  recordPmccLegEvent
+  recordPmccLegEvent,
+  seedXyzPmcc,
+  xyzAtCycle8Open
 } from './test-fixtures/pmcc-legs'
+import { insertBareWheel, insertSnapshotRows } from './test-fixtures/snapshot-rows'
+import type Database from 'better-sqlite3'
 
 const EXPIRATION = isoDate(37)
 
@@ -1034,5 +1038,76 @@ describe('readPmccListItem', () => {
     seedPmcc(db, backgroundLegFields())
 
     expect(readPmccListItem(db, randomUUID())).toBeNull()
+  })
+})
+
+describe('[US-126] listPositions — figures come from the most recently recorded snapshot', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2027, 6, 19, 12, 0))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function seedBackdatedPair(db: Database.Database): { wheelId: string; pmccId: string } {
+    const wheelId = insertBareWheel(db, '2027-03-01')
+    insertSnapshotRows(db, wheelId, [
+      {
+        snapshotAt: '2027-03-22T18:00:00.000Z',
+        basisPerShare: '174.2000',
+        totalPremiumCollected: '580.0000'
+      },
+      {
+        snapshotAt: '2027-03-22T09:00:00.000Z',
+        basisPerShare: '172.4000',
+        totalPremiumCollected: '760.0000'
+      }
+    ])
+    const pmccId = seedXyzPmcc(db, xyzAtCycle8Open('seed'), new Date('2027-07-09T20:00:00.000Z'))
+    insertSnapshotRows(db, pmccId, [
+      {
+        snapshotAt: '2027-07-09T16:00:00.000Z',
+        basisPerShare: '8.5000',
+        totalPremiumCollected: '1400.0000'
+      },
+      {
+        snapshotAt: '2027-07-02T12:00:00.000Z',
+        basisPerShare: '9.0500',
+        totalPremiumCollected: '1345.0000'
+      }
+    ])
+    return { wheelId, pmccId }
+  }
+
+  it('reads each strategy from its second-recorded row even though it carries an earlier stamp', () => {
+    const db = makeTestDb()
+    const { wheelId, pmccId } = seedBackdatedPair(db)
+
+    const items = listPositions(db)
+    const figures = (id: string): unknown => {
+      const item = items.find((i) => i.id === id)
+      return (
+        item && {
+          effectiveCostBasis: item.effectiveCostBasis,
+          premiumCollected: item.premiumCollected
+        }
+      )
+    }
+
+    expect(figures(pmccId)).toEqual({ effectiveCostBasis: '9.0500', premiumCollected: '1345.0000' })
+    expect(figures(wheelId)).toEqual({
+      effectiveCostBasis: '172.4000',
+      premiumCollected: '760.0000'
+    })
+  })
+
+  it('readPmccListItem reads the same second-recorded row', () => {
+    const db = makeTestDb()
+    const { pmccId } = seedBackdatedPair(db)
+
+    const item = readPmccListItem(db, pmccId)
+
+    expect(item).toMatchObject({ effectiveCostBasis: '9.0500', premiumCollected: '1345.0000' })
   })
 })

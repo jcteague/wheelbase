@@ -555,3 +555,90 @@ describe('wheel position never renders the PMCC ledger', () => {
     expect(screen.queryByText('Effective share cost')).not.toBeInTheDocument()
   })
 })
+
+describe('[US-126] wheel leg table running basis follows recording order within a day', () => {
+  // plans/us-126/data-model.md § 5.6: the CC open was recorded 2027-03-22 18:00 and the roll,
+  // filled the same day, was recorded the next morning, so its snapshot_at reads 09:00.
+  const leg = (id: string, fields: Partial<LegDetail>): LegDetail => ({
+    ...baseLeg,
+    id,
+    createdAt: '2027-03-01T15:00:00.000Z',
+    updatedAt: '2027-03-01T15:00:00.000Z',
+    ...fields
+  })
+  const legs: LegDetail[] = [
+    leg('leg-csp', { fillDate: '2027-03-01', expiration: '2027-03-19' }),
+    leg('leg-assign', {
+      legRole: 'ASSIGN',
+      action: 'ASSIGN',
+      instrumentType: 'STOCK',
+      fillDate: '2027-03-19',
+      expiration: '2027-03-19'
+    }),
+    leg('leg-cc', {
+      legRole: 'CC_OPEN',
+      instrumentType: 'CALL',
+      strike: '182.0000',
+      expiration: '2027-04-16',
+      premiumPerContract: '2.3000',
+      fillDate: '2027-03-22'
+    }),
+    leg('leg-roll-from', {
+      legRole: 'ROLL_FROM',
+      action: 'BUY',
+      instrumentType: 'CALL',
+      strike: '182.0000',
+      expiration: '2027-04-16',
+      premiumPerContract: '1.0000',
+      fillDate: '2027-03-22',
+      rollChainId: 'rc-1'
+    }),
+    leg('leg-roll-to', {
+      legRole: 'ROLL_TO',
+      instrumentType: 'CALL',
+      strike: '185.0000',
+      expiration: '2027-05-21',
+      premiumPerContract: '2.8000',
+      fillDate: '2027-03-22',
+      rollChainId: 'rc-1'
+    })
+  ]
+  const snapshot = (id: string, snapshotAt: string, basisPerShare: string): SnapshotDetail => ({
+    ...baseSnapshot,
+    id,
+    snapshotAt,
+    basisPerShare
+  })
+  // positions:get's allSnapshots order: trade date, then recording order.
+  const allSnapshots: SnapshotDetail[] = [
+    snapshot('snap-csp', '2027-03-01T10:00:00.000Z', '176.5000'),
+    snapshot('snap-assign', '2027-03-19T16:30:00.000Z', '176.5000'),
+    snapshot('snap-cc', '2027-03-22T18:00:00.000Z', '174.2000'),
+    snapshot('snap-roll', '2027-03-22T09:00:00.000Z', '172.4000')
+  ]
+  const ccOpenDetail: PositionDetail = {
+    ...baseDetail,
+    position: { ...baseDetail.position, phase: 'CC_OPEN' },
+    activeLeg: legs[4],
+    costBasisSnapshot: allSnapshots[3],
+    legs,
+    allSnapshots
+  }
+
+  const runningBasisOf = (roleLabel: string): string => {
+    const table = screen.getByRole('table')
+    const row = within(table)
+      .getAllByRole('row')
+      .find((r) => within(r).queryAllByRole('cell')[0]?.textContent === roleLabel)
+    if (!row) throw new Error(`no leg row labelled ${roleLabel}`)
+    const cells = within(row).getAllByRole('cell')
+    return cells[cells.length - 1].textContent ?? ''
+  }
+
+  it("shows the roll's $172.40 on the Roll row and the CC open's $174.20 on the CC Open row", () => {
+    render(<PositionCockpit detail={ccOpenDetail} />)
+    fireEvent.click(screen.getByRole('button', { name: /Cost basis & history/ }))
+    expect(runningBasisOf('Roll')).toBe('$172.40')
+    expect(runningBasisOf('CC Open')).toBe('$174.20')
+  })
+})

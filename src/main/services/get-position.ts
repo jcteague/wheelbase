@@ -15,6 +15,7 @@ import type {
   WheelStatus
 } from '../core/types'
 import { activeLegSubquery } from './active-leg-sql'
+import { latestSnapshotSubquery, SNAPSHOT_HISTORY_ORDER } from './snapshot-order-sql'
 import { readLegs } from './leg-rows'
 import { pmccEntryDebit } from './pmcc-opening-legs'
 import { lastShortRetiredOn, pmccLedgerFromLegs, pmccOpenLegs } from './pmcc-ledger'
@@ -144,7 +145,7 @@ const GET_ALL_SNAPSHOTS_QUERY = `
     id, position_id, basis_per_share, total_premium_collected, final_pnl, trigger_event, snapshot_at, created_at
   FROM cost_basis_snapshots
   WHERE position_id = ?
-  ORDER BY snapshot_at ASC
+  ${SNAPSHOT_HISTORY_ORDER}
 `
 
 interface SnapshotRow {
@@ -190,10 +191,7 @@ const GET_QUERY = `
     ${activeLegSubquery()}
   )
   LEFT JOIN cost_basis_snapshots cbs ON cbs.id = (
-    SELECT id FROM cost_basis_snapshots
-    WHERE position_id = p.id
-    ORDER BY snapshot_at DESC, rowid DESC
-    LIMIT 1
+    ${latestSnapshotSubquery()}
   )
   WHERE p.id = ?
 `

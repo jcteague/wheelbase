@@ -133,4 +133,42 @@ describe('deriveRunningBasis', () => {
     const result = deriveRunningBasis(legs, snapshots)
     expect(result[2].runningCostBasis).toBe('174.9000') // later leg carries forward ROLL_TO basis
   })
+
+  describe('[US-126] same-day snapshots keep recording order, not clock order', () => {
+    // plans/us-126/data-model.md § 5.6: the roll filled 2027-03-22 was recorded the next morning,
+    // so its snapshot_at carries an earlier clock time (09:00) than the CC open's (18:00).
+    const legs = [
+      { fillDate: '2027-03-01', legRole: 'CSP_OPEN' },
+      { fillDate: '2027-03-19', legRole: 'ASSIGN' },
+      { fillDate: '2027-03-22', legRole: 'CC_OPEN' },
+      { fillDate: '2027-03-22', legRole: 'ROLL_FROM' },
+      { fillDate: '2027-03-22', legRole: 'ROLL_TO' }
+    ]
+    const cspOpen = { snapshotAt: '2027-03-01T10:00:00.000Z', basisPerShare: '176.5000' }
+    const assign = { snapshotAt: '2027-03-19T16:30:00.000Z', basisPerShare: '176.5000' }
+    const ccOpen = { snapshotAt: '2027-03-22T18:00:00.000Z', basisPerShare: '174.2000' }
+    const roll = { snapshotAt: '2027-03-22T09:00:00.000Z', basisPerShare: '172.4000' }
+
+    it('pairs a later-recorded same-day roll with the ROLL_TO leg even when its clock time is earlier', () => {
+      const result = deriveRunningBasis(legs, [cspOpen, assign, ccOpen, roll])
+      expect(result.map((leg) => leg.runningCostBasis)).toEqual([
+        '176.5000',
+        '176.5000',
+        '174.2000',
+        null,
+        '172.4000'
+      ])
+    })
+
+    it('still sorts days passed out of order while each day keeps its input order', () => {
+      const result = deriveRunningBasis(legs, [assign, ccOpen, roll, cspOpen])
+      expect(result.map((leg) => leg.runningCostBasis)).toEqual([
+        '176.5000',
+        '176.5000',
+        '174.2000',
+        null,
+        '172.4000'
+      ])
+    })
+  })
 })

@@ -17,6 +17,7 @@ import {
   type PmccFixtures
 } from './test-fixtures/pmcc-legs'
 import { insertPosition } from './position-rows'
+import { insertBareWheel, insertSnapshotRows } from './test-fixtures/snapshot-rows'
 import type Database from 'better-sqlite3'
 
 describe('getPosition', () => {
@@ -690,5 +691,93 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
     // Positive control: the read path does fold it, and logs that it did.
     getPositionDetail(db, positionId, { valuationDate: '2026-10-01' })
     expect(timelineLogs()).toBe(1)
+  })
+})
+
+describe('[US-126] getPosition — current snapshot is the most recently recorded row', () => {
+  it('is the later-inserted row when it carries an earlier trade date', () => {
+    const db = makeTestDb()
+    const positionId = insertBareWheel(db, '2027-03-01')
+    insertSnapshotRows(db, positionId, [
+      {
+        snapshotAt: '2027-07-09T16:00:00.000Z',
+        basisPerShare: '8.5000',
+        totalPremiumCollected: '1400.0000'
+      },
+      {
+        snapshotAt: '2027-07-02T12:00:00.000Z',
+        basisPerShare: '9.0500',
+        totalPremiumCollected: '1345.0000'
+      }
+    ])
+
+    expect(getPosition(db, positionId)!.costBasisSnapshot!.basisPerShare).toBe('9.0500')
+  })
+
+  it('is the later-inserted row on the same trade date when its clock time is earlier', () => {
+    const db = makeTestDb()
+    const positionId = insertBareWheel(db, '2027-03-01')
+    insertSnapshotRows(db, positionId, [
+      {
+        snapshotAt: '2027-03-22T18:00:00.000Z',
+        basisPerShare: '174.2000',
+        totalPremiumCollected: '580.0000'
+      },
+      {
+        snapshotAt: '2027-03-22T09:00:00.000Z',
+        basisPerShare: '172.4000',
+        totalPremiumCollected: '760.0000'
+      }
+    ])
+
+    expect(getPosition(db, positionId)!.costBasisSnapshot!.basisPerShare).toBe('172.4000')
+  })
+
+  it('is the second-inserted row when two rows share snapshot_at and created_at', () => {
+    const db = makeTestDb()
+    const positionId = insertBareWheel(db, '2027-03-01')
+    const stamp = '2027-03-22T18:00:00.000Z'
+    const [, secondId] = insertSnapshotRows(db, positionId, [
+      { snapshotAt: stamp, basisPerShare: '174.2000', totalPremiumCollected: '580.0000' },
+      { snapshotAt: stamp, basisPerShare: '172.4000', totalPremiumCollected: '760.0000' }
+    ])
+
+    expect(getPosition(db, positionId)!.costBasisSnapshot!.id).toBe(secondId)
+  })
+})
+
+describe('[US-126] getPosition — allSnapshots is trade date, then recording order', () => {
+  it('orders days by trade date and keeps same-day rows in insertion order', () => {
+    const db = makeTestDb()
+    const positionId = insertBareWheel(db, '2027-07-02')
+    insertSnapshotRows(db, positionId, [
+      {
+        snapshotAt: '2027-07-09T16:00:00.000Z',
+        basisPerShare: '8.5000',
+        totalPremiumCollected: '1400.0000'
+      },
+      {
+        snapshotAt: '2027-07-02T12:00:00.000Z',
+        basisPerShare: '9.0500',
+        totalPremiumCollected: '1345.0000'
+      },
+      {
+        snapshotAt: '2027-07-16T15:00:00.000Z',
+        basisPerShare: '8.5000',
+        totalPremiumCollected: '1400.0000'
+      },
+      {
+        snapshotAt: '2027-07-16T09:00:00.000Z',
+        basisPerShare: '8.5000',
+        totalPremiumCollected: '1400.0000'
+      }
+    ])
+
+    expect(getPosition(db, positionId)!.allSnapshots.map((s) => s.snapshotAt)).toEqual([
+      '2027-07-02T12:00:00.000Z',
+      '2027-07-09T16:00:00.000Z',
+      '2027-07-16T15:00:00.000Z',
+      '2027-07-16T09:00:00.000Z'
+    ])
   })
 })

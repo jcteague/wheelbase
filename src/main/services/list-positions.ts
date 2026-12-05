@@ -17,6 +17,7 @@ import type {
   WheelListItem
 } from '../schemas'
 import { activeLegSubquery } from './active-leg-sql'
+import { latestSnapshotSubquery } from './snapshot-order-sql'
 import { readStoredNextEarnings } from './earnings-dates'
 import { readPmccSummaries } from './list-positions-pmcc'
 
@@ -65,10 +66,7 @@ const LIST_QUERY = `
     ${activeLegSubquery()}
   )
   LEFT JOIN cost_basis_snapshots cbs ON cbs.id = (
-    SELECT id FROM cost_basis_snapshots
-    WHERE position_id = p.id
-    ORDER BY snapshot_at DESC, rowid DESC
-    LIMIT 1
+    ${latestSnapshotSubquery()}
   )
 `
 

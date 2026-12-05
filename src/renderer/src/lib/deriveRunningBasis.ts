@@ -1,7 +1,11 @@
 type SnapshotInput = { snapshotAt: string; basisPerShare: string }
 type EnrichedLeg<T> = T & { runningCostBasis: string | null }
 
-function snapshotDate(snapshot: SnapshotInput): string {
+/**
+ * The snapshot's trade date: the first ten characters of snapshotAt are the date makeSnapshotAt
+ * wrote literally (not an instant), so no time-zone conversion applies.
+ */
+function snapshotEventDate(snapshot: SnapshotInput): string {
   return snapshot.snapshotAt.slice(0, 10)
 }
 
@@ -45,11 +49,20 @@ function assignDaySnapshots<T extends { fillDate: string; legRole?: string }>(
   return { enriched, finalBasis: currentBasis }
 }
 
+/**
+ * Pairs each leg with the cost basis per share in effect after it.
+ *
+ * `snapshots` come in `positions:get`'s `allSnapshots` order: within a trade date that is
+ * recording order, and the clock time in `snapshotAt` orders nothing. Days are sorted here; a
+ * stable sort keeps each day's snapshots in the order they arrived.
+ */
 export function deriveRunningBasis<T extends { fillDate: string }>(
   legs: T[],
   snapshots: SnapshotInput[]
 ): Array<EnrichedLeg<T>> {
-  const sorted = [...snapshots].sort((a, b) => a.snapshotAt.localeCompare(b.snapshotAt))
+  const sorted = [...snapshots].sort((a, b) =>
+    snapshotEventDate(a).localeCompare(snapshotEventDate(b))
+  )
 
   let si = 0
   let lastBasis: string | null = null
@@ -65,13 +78,13 @@ export function deriveRunningBasis<T extends { fillDate: string }>(
       legIndex += 1
     }
 
-    while (si < sorted.length && snapshotDate(sorted[si]) < day) {
+    while (si < sorted.length && snapshotEventDate(sorted[si]) < day) {
       lastBasis = sorted[si].basisPerShare
       si++
     }
 
     const daySnapshots: SnapshotInput[] = []
-    while (si < sorted.length && snapshotDate(sorted[si]) === day) {
+    while (si < sorted.length && snapshotEventDate(sorted[si]) === day) {
       daySnapshots.push(sorted[si])
       si++
     }
