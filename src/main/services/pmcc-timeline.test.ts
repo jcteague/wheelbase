@@ -3,7 +3,14 @@
 // agrees with the US-103 ledger.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { buildPmccTimeline, type PmccTimeline } from '../core/pmcc-timeline'
+import {
+  buildPmccTimeline,
+  timelineEventDate,
+  type PmccCycle,
+  type PmccTimeline,
+  type PmccTimelineEvent
+} from '../core/pmcc-timeline'
+import { isPmccLegRole } from '../core/types'
 import { logger } from '../logger'
 import type { LegRecord } from '../schemas'
 import { pmccLedgerFromLegs } from './pmcc-ledger'
@@ -12,7 +19,10 @@ import {
   FIXED_DAY,
   makePmccLeg,
   pmccFixtures,
-  xyzBackgroundWithoutCycle9
+  xyzAssignmentLegs,
+  xyzBackground,
+  xyzBackgroundWithoutCycle9,
+  xyzCycle9Assigned
 } from './test-fixtures/pmcc-legs'
 
 vi.mock('../core/pmcc-timeline', async (importOriginal) => {
@@ -29,6 +39,14 @@ const timelineOf = (legs: LegRecord[], valuationDate: string): PmccTimeline | nu
 afterEach(() => {
   vi.restoreAllMocks()
 })
+
+/** Every UNKNOWN row on the LEAPS track or in a cycle. */
+const unknownRows = (timeline: PmccTimeline | null): { date: string; role: string }[] =>
+  timeline === null
+    ? []
+    : [...timeline.leapsTrack.rows, ...timeline.cycles.flatMap((cycle) => cycle.rows)].flatMap(
+        (row) => (row.kind === 'UNKNOWN' ? [{ date: row.date, role: row.role }] : [])
+      )
 
 describe('pmccTimelineFromLegs', () => {
   it('turns LEAPS_OPEN + SHORT_CALL_OPEN into one purchase row and one open cycle', () => {
@@ -106,7 +124,8 @@ describe('pmccTimelineFromLegs', () => {
       date: '2026-10-24',
       contract: { strike: '80.0000', expiration: '2027-09-17', pricePerShare: '27.5000' },
       total: '2750.0000',
-      fees: '0.0000'
+      fees: '0.0000',
+      disposal: 'SOLD'
     })
   })
 
@@ -136,7 +155,8 @@ describe('pmccTimelineFromLegs', () => {
           seq: expect.any(Number),
           contracts: 1,
           contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '24.1000' },
-          fees: '0.6500'
+          fees: '0.6500',
+          disposal: 'SOLD'
         }
       ])
     })
@@ -151,28 +171,113 @@ describe('pmccTimelineFromLegs', () => {
   })
 
   it.each([
-    ['SHORT_CALL_EXPIRED', F.EXPIRE_1, '2026-10-16', 'EXPIRED', null, null],
-    ['SHORT_CALL_CLOSE', F.CLOSE_1, '2026-10-02', 'CLOSED', '0.5500', '55.0000'],
-    ['SHORT_CALL_ASSIGNED', F.ASSIGNED_1, '2026-10-16', 'ASSIGNED', null, null]
-  ] as const)(
-    'ends the cycle on %s with outcome %s',
-    (_role, endLegs, date, outcome, pricePerShare, total) => {
-      const timeline = timelineOf([...F.OPEN, ...endLegs], '2026-10-20')
+    [
+      'SHORT_CALL_EXPIRED',
+      F.EXPIRE_1,
+      '2026-10-16',
+      { outcome: 'EXPIRED', pricePerShare: null, total: null }
+    ],
+    [
+      'SHORT_CALL_CLOSE',
+      F.CLOSE_1,
+      '2026-10-02',
+      { outcome: 'CLOSED', pricePerShare: '0.5500', total: '55.0000' }
+    ],
+    [
+      'SHORT_CALL_ASSIGNED',
+      F.ASSIGNED_1,
+      '2026-10-16',
+      { outcome: 'ASSIGNED', pricePerShare: null, total: null, cover: null }
+    ]
+  ] as const)('ends the cycle on %s', (_role, endLegs, date, endCash) => {
+    const timeline = timelineOf([...F.OPEN, ...endLegs], '2026-10-20')
 
-      expect(timeline?.cycles[0]).toEqual(
-        expect.objectContaining({ status: 'ENDED', outcome, endedOn: date })
-      )
-      expect(timeline?.cycles[0].rows.at(-1)).toEqual({
+    expect(timeline?.cycles[0]).toEqual(
+      expect.objectContaining({ status: 'ENDED', outcome: endCash.outcome, endedOn: date })
+    )
+    expect(timeline?.cycles[0].rows.at(-1)).toEqual({
+      kind: 'END',
+      date,
+      contract: { strike: '110.0000', expiration: '2026-10-16' },
+      fees: '0.0000',
+      ...endCash
+    })
+  })
+
+  // [US-111] XYZ cycle 9 assigned and settled (plans/us-111/data-model.md § 3 and § 7).
+  describe('a settled assignment on the XYZ Background', () => {
+    const ON_2027_08_24 = { valuationDate: '2027-08-24', closedDate: null }
+    const cycle9 = (legs: LegRecord[]): PmccCycle | undefined =>
+      pmccTimelineFromLegs([...xyzBackground(POSITION_ID), ...legs], ON_2027_08_24)?.cycles[8]
+    const eventsHanded = (): PmccTimelineEvent[] =>
+      (vi.mocked(buildPmccTimeline).mock.lastCall ?? [{ events: [] }])[0].events
+
+    it('ends cycle 9 on an assignment delivered at the strike with no cover', () => {
+      expect(cycle9([xyzCycle9Assigned(POSITION_ID)])?.rows.at(-1)).toEqual({
         kind: 'END',
-        date,
-        outcome,
-        contract: { strike: '110.0000', expiration: '2026-10-16' },
-        pricePerShare,
-        total,
+        date: '2027-08-20',
+        outcome: 'ASSIGNED',
+        contract: { strike: '118.0000', expiration: '2027-08-20' },
+        pricePerShare: null,
+        total: null,
+        cover: null,
         fees: '0.0000'
       })
-    }
-  )
+    })
+
+    it('reads a $3.40 BUY on the assigned leg as a $340.00 cover debit, cycle 9 netting a $1.45 debit', () => {
+      const cycle = cycle9([
+        xyzCycle9Assigned(POSITION_ID, { action: 'BUY', premiumPerContract: '3.4000' })
+      ])
+      expect(cycle?.rows.at(-1)).toMatchObject({
+        outcome: 'ASSIGNED',
+        cover: { direction: 'debit', perShare: '3.4000', total: '340.0000' }
+      })
+      expect(cycle).toMatchObject({ netPerShare: '-1.4500', netTotal: '-145.0000' })
+    })
+
+    it('hands the engine no event for the shares bought to deliver, and shows no UNKNOWN row', () => {
+      const timeline = pmccTimelineFromLegs(
+        [...xyzBackground(POSITION_ID), ...xyzAssignmentLegs(POSITION_ID).COVER_AND_KEEP],
+        ON_2027_08_24
+      )
+
+      // The share purchase is the only leg filled 2027-08-23.
+      expect(eventsHanded().filter((event) => timelineEventDate(event) === '2027-08-23')).toEqual(
+        []
+      )
+      expect(eventsHanded().map((event) => event.kind)).not.toContain('UNKNOWN')
+      expect(unknownRows(timeline)).toEqual([])
+    })
+
+    it('puts an exercised LEAPS on the LEAPS track as a CLOSE row at its $85.00 strike', () => {
+      const timeline = pmccTimelineFromLegs(
+        [...xyzBackground(POSITION_ID), ...xyzAssignmentLegs(POSITION_ID).EXERCISE],
+        { valuationDate: '2027-08-24', closedDate: '2027-08-20' }
+      )
+
+      expect(timeline?.leapsTrack.rows.at(-1)).toEqual({
+        kind: 'CLOSE',
+        date: '2027-08-20',
+        contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '85.0000' },
+        total: '8500.0000',
+        fees: '0.0000',
+        disposal: 'EXERCISED'
+      })
+    })
+
+    it.each(['EXERCISE', 'SELL_AND_COVER', 'COVER_AND_KEEP'] as const)(
+      'shows no PMCC leg of a %s settlement as an UNKNOWN row',
+      (settlement) => {
+        const legs = [...xyzBackground(POSITION_ID), ...xyzAssignmentLegs(POSITION_ID)[settlement]]
+
+        expect(unknownRows(pmccTimelineFromLegs(legs, ON_2027_08_24))).toEqual([])
+        expect(
+          xyzAssignmentLegs(POSITION_ID)[settlement].every((leg) => isPmccLegRole(leg.legRole))
+        ).toBe(true)
+      }
+    )
+  })
 
   describe('unknown and unpaired legs', () => {
     const legs = [...F.OPEN, ...F.UNKNOWN_ROLE, ...F.EXPIRE_1, ...F.UNPAIRED_ROLL_TO]

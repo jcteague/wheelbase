@@ -18,9 +18,12 @@ import {
   calculatePmccLedger,
   computePmccUnrealizedPnl,
   projectPmccLedger,
+  contributionDollars,
+  settlePmccAssignment,
   settlePmccClose
 } from './costbasis'
 import type {
+  PmccAssignmentSettlementInput,
   PmccCloseSettlementInput,
   PmccContribution,
   PmccLedgerInput,
@@ -39,6 +42,7 @@ import {
   positiveMoney,
   signedMoney
 } from './test-fixtures/arbitraries'
+import { pmccMaxIfCalled } from './pmcc-card'
 
 const SHARES_PER_CONTRACT = 100
 
@@ -875,5 +879,314 @@ describe('settlePmccClose', () => {
         }
       })
     )
+  })
+})
+
+describe('settlePmccAssignment', () => {
+  type ExerciseInput = Extract<PmccAssignmentSettlementInput, { settlement: 'EXERCISE' }>
+  type SellAndCoverInput = Extract<PmccAssignmentSettlementInput, { settlement: 'SELL_AND_COVER' }>
+  type CoverAndKeepInput = Extract<PmccAssignmentSettlementInput, { settlement: 'COVER_AND_KEEP' }>
+
+  /** A basis of either sign: credits can exceed the LEAPS cost. */
+  const basisTotal = fc.oneof(positiveMoney(100_000), nonPositiveMoney(100_000))
+
+  const leapsMark = fc.option(
+    fc.record({ midPerShare: nonNegativeMoney(200), underlyingPrice: positiveMoney(500) }),
+    { nil: null }
+  )
+
+  const exerciseInput: fc.Arbitrary<ExerciseInput> = fc.record({
+    settlement: fc.constant('EXERCISE' as const),
+    shortStrike: positiveMoney(500),
+    shortContracts: contracts,
+    leapsStrike: positiveMoney(500),
+    fees: nonNegativeMoney(50),
+    basisTotal,
+    leapsMark
+  })
+
+  const sellAndCoverInput: fc.Arbitrary<SellAndCoverInput> = fc.record({
+    settlement: fc.constant('SELL_AND_COVER' as const),
+    shortStrike: positiveMoney(500),
+    shortContracts: contracts,
+    leapsStrike: positiveMoney(500),
+    leapsContracts: contracts,
+    salePricePerShare: positiveMoney(500),
+    sharePricePerShare: positiveMoney(500),
+    leapsFees: nonNegativeMoney(50),
+    shareFees: nonNegativeMoney(50),
+    basisTotal
+  })
+
+  const coverAndKeepInput: fc.Arbitrary<CoverAndKeepInput> = fc.record({
+    settlement: fc.constant('COVER_AND_KEEP' as const),
+    shortStrike: positiveMoney(500),
+    shortContracts: contracts,
+    sharePricePerShare: positiveMoney(500),
+    shareFees: nonNegativeMoney(50)
+  })
+
+  /** Two 4-dp amounts drawn from `amount`, lowest first. */
+  const ordered = (amount: fc.Arbitrary<string>): fc.Arbitrary<[string, string]> =>
+    fc.tuple(amount, amount).map(([a, b]) => (money(a).lte(b) ? [a, b] : [b, a]))
+
+  /** `value` × k as a 4-dp string (exact: k is an integer). */
+  const scaledBy = (value: string, k: number): string => money(value).times(k).toFixed(4)
+
+  it('an exercise without fees realizes exactly the max if called (pmccMaxIfCalled)', () => {
+    // Basis per share is drawn as 4-dp money so basisTotal ÷ (100 × S) is exact.
+    fc.assert(
+      fc.property(exerciseInput, signedMoney(100), (input, basisPerShare) => {
+        const shares = SHARES_PER_CONTRACT * input.shortContracts
+        const result = settlePmccAssignment({
+          ...input,
+          fees: '0.0000',
+          basisTotal: money(basisPerShare).times(shares).toFixed(4)
+        })
+        expectSameAmount(
+          result.realizedPnl,
+          pmccMaxIfCalled({
+            shortStrike: input.shortStrike,
+            leapsStrike: input.leapsStrike,
+            basisPerShare,
+            shortContracts: input.shortContracts
+          })
+        )
+      })
+    )
+  })
+
+  it('sell-and-cover beats exercise by exactly the extrinsic captured (equal contracts, no fees)', () => {
+    fc.assert(
+      fc.property(sellAndCoverInput, (drawn) => {
+        const input = { ...drawn, leapsContracts: drawn.shortContracts }
+        const sold = settlePmccAssignment({ ...input, leapsFees: '0.0000', shareFees: '0.0000' })
+        const exercised = settlePmccAssignment({
+          settlement: 'EXERCISE',
+          shortStrike: input.shortStrike,
+          shortContracts: input.shortContracts,
+          leapsStrike: input.leapsStrike,
+          fees: '0.0000',
+          basisTotal: input.basisTotal,
+          leapsMark: null
+        })
+        expectSameAmount(
+          sold.extrinsicCaptured,
+          money(sold.realizedPnl).minus(exercised.realizedPnl)
+        )
+      })
+    )
+  })
+
+  it('reconciles an exercise: cash lines from the strikes, cash less fees, P&L against basis', () => {
+    fc.assert(
+      fc.property(exerciseInput, (input) => {
+        const result = settlePmccAssignment(input)
+        const shares = SHARES_PER_CONTRACT * input.shortContracts
+        expectSameAmount(result.exerciseCost, money(input.leapsStrike).times(shares))
+        expectSameAmount(result.deliveryCash, money(input.shortStrike).times(shares))
+        expectSameAmount(result.fees, input.fees)
+        expectSameAmount(
+          result.settlementCash,
+          money(result.deliveryCash).minus(result.exerciseCost).minus(result.fees)
+        )
+        expectSameAmount(result.realizedPnl, money(result.settlementCash).minus(input.basisTotal))
+      })
+    )
+  })
+
+  it('reconciles a sell-and-cover: cash lines from the prices, signed sum less fees, P&L against basis', () => {
+    fc.assert(
+      fc.property(sellAndCoverInput, (input) => {
+        const result = settlePmccAssignment(input)
+        const shares = SHARES_PER_CONTRACT * input.shortContracts
+        const leapsShares = SHARES_PER_CONTRACT * input.leapsContracts
+        expectSameAmount(result.saleProceeds, money(input.salePricePerShare).times(leapsShares))
+        expectSameAmount(result.shareCost, money(input.sharePricePerShare).times(shares))
+        expectSameAmount(result.deliveryCash, money(input.shortStrike).times(shares))
+        expectSameAmount(result.fees, money(input.leapsFees).plus(input.shareFees))
+        expectSameAmount(
+          result.settlementCash,
+          money(result.saleProceeds)
+            .plus(result.deliveryCash)
+            .minus(result.shareCost)
+            .minus(result.fees)
+        )
+        expectSameAmount(result.realizedPnl, money(result.settlementCash).minus(input.basisTotal))
+      })
+    )
+  })
+
+  it('reconciles a cover-and-keep: the cover is the share cost less the delivery cash', () => {
+    fc.assert(
+      fc.property(coverAndKeepInput, (input) => {
+        const result = settlePmccAssignment(input)
+        const shares = SHARES_PER_CONTRACT * input.shortContracts
+        expectSameAmount(result.shareCost, money(input.sharePricePerShare).times(shares))
+        expectSameAmount(result.deliveryCash, money(input.shortStrike).times(shares))
+        expectSameAmount(result.coverCost, money(result.shareCost).minus(result.deliveryCash))
+        expectSameAmount(
+          result.coverPerShare,
+          money(input.sharePricePerShare).minus(input.shortStrike)
+        )
+        const cover = money(result.coverPerShare)
+        const direction = cover.isZero() ? 'even' : cover.isPositive() ? 'debit' : 'credit'
+        expect(result.coverDirection).toBe(direction)
+      })
+    )
+  })
+
+  it('a cover-and-keep contribution adds exactly the cover cost and the share fees', () => {
+    fc.assert(
+      fc.property(coverAndKeepInput, (input) => {
+        const result = settlePmccAssignment(input)
+        expect(result.contribution.side).toBe('SHORT')
+        expect(result.contribution.contracts).toBe(input.shortContracts)
+        expectSameAmount(
+          contributionDollars(result.contribution).toFixed(4),
+          money(result.coverCost).plus(input.shareFees)
+        )
+      })
+    )
+  })
+
+  describe('scaling every contract count, fee and the basis by k', () => {
+    const k = fc.integer({ min: 2, max: 20 })
+
+    it('scales every exercise dollar figure by k', () => {
+      fc.assert(
+        fc.property(exerciseInput, k, (input, k) => {
+          const one = settlePmccAssignment(input)
+          const many = settlePmccAssignment({
+            ...input,
+            shortContracts: input.shortContracts * k,
+            fees: scaledBy(input.fees, k),
+            basisTotal: scaledBy(input.basisTotal, k)
+          })
+          for (const field of [
+            'exerciseCost',
+            'deliveryCash',
+            'fees',
+            'settlementCash',
+            'realizedPnl'
+          ] as const) {
+            expectSameAmount(many[field], money(one[field]).times(k))
+          }
+          if (one.extrinsicForfeited !== null && many.extrinsicForfeited !== null) {
+            expectSameAmount(many.extrinsicForfeited, money(one.extrinsicForfeited).times(k))
+          }
+          expect(many.extrinsicForfeited === null).toBe(one.extrinsicForfeited === null)
+        })
+      )
+    })
+
+    it('scales every sell-and-cover dollar figure by k', () => {
+      fc.assert(
+        fc.property(sellAndCoverInput, k, (input, k) => {
+          const one = settlePmccAssignment(input)
+          const many = settlePmccAssignment({
+            ...input,
+            shortContracts: input.shortContracts * k,
+            leapsContracts: input.leapsContracts * k,
+            leapsFees: scaledBy(input.leapsFees, k),
+            shareFees: scaledBy(input.shareFees, k),
+            basisTotal: scaledBy(input.basisTotal, k)
+          })
+          for (const field of [
+            'saleProceeds',
+            'shareCost',
+            'deliveryCash',
+            'fees',
+            'settlementCash',
+            'realizedPnl',
+            'extrinsicCaptured'
+          ] as const) {
+            expectSameAmount(many[field], money(one[field]).times(k))
+          }
+        })
+      )
+    })
+
+    it('scales the cover-and-keep dollars by k and leaves the cover per share unchanged', () => {
+      fc.assert(
+        fc.property(coverAndKeepInput, k, (input, k) => {
+          const one = settlePmccAssignment(input)
+          const many = settlePmccAssignment({
+            ...input,
+            shortContracts: input.shortContracts * k,
+            shareFees: scaledBy(input.shareFees, k)
+          })
+          for (const field of ['shareCost', 'deliveryCash', 'coverCost'] as const) {
+            expectSameAmount(many[field], money(one[field]).times(k))
+          }
+          expectSameAmount(
+            contributionDollars(many.contribution).toFixed(4),
+            contributionDollars(one.contribution).times(k)
+          )
+          expect(many.coverPerShare).toBe(one.coverPerShare)
+          expect(many.coverDirection).toBe(one.coverDirection)
+        })
+      )
+    })
+  })
+
+  describe('monotonicity', () => {
+    const fee = nonNegativeMoney(50)
+
+    it('exercise P&L is non-increasing in the fee', () => {
+      fc.assert(
+        fc.property(exerciseInput, ordered(fee), (input, [low, high]) => {
+          const atLow = settlePmccAssignment({ ...input, fees: low })
+          const atHigh = settlePmccAssignment({ ...input, fees: high })
+          expect(money(atHigh.realizedPnl).lte(atLow.realizedPnl)).toBe(true)
+        })
+      )
+    })
+
+    it.each(['leapsFees', 'shareFees'] as const)(
+      'sell-and-cover P&L is non-increasing in %s',
+      (field) => {
+        fc.assert(
+          fc.property(sellAndCoverInput, ordered(fee), (input, [low, high]) => {
+            const atLow = settlePmccAssignment({ ...input, [field]: low })
+            const atHigh = settlePmccAssignment({ ...input, [field]: high })
+            expect(money(atHigh.realizedPnl).lte(atLow.realizedPnl)).toBe(true)
+          })
+        )
+      }
+    )
+
+    it('sell-and-cover P&L is non-increasing in the share price', () => {
+      fc.assert(
+        fc.property(sellAndCoverInput, ordered(positiveMoney(500)), (input, [low, high]) => {
+          const atLow = settlePmccAssignment({ ...input, sharePricePerShare: low })
+          const atHigh = settlePmccAssignment({ ...input, sharePricePerShare: high })
+          expect(money(atHigh.realizedPnl).lte(atLow.realizedPnl)).toBe(true)
+        })
+      )
+    })
+
+    it('sell-and-cover P&L is non-decreasing in the sale price', () => {
+      fc.assert(
+        fc.property(sellAndCoverInput, ordered(positiveMoney(500)), (input, [low, high]) => {
+          const atLow = settlePmccAssignment({ ...input, salePricePerShare: low })
+          const atHigh = settlePmccAssignment({ ...input, salePricePerShare: high })
+          expect(money(atHigh.realizedPnl).gte(atLow.realizedPnl)).toBe(true)
+        })
+      )
+    })
+
+    it('the cover per share is strictly increasing in the share price', () => {
+      const distinctPrices = fc
+        .uniqueArray(positiveMoney(500), { minLength: 2, maxLength: 2 })
+        .map(([a, b]) => (money(a).lt(b) ? [a, b] : [b, a]))
+      fc.assert(
+        fc.property(coverAndKeepInput, distinctPrices, (input, [low, high]) => {
+          const atLow = settlePmccAssignment({ ...input, sharePricePerShare: low })
+          const atHigh = settlePmccAssignment({ ...input, sharePricePerShare: high })
+          expect(money(atHigh.coverPerShare).gt(atLow.coverPerShare)).toBe(true)
+        })
+      )
+    })
   })
 })

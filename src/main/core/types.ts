@@ -34,7 +34,9 @@ export const LegRole = z.enum([
   'SHORT_CALL_CLOSE',
   'SHORT_CALL_EXPIRED',
   'LEAPS_CLOSE',
-  'SHORT_CALL_ASSIGNED'
+  'SHORT_CALL_ASSIGNED',
+  'LEAPS_EXERCISED',
+  'ASSIGNMENT_COVER'
 ])
 export const LegAction = z.enum(LEG_ACTION_VALUES)
 export const InstrumentType = z.enum(['PUT', 'CALL', 'STOCK'])
@@ -63,7 +65,9 @@ const PMCC_LEG_ROLE_VALUES = [
   'SHORT_CALL_OPEN',
   'SHORT_CALL_CLOSE',
   'SHORT_CALL_EXPIRED',
-  'SHORT_CALL_ASSIGNED'
+  'SHORT_CALL_ASSIGNED',
+  'LEAPS_EXERCISED',
+  'ASSIGNMENT_COVER'
 ] as const satisfies readonly LegRole[]
 
 /** The slice of `LegRole` a PMCC position writes; derived from the one list above. */
@@ -75,14 +79,30 @@ export function isPmccLegRole(role: LegRole): role is PmccLegRole {
   return PMCC_LEG_ROLES.has(role)
 }
 
-/** A PMCC leg that settles the position (the LEAPS sale) rather than moving its cost basis. */
-export type PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>
+/**
+ * The PMCC legs that settle the position rather than move its cost basis: the LEAPS sale, the
+ * LEAPS exercise and the shares bought to deliver on an assignment. The one list that names them.
+ */
+const PMCC_SETTLEMENT_ROLE_VALUES = [
+  'LEAPS_CLOSE',
+  'LEAPS_EXERCISED',
+  'ASSIGNMENT_COVER'
+] as const satisfies readonly PmccLegRole[]
+
+/** A PMCC leg that settles the position rather than moving its cost basis. */
+export type PmccSettlementLegRole = (typeof PMCC_SETTLEMENT_ROLE_VALUES)[number]
 /** A PMCC leg that contributes to the running cost-basis ledger. */
 export type PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>
 
-/** The one place that names the settlement roles: every other PMCC role moves the basis. */
+const PMCC_SETTLEMENT_ROLES: ReadonlySet<LegRole> = new Set(PMCC_SETTLEMENT_ROLE_VALUES)
+
+export function isPmccSettlementLegRole(role: LegRole): role is PmccSettlementLegRole {
+  return PMCC_SETTLEMENT_ROLES.has(role)
+}
+
+/** Every PMCC role that is not a settlement role moves the basis. */
 export function isPmccBasisLegRole(role: LegRole): role is PmccBasisLegRole {
-  return isPmccLegRole(role) && role !== 'LEAPS_CLOSE'
+  return isPmccLegRole(role) && !isPmccSettlementLegRole(role)
 }
 
 export function isOptionInstrument(

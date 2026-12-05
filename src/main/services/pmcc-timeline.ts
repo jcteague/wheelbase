@@ -100,17 +100,41 @@ function basisLegEvent(leg: LegWithRole<PmccBasisLegRole>, seq: number): PmccTim
   }
 }
 
-/** A basis leg carries its contribution; the LEAPS sale settles the position, so only its fees. */
-function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
-  if (isPmccBasisLeg(leg)) return basisLegEvent(leg, seq)
-  if (!hasLegRole(leg, 'LEAPS_CLOSE')) return unknownEvent(leg, seq)
+/**
+ * [US-111] The LEAPS leaving the position: a sale fills at its premium, an exercise at its strike
+ * (the leg's fill price). It settles the position, so it carries only its fees.
+ */
+function leapsCloseEvent(
+  leg: LegWithRole<'LEAPS_CLOSE' | 'LEAPS_EXERCISED'>,
+  seq: number
+): PmccTimelineEvent {
+  const exercised = leg.legRole === 'LEAPS_EXERCISED'
   return {
     ...legBase(leg, seq),
     kind: 'LEAPS_CLOSE',
-    contract: fillOf(leg),
-    fees: money4(leg.fees)
+    contract: exercised
+      ? { ...contractOf(leg), pricePerShare: money4(leg.fillPrice ?? leg.strike) }
+      : fillOf(leg),
+    fees: money4(leg.fees),
+    disposal: exercised ? 'EXERCISED' : 'SOLD'
   }
 }
+
+const isLeapsDisposal = (leg: LegRecord): leg is LegWithRole<'LEAPS_CLOSE' | 'LEAPS_EXERCISED'> =>
+  hasLegRole(leg, 'LEAPS_CLOSE') || hasLegRole(leg, 'LEAPS_EXERCISED')
+
+/** A basis leg carries its contribution; a LEAPS sale or exercise only its fees. */
+function legEvent(leg: LegRecord, seq: number): PmccTimelineEvent {
+  if (isPmccBasisLeg(leg)) return basisLegEvent(leg, seq)
+  return isLeapsDisposal(leg) ? leapsCloseEvent(leg, seq) : unknownEvent(leg, seq)
+}
+
+/**
+ * [US-111] A settlement detail the timeline shows no row for: the shares bought to deliver an
+ * assignment. Its cash is the assigned row's cover (cover-and-keep) or the closed position's
+ * final P&L (closing settlements), so a row of its own would show it twice.
+ */
+const isTimelineSilentLeg = (leg: LegRecord): boolean => hasLegRole(leg, 'ASSIGNMENT_COVER')
 
 const ledgerTimelineEvent = ({ leg, chain }: LedgerEvent, seq: number): PmccTimelineEvent =>
   chain ? chainEvent(chain, seq) : legEvent(leg, seq)
@@ -120,10 +144,11 @@ export function pmccTimelineFromLegs(
   legs: LegRecord[],
   opts: PmccTimelineOptions
 ): PmccTimeline | null {
-  const chains = groupRollChains(legs)
-  const ledgerEvents = orderedLedgerEvents(legs, chains).map(ledgerTimelineEvent)
+  const shown = legs.filter((leg) => !isTimelineSilentLeg(leg))
+  const chains = groupRollChains(shown)
+  const ledgerEvents = orderedLedgerEvents(shown, chains).map(ledgerTimelineEvent)
   const paired = new Set(chains.flatMap((chain) => [chain.rollFrom.id, chain.rollTo.id]))
-  const unpaired = legs
+  const unpaired = shown
     .filter((leg) => isRollRole(leg) && !paired.has(leg.id))
     .map((leg, index) => unknownEvent(leg, ledgerEvents.length + index))
   const events = [...ledgerEvents, ...unpaired]

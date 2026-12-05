@@ -49,7 +49,18 @@ const LEAPS_CLOSE: PmccLeapsRow = {
   date: '2027-08-20',
   contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '26.5000' },
   total: '2650.0000',
-  fees: '0.0000'
+  fees: '0.0000',
+  disposal: 'SOLD'
+}
+
+/** [US-111] The $85 LEAPS exercised to deliver the assigned shares: it fills at its strike. */
+const LEAPS_EXERCISED: PmccLeapsRow = {
+  kind: 'CLOSE',
+  date: '2027-08-20',
+  contract: { strike: '85.0000', expiration: '2028-01-21', pricePerShare: '85.0000' },
+  total: '8500.0000',
+  fees: '0.0000',
+  disposal: 'EXERCISED'
 }
 
 const LEAPS_UNKNOWN: PmccLeapsRow = { kind: 'UNKNOWN', date: '2027-08-04', role: 'LEAPS_ADJUST' }
@@ -101,7 +112,20 @@ const CYCLE_9_ASSIGNMENT: PmccCycleRow = {
   contract: { strike: '118.0000', expiration: '2027-08-20' },
   pricePerShare: null,
   total: null,
+  cover: null,
   fees: '0.0000'
+}
+
+/** [US-111] Cycle 9 assigned under cover-and-keep: shares bought at $121.40 to deliver at $118. */
+const CYCLE_9_COVER_DEBIT: PmccCycleRow = {
+  ...CYCLE_9_ASSIGNMENT,
+  cover: { direction: 'debit', perShare: '3.4000', total: '340.0000' }
+}
+
+/** [US-111] Cycle 9 assigned with the shares bought at $117.50, below the strike. */
+const CYCLE_9_COVER_CREDIT: PmccCycleRow = {
+  ...CYCLE_9_ASSIGNMENT,
+  cover: { direction: 'credit', perShare: '0.5000', total: '50.0000' }
 }
 
 describe('netLabel', () => {
@@ -222,11 +246,40 @@ describe('rowAmounts', () => {
     expect(rowAmounts(CYCLE_1_EXPIRY)).toEqual({ price: 'expired worthless', total: '—' })
   })
 
-  it('reads an assignment without claiming the settlement', () => {
+  it('reads an assignment with no cover as delivered at the strike', () => {
     expect(rowAmounts(CYCLE_9_ASSIGNMENT)).toEqual({
       price: '— (assigned)',
-      total: 'settlement recorded by US-111'
+      total: 'delivered at $118.00'
     })
+  })
+
+  it('reads a cover debit as cash out', () => {
+    expect(rowAmounts(CYCLE_9_COVER_DEBIT)).toEqual({
+      price: 'cover debit $3.40',
+      total: '−$340.00'
+    })
+  })
+
+  it('reads a cover credit as cash in', () => {
+    expect(rowAmounts(CYCLE_9_COVER_CREDIT)).toEqual({
+      price: 'cover credit $0.50',
+      total: '+$50.00'
+    })
+  })
+
+  it('appends the share fee to an assignment total, covered or not', () => {
+    expect(rowAmounts({ ...CYCLE_9_COVER_DEBIT, fees: '1.0000' })).toEqual({
+      price: 'cover debit $3.40',
+      total: '−$340.00 · fees $1.00'
+    })
+    expect(rowAmounts({ ...CYCLE_9_ASSIGNMENT, fees: '1.0000' })).toEqual({
+      price: '— (assigned)',
+      total: 'delivered at $118.00 · fees $1.00'
+    })
+  })
+
+  it('signs a LEAPS exercised at its strike as cash out', () => {
+    expect(rowAmounts(LEAPS_EXERCISED)).toEqual({ price: '−$85.00', total: '−$8,500.00' })
   })
 })
 
@@ -247,6 +300,7 @@ describe('leapsEventLabel', () => {
     ['Buy LEAPS', LEAPS_PURCHASE],
     ['LEAPS roll #2', { ...LEAPS_ROLL, number: 2 }],
     ['Sold to close', LEAPS_CLOSE],
+    ['Exercised', LEAPS_EXERCISED],
     ['LEAPS_ADJUST', LEAPS_UNKNOWN]
   ])('reads %s', (expected, row) => {
     expect(leapsEventLabel(row)).toBe(expected)
@@ -285,6 +339,7 @@ describe('leapsBasisCell', () => {
     ['$25.00', LEAPS_PURCHASE],
     ['$8.50', LEAPS_ROLL],
     ['—', LEAPS_CLOSE],
+    ['—', LEAPS_EXERCISED],
     ['—', LEAPS_UNKNOWN]
   ])('reads %s (case %#)', (expected, row) => {
     expect(leapsBasisCell(row)).toBe(expected)

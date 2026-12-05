@@ -136,3 +136,14 @@ describe('LEG_ROLE_LABEL — PMCC roles', () => {
     expect(LEG_ROLE_LABEL['SHORT_CALL_OPEN']).toBe('Sell short call')
   })
 })
+
+describe('LEG_ROLE_LABEL — PMCC settlement roles', () => {
+  it.each([
+    ['SHORT_CALL_ASSIGNED', 'Short call assigned'],
+    ['LEAPS_EXERCISED', 'LEAPS exercised'],
+    ['ASSIGNMENT_COVER', 'Shares bought to deliver'],
+    ['LEAPS_CLOSE', 'LEAPS sold to close']
+  ])('labels %s as %s', (role, label) => {
+    expect(LEG_ROLE_LABEL[role]).toBe(label)
+  })
+})
