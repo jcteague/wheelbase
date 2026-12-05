@@ -1,6 +1,6 @@
 # Cost Basis
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Overview
 
@@ -140,9 +140,22 @@ contracts − fees − basisTotal` — for both the service and the sheet's prev
 and the terminal `PMCC_LEAPS_CLOSED` snapshot carries it. See
 [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+The sixth is **recording the short call's assignment** (us-111). Two settlements close the
+position, and both realize against the pre-assignment basis the way the US-120 sale does:
+
+- exercising the LEAPS;
+- selling the LEAPS and buying shares to deliver.
+
+The third settlement, buying shares to deliver and keeping the LEAPS, **raises** the basis by the
+cover (share price − strike). The cover is recorded on the `SHORT_CALL_ASSIGNED` leg as a
+short-side debit. The new legs `LEAPS_EXERCISED` and `ASSIGNMENT_COVER` are settlement legs like
+`LEAPS_CLOSE`, so the ledger skips them. The pure `settlePmccAssignment` (`costbasis.ts`) computes
+every figure for both the service and the sheet. See
+[us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Key decisions
 
@@ -772,7 +785,8 @@ effectiveAfter)` is non-null — strike strictly below the effective share
 
 ### The LEAPS sale is a settlement leg, not a contribution
 
-- **Decision:** `PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>`
+- **Decision:** `PmccSettlementLegRole` (`LEAPS_CLOSE`; since us-111 also
+  `LEAPS_EXERCISED` and `ASSIGNMENT_COVER`, from `PMCC_SETTLEMENT_ROLE_VALUES`)
   and `PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>`
   (`src/main/core/types.ts`). `PMCC_LEG_SIDE` is keyed by `PmccBasisLegRole`,
   `legContribution` takes only basis legs, and `eventContribution` gives a
@@ -818,11 +832,44 @@ ledger.basisTotal`, with the ledger read before the leg is written, from
   rolled back. A hand-written `INSERT`, as US-4 does for the wheel, would be a
   second PMCC writer.
 - **ADR:** [pmcc-snapshot-single-writer-in-caller-transaction](../architecture/02-adrs/pmcc-snapshot-single-writer-in-caller-transaction.md)
-- **Driven by:** [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+- **Driven by:** [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md),
+  [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
+  (`PMCC_ASSIGNMENT_CLOSED`, the second terminal trigger)
+
+### An assignment's settlement legs leave the ledger; cover and keep's cover rides on the assigned short
+
+- **Decision:**
+  - `LEAPS_EXERCISED` and `ASSIGNMENT_COVER` join `LEAPS_CLOSE` in `PMCC_SETTLEMENT_ROLE_VALUES`
+    (`src/main/core/types.ts`), the only list of settlement roles. `isPmccBasisLegRole` is
+    set-based, so `PMCC_LEG_SIDE` needs no entry for them.
+  - The closing settlements write `SHORT_CALL_ASSIGNED` as `ASSIGN` with premium 0, so they add no
+    contribution.
+  - Cover and keep writes the cover on that leg: the premium is |share price − strike|, the action
+    is `BUY` for a debit or `SELL` for a credit, and the fees are the share fees.
+    `settlePmccAssignment` returns the same figure as its `contribution`.
+- **Why:**
+  - The AC records the short "as assigned with a $3.40 per share cover debit".
+  - The ledger already signs a contribution by action and sides it by role, so the basis rises with
+    no ledger change: $6.55 → $9.95, and cycle 9 nets $1.95 − $3.40 = −$1.45.
+  - The STOCK leg is the delivery mechanism. Making it a basis role would put a share purchase in a
+    call-only ledger, and the closing settlements would have to exclude it again.
+- **ADR:** [pmcc-contributions-by-role-and-action](../architecture/02-adrs/pmcc-contributions-by-role-and-action.md)
+- **Driven by:** [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
+
+### An assignment's realized P&L settles against the recomputed ledger's `basisTotal`
+
+- **Decision:** For exercise and sell and cover, `realizedPnl = settlementCash − basisTotal`. The
+  service takes `basisTotal` from `PositionDetail.pmccLedger` (`pmccLedgerFromLegs`, read before
+  any insert), not from the latest snapshot.
+- **Why:** This is US-120's rule. It does not depend on the latest snapshot, which a backdated row
+  could make stale (US-126). The exercise figure then equals US-108's max if called by
+  construction.
+- **ADR:** [pmcc-ledger-recomputed-from-legs](../architecture/02-adrs/pmcc-ledger-recomputed-from-legs.md)
+- **Driven by:** [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Cost basis on each lifecycle event
 
@@ -1418,8 +1465,9 @@ count and snapshot count stay unchanged. The writer accepts a PMCC position
 in any phase, and it changes no phase. Phase guards belong to the consumer
 stories' lifecycle functions. No US-103 event sets `final_pnl`. Since us-120 a
 terminal trigger (`PMCC_LEAPS_CLOSED`) passes `finalPnl` and the row carries it
-(see [PMCC close](#pmcc-close-by-selling-the-leaps-us-120)); US-111's
-settlements are planned to add their own terminal triggers.
+(see [PMCC close](#pmcc-close-by-selling-the-leaps-us-120)). Since us-111 the second
+terminal trigger, `PMCC_ASSIGNMENT_CLOSED`, does the same (see
+[PMCC assignment](#pmcc-short-call-assignment-us-111)).
 
 **Display.** The detail page's `Cost basis` drawer (`PmccCostBasis`, open by
 default) shows six cells: `Cost basis / share`, `Total`, `LEAPS cost to date`,
@@ -1768,9 +1816,65 @@ the detail banner reads the terminal snapshot's `final_pnl` (`Final P&L
 
 See [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+### PMCC short call assignment (us-111)
+
+An assigned short is settled one of three ways. Here S = 100 × short contracts and L = 100 × LEAPS
+contracts:
+
+```
+ledger            = pmccLedgerFromLegs(legs)          # before any leg is written
+exercise:
+  settlementCash  = shortStrike × S − leapsStrike × S − leapsFees
+  realizedPnl     = settlementCash − ledger.basisTotal
+sell and cover:
+  settlementCash  = sale × L + shortStrike × S − sharePrice × S − leapsFees − shareFees
+  realizedPnl     = settlementCash − ledger.basisTotal
+  extrinsicCaptured = (sale − (sharePrice − leapsStrike)) × L
+cover and keep:
+  coverPerShare   = sharePrice − shortStrike          # + debit, − credit
+  contribution    = { side: SHORT, cashPerShare: coverPerShare, contracts, fees: shareFees }
+  ledger after    = projectPmccLedger(ledger + contribution)
+```
+
+Every figure is a 4-dp string (`ROUND_HALF_UP`) from `settlePmccAssignment`, which throws
+`RangeError` on bad contracts or non-finite money. The snapshot each settlement writes:
+
+- **Exercise and sell and cover** write the terminal `PMCC_ASSIGNMENT_CLOSED` snapshot. It repeats
+  the pre-assignment basis, because the assigned leg contributes 0 and the settlement legs are
+  skipped, and it carries `final_pnl = realizedPnl`.
+- **Cover and keep** writes `PMCC_SHORT_ASSIGNED` at the raised basis, with `final_pnl NULL`.
+
+Worked figures for US-109's XYZ Background: basis $6.55 / share (`655.0000`), effective share cost
+$91.55, short $118, LEAPS $85, quote $121.40 / LEAPS mid $37.20.
+
+| Case                             | Settlement cash / cover   | Result                                                                                |
+| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------------- |
+| Exercise                         | `3300.0000`               | realized `2645.0000` = max if called (118 − 91.55) × 100                              |
+| Sell and cover 37.20 / 121.40    | `3380.0000`               | realized `2725.0000`; extrinsic captured `80.0000`                                    |
+| Sell and cover, fees 0.65 + 1.00 | `3378.3500`               | realized `2723.3500`                                                                  |
+| Cover and keep 121.40            | cover `340.0000` (debit)  | basis `9.9500`, effective `94.9500`, credits `12.5500`; cycle 9 net `−1.4500` / share |
+| Cover and keep, share fee 1.00   | cover `340.0000` + fee    | basis `9.9600`                                                                        |
+| Cover and keep 117.50            | cover `−50.0000` (credit) | assigned leg `SELL` `0.5000`; basis `6.0500`                                          |
+| DGL exercise (loss)              | `1900.0000`               | realized `−65.0000` against basis `1965.0000`                                         |
+
+**Renderer preview (not persisted).** `assignmentResultView`
+(`src/renderer/src/lib/pmcc-assignment-view.ts`) calls `settlePmccAssignment` on every form
+change.
+
+- For a closing settlement it formats the cash line and `Realized P&L ±$X — settlement cash $Y less
+cost basis $Z`. When the short strike is below the effective share cost, it adds the note `The
+short strike sat below your effective share cost of $99.65 — this assignment locks in a loss on
+the diagonal`.
+- For cover and keep it formats the cash line, then `Cycle 9 net −$1.45 / share (−$145.00)`, which
+  is `extendCycleNet` on the contribution, then `Cost basis after: $9.95 / share (from $6.55) ·
+effective share cost $94.95 (from $91.55)`, which is `projectPmccLedger`.
+- An exercise the contracts rule out has no preview.
+
+See [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Function signatures
 
@@ -2148,6 +2252,44 @@ price and fees, and the sign of `percentOfBasis`.
 `null` until a positive price and non-negative fees are entered) and `closePmccSuccess`. Signs use
 U+2212 `−`.
 
+### Core settlement: `settlePmccAssignment` (us-111)
+
+`settlePmccAssignment(input: PmccAssignmentSettlementInput)` in `src/main/core/costbasis.ts`. The
+input and the result are both discriminated on `settlement`. A generic `Extract` return narrows the
+result to the input's settlement.
+
+- `EXERCISE` returns `exerciseCost`, `deliveryCash`, `fees`, `settlementCash`, `realizedPnl` and
+  `extrinsicForfeited`. The extrinsic is `null` without a `LeapsMark`.
+- `SELL_AND_COVER` returns `saleProceeds`, `shareCost`, `deliveryCash`, `fees`, `settlementCash`,
+  `realizedPnl` and `extrinsicCaptured`.
+- `COVER_AND_KEEP` returns `shareCost`, `deliveryCash`, `coverCost`, `coverPerShare`,
+  `coverDirection` and `contribution`.
+
+It is property-tested for:
+
+- the max-if-called oracle;
+- extrinsic captured = sell and cover − exercise;
+- reconciliation;
+- scale invariance;
+- monotonicity in fees and prices;
+- contribution agreement.
+
+### Service-layer PMCC assignment (us-111)
+
+`assignPmccShortPosition(db, positionId, payload, { today, now? })` is in
+`src/main/services/assign-pmcc-short-position.ts`. It reads the ledger from
+`PositionDetail.pmccLedger` and settles through `settleAssignment`
+(`src/main/services/pmcc-assignment-legs.ts`, which has no quote). One `db.transaction()` then
+writes the legs, the `positions` close (for a closing settlement) and the snapshot, last. INFO
+`pmcc_assignment_recorded` carries `realizedPnl` or `coverPerShare`.
+
+### Renderer preview helpers: `pmcc-assignment-view.ts` (us-111)
+
+`src/renderer/src/lib/pmcc-assignment-view.ts` has `assignedShortCard`, `assignmentLeapsCard`,
+`settlementOptions`, `preselectedSettlement`, `sellAndCoverNote` and `assignmentResultView`. The
+last returns an `AssignmentResultView`, discriminated on `kind`, or `null` while a price the
+settlement reads is undecided or the settlement is blocked. Signs use U+2212 `−`.
+
 ### Renderer derivation: `deriveRunningBasis`
 
 Pure helper in `src/renderer/src/lib/deriveRunningBasis.ts`. Not part of
@@ -2175,7 +2317,7 @@ plain type: order is a property of the array, not of an element.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Snapshot row reference
 
@@ -2221,13 +2363,15 @@ order survives in practice, but that is not guaranteed). Index
 CHECK): wheel `CSP_OPEN`, `CSP_CLOSE`, `CSP_EXPIRE`, `CSP_ASSIGN`,
 `CSP_ROLL`, `CC_OPEN`, `CC_ROLL`, `CALL_AWAY`; PMCC (`PmccTriggerEvent`)
 `PMCC_OPEN`, `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`,
-`PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, `PMCC_LEAPS_CLOSED` (us-120).
+`PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, `PMCC_LEAPS_CLOSED` (us-120),
+`PMCC_ASSIGNMENT_CLOSED`, `PMCC_SHORT_ASSIGNED` (us-111).
 
 **PMCC rows** use the ledger convention. `basis_per_share` is
 `PmccLedgerResult.basisPerShare`, per share of LEAPS contract, and **may be
 negative**. `total_premium_collected` is `shortCreditsTotal`, the short-call
 credits to date in dollars after short-leg fees. `final_pnl` is `NULL` except on
-the terminal `PMCC_LEAPS_CLOSED` row (us-120). Each
+the terminal `PMCC_LEAPS_CLOSED` row (us-120) and the terminal `PMCC_ASSIGNMENT_CLOSED` row
+(us-111). Each
 PMCC leg event writes exactly one row, through `appendPmccSnapshot` only.
 Unlike the wheel, a PMCC expiration **does** write a row. For PMCC display,
 the read paths recompute from legs, and these rows are the audit chain.
@@ -2240,7 +2384,13 @@ from the event's fill date — for an expiration, the contract's expiration). A
 carries the raised basis. The us-120 close writes one `PMCC_LEAPS_CLOSED` row
 (`snapshot_at` from the sale's fill date) that repeats the pre-sale basis and
 carries `final_pnl` (XYZ: `8.5000`, `1400.0000`, `1560.0000`); it is the
-position's last row.
+position's last row. A us-111 assignment writes exactly one row, dated the closing date:
+
+- exercise and sell and cover write `PMCC_ASSIGNMENT_CLOSED`, which repeats the pre-assignment
+  basis and carries `final_pnl` (XYZ: `6.5500` with `2645.0000` or `2725.0000`), as the position's
+  last row;
+- cover and keep writes `PMCC_SHORT_ASSIGNED` at the raised basis (XYZ `9.9500`) with `final_pnl
+NULL`.
 
 Events that **do not** insert a row: wheel CC close early, wheel CC expiration. Their
 P&L is returned in the IPC envelope (`ccLegPnl`) but not persisted — the
@@ -2253,7 +2403,7 @@ land in `cost_basis_snapshots`.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-126 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-10,us-11,us-12,us-14,us-16,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-126 -->
 
 ## Driven by
 
@@ -2275,6 +2425,7 @@ land in `cost_basis_snapshots`.
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+- [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
 - [us-126 — Current basis is the most recently recorded](../features/us-126-current-basis-recording-order.md)
 
 <!-- /generated -->

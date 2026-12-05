@@ -1,6 +1,6 @@
 # Zod Schemas
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Overview
 
@@ -24,9 +24,11 @@ Three classes of types are catalogued below: **core enums** (the discriminator v
 
 **Closing a PMCC is a terminal phase plus a settlement leg (us-120).** `PMCC_CLOSED` joins `WheelPhase`, `PMCC_LEAPS_CLOSED` joins `PmccTriggerEvent` (with `PmccTerminalTriggerEvent` naming it), and `LEAPS_CLOSE` gets its first production writer, typed as `PmccSettlementLegRole` so the type system separates the one leg that settles the PMCC from the legs that make up its basis (`PmccBasisLegRole`). `ClosePmccPayloadSchema` keeps us-115's types-only rule: `salePricePerShare` and `fees` are bare `z.number()`, so a bypassed `0` sale gets the engine's `Sale price must be greater than zero`. `ClosePmccPositionResult` carries the closed position, the `LEAPS_CLOSE` leg, the terminal snapshot with its `finalPnl`, the settlement and the ledger. `appendPmccSnapshot` now types `finalPnl` per trigger: required on the terminal trigger, absent on every other. See [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+**One map pairs each assignment settlement with its outcome (us-111).** `AssignPmccShortPayloadSchema` is a discriminated union on `settlement` (`PmccAssignmentSettlement`: `EXERCISE` / `SELL_AND_COVER` / `COVER_AND_KEEP`), so each member carries only the fields its settlement reads, and a sell and cover with no sale price fails at the boundary. It keeps us-115's types-only rule: prices and fees are bare `z.number()`. `PMCC_ASSIGNMENT_SETTLEMENT` in `src/main/schemas.ts` pairs each settlement with whether it closes, its phase, its snapshot trigger (`PMCC_ASSIGNMENT_CLOSED` / `PMCC_SHORT_ASSIGNED`, both new in `PmccTriggerEvent`) and its LEAPS role. `PMCC_ASSIGNMENT_READS` in `src/main/core/pmcc-rules.ts` says which inputs each settlement reads, and is checked against the payload union. `AssignPmccShortPositionResult` is discriminated on `settlement` too. See [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-101,us-103,us-115,us-119,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-101,us-103,us-115,us-119,us-120,us-111 -->
 
 ## Core enums
 
@@ -46,20 +48,20 @@ The lifecycle state of a wheel. Values used across the extracted plans: `CSP_OPE
 
 The role each leg plays in the wheel history. Wheel values: `CSP_OPEN`, `CSP_CLOSE`, `ROLL_FROM`, `ROLL_TO`, `CC_OPEN`, `CC_CLOSE`, `CC_EXPIRED`, `CALLED_AWAY`, `EXPIRE`, `ASSIGN`; the six PMCC values are below. us-11 added `CC_EXPIRED` and `CALLED_AWAY` so terminal CC events render with their own row labels and annotations in the leg-history table — `expire-cc-position.ts` now persists `CC_EXPIRED` (was generic `EXPIRE`) and `record-call-away-position.ts` now persists `CALLED_AWAY` (was generic `CC_CLOSE`). Active-leg resolution is phase-aware (`CSP_OPEN → CSP_OPEN|ROLL_TO`, `CC_OPEN → CC_OPEN|ROLL_TO`) so the most recent roll's `ROLL_TO` leg becomes the effective open leg. us-13 (planned) widens the position-list active-leg subquery to include `ROLL_TO` as well — see `list-positions.ts` note in the [IPC handlers](./ipc-handlers.md) page.
 
-**PMCC leg roles (us-101, us-103).** `LEAPS_OPEN` (`BUY` / `CALL`) and `SHORT_CALL_OPEN` (`SELL` / `CALL`) are the two roles `createPmccPosition` writes (us-101). us-103 added the four roles us-101 had only reserved — `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`, `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` — because the PMCC ledger is the first code that must _consume_ every PMCC role, even though later Epic 09 stories are the ones that _write_ them. **(us-115)** `positions:sell-pmcc-short` writes a second, post-entry `SHORT_CALL_OPEN` (each one starts a new cycle); no role was added. **(us-119)** `positions:expire-pmcc-short` and `positions:close-pmcc-short` are the first production writers of `SHORT_CALL_EXPIRED` (`EXPIRE`) and `SHORT_CALL_CLOSE` (`BUY`); no role was added, and the wheel's `CC_EXPIRED` / `CC_CLOSE` are not reused. The role and action per retirement come from [`PMCC_SHORT_RETIREMENT`](#pmcc_short_retirement). **(us-120)** `positions:close-pmcc` is the first production writer of `LEAPS_CLOSE` (`SELL` / `CALL`); no role was added. It is a settlement leg, not a basis leg — see [`PmccLegRole`](#pmcclegrole--ispmcclegrole). `LegRole` has no SQL CHECK, so no migration; no `LEG_ROLE_LABEL` text was added for the new roles. Driven by [us-101 — Open a PMCC position](../features/us-101-open-pmcc-position.md) and [us-103 — PMCC cost-basis ledger](../features/us-103-pmcc-cost-basis.md); see the [phase and leg-role names ADR](../architecture/02-adrs/pmcc-phase-and-leg-role-names.md).
+**PMCC leg roles (us-101, us-103).** `LEAPS_OPEN` (`BUY` / `CALL`) and `SHORT_CALL_OPEN` (`SELL` / `CALL`) are the two roles `createPmccPosition` writes (us-101). us-103 added the four roles us-101 had only reserved — `LEAPS_CLOSE`, `SHORT_CALL_CLOSE`, `SHORT_CALL_EXPIRED`, `SHORT_CALL_ASSIGNED` — because the PMCC ledger is the first code that must _consume_ every PMCC role, even though later Epic 09 stories are the ones that _write_ them. **(us-115)** `positions:sell-pmcc-short` writes a second, post-entry `SHORT_CALL_OPEN` (each one starts a new cycle); no role was added. **(us-119)** `positions:expire-pmcc-short` and `positions:close-pmcc-short` are the first production writers of `SHORT_CALL_EXPIRED` (`EXPIRE`) and `SHORT_CALL_CLOSE` (`BUY`); no role was added, and the wheel's `CC_EXPIRED` / `CC_CLOSE` are not reused. The role and action per retirement come from [`PMCC_SHORT_RETIREMENT`](#pmcc_short_retirement). **(us-120)** `positions:close-pmcc` is the first production writer of `LEAPS_CLOSE` (`SELL` / `CALL`); no role was added. It is a settlement leg, not a basis leg — see [`PmccLegRole`](#pmcclegrole--ispmcclegrole). **(us-111)** `positions:assign-pmcc-short` is the first production writer of `SHORT_CALL_ASSIGNED`, and adds two roles: `LEAPS_EXERCISED` (`EXERCISE` / `CALL`) and `ASSIGNMENT_COVER` (`BUY` / `STOCK`). Both are settlement legs; the role per settlement comes from [`PMCC_ASSIGNMENT_SETTLEMENT`](#assignpmccshortpayloadschema). The renderer's `LEG_ROLE_LABEL` gains `Short call assigned`, `LEAPS sold to close`, `LEAPS exercised` and `Shares bought to deliver`. `LegRole` has no SQL CHECK, so no migration. Driven by [us-101 — Open a PMCC position](../features/us-101-open-pmcc-position.md) and [us-103 — PMCC cost-basis ledger](../features/us-103-pmcc-cost-basis.md); see the [phase and leg-role names ADR](../architecture/02-adrs/pmcc-phase-and-leg-role-names.md).
 
 ### `PmccLegRole` / `isPmccLegRole`
 
 The PMCC slice of `LegRole`, in `src/main/core/types.ts` (us-103). Both are derived from one module-private list, `PMCC_LEG_ROLE_VALUES … as const satisfies readonly LegRole[]`: the type is that tuple's element union, and `isPmccLegRole(role): role is PmccLegRole` checks a `Set` built from it — so type and runtime guard cannot drift, and a misspelt role is a compile error. The ledger service keys an exhaustive `Record<PmccLegRole, PmccLedgerSide>` on it (`LEAPS_*` → `LONG`, `SHORT_CALL_*` → `SHORT`), so adding a PMCC role without a ledger side fails typecheck. Driven by [us-103 — PMCC cost-basis ledger](../features/us-103-pmcc-cost-basis.md).
 
-**(us-120) Settlement and basis slices.** `src/main/core/types.ts` splits `PmccLegRole` in two: `PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>` (the leg that settles the PMCC and contributes nothing to its basis) and `PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>` (the other five roles). `isPmccBasisLegRole(role): role is PmccBasisLegRole` is the runtime guard. The ledger's side map is now `Record<PmccBasisLegRole, PmccLedgerSide>`, so `LEAPS_CLOSE` has no side and cannot be given one by accident. US-111's assignment leg is planned to join `PmccSettlementLegRole`. See the [contributions ADR](../architecture/02-adrs/pmcc-contributions-by-role-and-action.md) and [us-120](../features/us-120-close-pmcc-position.md).
+**(us-120) Settlement and basis slices.** `src/main/core/types.ts` splits `PmccLegRole` in two: `PmccSettlementLegRole = Extract<PmccLegRole, 'LEAPS_CLOSE'>` (the leg that settles the PMCC and contributes nothing to its basis) and `PmccBasisLegRole = Exclude<PmccLegRole, PmccSettlementLegRole>` (the other five roles). `isPmccBasisLegRole(role): role is PmccBasisLegRole` is the runtime guard. The ledger's side map is now `Record<PmccBasisLegRole, PmccLedgerSide>`, so `LEAPS_CLOSE` has no side and cannot be given one by accident. **(us-111)** The settlement roles now come from one exported list, `PMCC_SETTLEMENT_ROLE_VALUES = ['LEAPS_CLOSE', 'LEAPS_EXERCISED', 'ASSIGNMENT_COVER']`, with `PmccSettlementLegRole` derived from it and a runtime guard `isPmccSettlementLegRole`. `isPmccBasisLegRole` is `isPmccLegRole && !isPmccSettlementLegRole`. The basis roles are unchanged. See the [contributions ADR](../architecture/02-adrs/pmcc-contributions-by-role-and-action.md) and [us-120](../features/us-120-close-pmcc-position.md).
 
 ### `TriggerEvent` / `PmccTriggerEvent`
 
 `TriggerEvent` names the event that wrote a `cost_basis_snapshots` row. Since us-103 it is `TriggerEvent = WheelTriggerEvent | PmccTriggerEvent` in `src/main/schemas.ts`:
 
 - **`WheelTriggerEvent`** (module-private TypeScript union) — the eight wheel values: `CSP_OPEN`, `CSP_CLOSE`, `CSP_EXPIRE`, `CSP_ASSIGN`, `CSP_ROLL`, `CC_OPEN`, `CC_ROLL`, `CALL_AWAY`.
-- **`PmccTriggerEvent`** — a `z.enum` exported both as the Zod enum and as its `z.infer` type, with six values: `PMCC_OPEN` (added by us-101, moved here from the old flat union), `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`, `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, and **(us-120)** `PMCC_LEAPS_CLOSED`. One list serves the snapshot writer's parameter type (`appendPmccSnapshot<T extends PmccTriggerEvent>`), the dev-only test payload schema, and `TriggerEvent`. us-103 owns the whole PMCC vocabulary up front so later stories pass a name (US-104 passes `'PMCC_SHORT_ROLL'`; **us-115** passes `'PMCC_SHORT_OPEN'`, its first production writer — before that only the dev-only seam wrote it; **us-119** passes `'PMCC_SHORT_EXPIRED'` / `'PMCC_SHORT_CLOSED'`, likewise their first production writers, through `PMCC_SHORT_RETIREMENT`) rather than coining one — per-consumer coining would drift in a column with no CHECK. **(us-120)** `PMCC_LEAPS_CLOSED` is the one value us-103 did not reserve; us-120 adds it as the trigger of the PMCC's terminal snapshot, written by `closePmccPosition`. `PmccTerminalTriggerEvent = Extract<PmccTriggerEvent, 'PMCC_LEAPS_CLOSED'>` names the triggers that close a PMCC; `appendPmccSnapshot` requires a `finalPnl` for exactly these (see [`AppendPmccSnapshotResult`](#building-block-records)). US-111 is planned to add its own terminal trigger to the same `Extract`.
+- **`PmccTriggerEvent`** — a `z.enum` exported both as the Zod enum and as its `z.infer` type, with nine values: `PMCC_OPEN` (added by us-101, moved here from the old flat union), `PMCC_SHORT_OPEN`, `PMCC_SHORT_EXPIRED`, `PMCC_SHORT_CLOSED`, `PMCC_SHORT_ROLL`, `PMCC_LEAPS_ROLL`, **(us-120)** `PMCC_LEAPS_CLOSED`, and **(us-111)** `PMCC_ASSIGNMENT_CLOSED` and `PMCC_SHORT_ASSIGNED`. One list serves the snapshot writer's parameter type (`appendPmccSnapshot<T extends PmccTriggerEvent>`), the dev-only test payload schema, and `TriggerEvent`. us-103 owns the whole PMCC vocabulary up front so later stories pass a name (US-104 passes `'PMCC_SHORT_ROLL'`; **us-115** passes `'PMCC_SHORT_OPEN'`, its first production writer — before that only the dev-only seam wrote it; **us-119** passes `'PMCC_SHORT_EXPIRED'` / `'PMCC_SHORT_CLOSED'`, likewise their first production writers, through `PMCC_SHORT_RETIREMENT`) rather than coining one — per-consumer coining would drift in a column with no CHECK. **(us-120)** `PMCC_LEAPS_CLOSED` is the one value us-103 did not reserve; us-120 adds it as the trigger of the PMCC's terminal snapshot, written by `closePmccPosition`. `PmccTerminalTriggerEvent = Extract<PmccTriggerEvent, 'PMCC_LEAPS_CLOSED' | 'PMCC_ASSIGNMENT_CLOSED'>` names the triggers that close a PMCC; `appendPmccSnapshot` requires a `finalPnl` for exactly these (see [`AppendPmccSnapshotResult`](#building-block-records)). **(us-111)** `PMCC_ASSIGNMENT_CLOSED` is the terminal trigger of an exercise or a sell and cover. `PMCC_SHORT_ASSIGNED` is the cover-and-keep snapshot and is not terminal, so it takes no `finalPnl`. Both are written by `assignPmccShortPosition` through `PMCC_ASSIGNMENT_SETTLEMENT`.
 
 `TriggerEvent` is a strict superset of its pre-us-103 value set. The value set is the contract; the column is unconstrained TEXT (see [schema/tables](../schema/tables.md)). Driven by [us-101](../features/us-101-open-pmcc-position.md) and [us-103 — PMCC cost-basis ledger](../features/us-103-pmcc-cost-basis.md).
 
@@ -84,7 +86,7 @@ export type InstrumentType = z.infer<typeof InstrumentType>
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-13,us-14,us-32,us-33,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-13,us-14,us-32,us-33,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Payload schemas
 
@@ -299,6 +301,52 @@ export type ClosePmccPayload = z.infer<typeof ClosePmccPayloadSchema>
 
 The payload IS the contract, so the field set is listed. `salePricePerShare` is the LEAPS sale's fill price per share; the renderer form uses the same key (the plan named the form field `salePrice`; see [us-120 deviations](../../us-120-implementation.md#deviations-from-the-plan)). Zod guards **only types and the ISO date**, as on us-115 and us-119: no `.positive()` on the price and no `.nonnegative()` on the fees, so a bypassed `0` sale or a negative fee reaches the `closePmccLeaps` engine and comes back with the AC's message (`Sale price must be greater than zero` / `Fees cannot be negative.`) on the right field. `fillDate` defaults to the handler's Eastern `today`; `fees` defaults to `0`. Money crosses as numbers and is formatted with `money4` in the service. Nothing about the LEAPS is in the payload; the service reads it from the stored legs. The fill-date window (not before the binding floor, not in the future) is `pmccLeapsCloseIssues`. Result: [`ClosePmccPositionResult`](#closepmccpositionresult). Error table: [`positions:close-pmcc`](./ipc-handlers.md#positionsclose-pmcc). Preload `window.api.closePmcc`; the renderer mirror is `ClosePmccPayload = IpcPayload<'closePmcc'>`. Bound to `positions:close-pmcc`. Driven by [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+### `AssignPmccShortPayloadSchema`
+
+```typescript
+export const PmccAssignmentSettlement = z.enum(['EXERCISE', 'SELL_AND_COVER', 'COVER_AND_KEEP'])
+
+export const AssignPmccShortPayloadSchema = z.discriminatedUnion('settlement', [
+  z.object({
+    positionId,
+    assignmentDate: IsoDateSchema.optional(),
+    settlement: z.literal('EXERCISE'),
+    leapsFees: z.number().optional()
+  }),
+  z.object({
+    positionId,
+    assignmentDate: IsoDateSchema.optional(),
+    settlement: z.literal('SELL_AND_COVER'),
+    settlementDate: IsoDateSchema.optional(),
+    salePricePerShare: z.number(),
+    sharePricePerShare: z.number(),
+    leapsFees: z.number().optional(),
+    shareFees: z.number().optional()
+  }),
+  z.object({
+    positionId,
+    assignmentDate: IsoDateSchema.optional(),
+    settlement: z.literal('COVER_AND_KEEP'),
+    settlementDate: IsoDateSchema.optional(),
+    sharePricePerShare: z.number(),
+    shareFees: z.number().optional()
+  })
+])
+export type AssignPmccShortPayload = z.infer<typeof AssignPmccShortPayloadSchema>
+```
+
+Each member carries only the fields its settlement reads. `assignmentDate` defaults to the short's expiration once it has passed, otherwise the handler's Eastern `today`. `settlementDate` defaults to the assignment date. Every fee defaults to `0`. An exercise has no settlement date: exercise and assignment settle together. Zod guards **only types, the discriminator and the ISO dates**. A bypassed `0` price or a negative fee reaches the `assignPmccShort` engine and comes back with its message on the right field. Money crosses as numbers and is formatted with `money4` in the service (`assignmentTerms` in `src/main/services/pmcc-assignment-legs.ts`). Nothing about the short or the LEAPS is in the payload; the service reads both from the stored legs.
+
+`PMCC_ASSIGNMENT_SETTLEMENT` (`as const satisfies Record<PmccAssignmentSettlement, PmccAssignmentOutcome>`) is the one place a settlement is paired with its outcome:
+
+| Settlement       | `closes` | `phase`       | `triggerEvent`           | `leapsRole`       |
+| ---------------- | -------- | ------------- | ------------------------ | ----------------- |
+| `EXERCISE`       | `true`   | `PMCC_CLOSED` | `PMCC_ASSIGNMENT_CLOSED` | `LEAPS_EXERCISED` |
+| `SELL_AND_COVER` | `true`   | `PMCC_CLOSED` | `PMCC_ASSIGNMENT_CLOSED` | `LEAPS_CLOSE`     |
+| `COVER_AND_KEEP` | `false`  | `PMCC_OPEN`   | `PMCC_SHORT_ASSIGNED`    | `null`            |
+
+`PMCC_ASSIGNMENT_READS` `satisfies { [S in PmccAssignmentSettlement]: ReadsOf<S> }`, where `ReadsOf<S>` marks each optional input `true` exactly when that settlement's payload member has the key. Dropping a field from a member without updating the map is a compile error. The engine rules, the form's visible inputs and the Result card all read it. Result: [`AssignPmccShortPositionResult`](#assignpmccshortpositionresult). Error table: [`positions:assign-pmcc-short`](./ipc-handlers.md#positionsassign-pmcc-short). Preload `window.api.assignPmccShort`; the renderer mirror is `AssignPmccShortPayload = IpcPayload<'assignPmccShort'>`. Driven by [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 ### `GetStockQuotesPayloadSchema`
 
 ```typescript
@@ -480,6 +528,16 @@ Lives in `src/renderer/src/schemas/close-pmcc.ts`; drives the `Close Position` s
 - **Defaults and payload:** `closePmccDefaults({ mid, today })` (the LEAPS mid to the cent, or empty without a quote; fill date `today`; fees `'0.00'`; no `.default()` on the schema); `toClosePmccPayload(values, positionId)` maps to numbers via `inputToNumber`, with an empty fee sent as `0`.
 - Driven by [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+### Renderer PMCC assignment schema — `assignPmccShortSchema(ctx)`
+
+Lives in `src/renderer/src/schemas/assign-pmcc-short.ts` and drives the Record Assignment sheet.
+
+- **Factory over the open short:** `assignPmccShortSchema(ctx)` takes `AssignPmccFormContext` = `Pick<PmccAssignmentValues, 'openShort' | 'leapsContracts' | 'lastTradeDate' | 'today'>` and returns one flat object schema with a `superRefine`. Every input is a string, so switching settlement keeps what the trader typed, and only the selected settlement's fields are judged (`fieldsReadBy`, built on `PMCC_ASSIGNMENT_READS`).
+- **Field names are the IPC payload's keys**, so a server field error lands on the input of the same name.
+- **Value rules are the engine's:** the `superRefine` passes the decided values to `pmccAssignmentIssues`. An undecided value is `undefined`, which skips its rule but keeps the form invalid (`Enter a LEAPS sale price`, `Enter a share purchase price`). Each field reports the engine's first issue. Date issues are held back until both dates are well formed.
+- **Defaults and payload:** `assignPmccDefaults` sets the assignment date to the expiration once it has passed, otherwise today, and the settlement date to the same day. The LEAPS sale defaults to the mid and the share price to the stock's last price, each to the cent and empty without a quote; fees default to `'0.00'`. `toAssignPmccShortPayload(values, positionId)` sends only the selected settlement's fields, with money as numbers and an empty fee as `0`.
+- Driven by [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 ### Dev-only `TestPmccLegEventPayloadSchema`
 
 A test seam, not a production contract: bound to `_test:pmcc-record-leg-event`, which is registered only when `NODE_ENV === 'test'` (elsewhere the call fails with `__root__` / `not_registered`). It lets e2e tests insert arbitrary PMCC leg rows and append a ledger snapshot before the stories that write those legs exist. Lives in the dev-only section at the end of `src/main/schemas.ts`.
@@ -491,7 +549,7 @@ A test seam, not a production contract: bound to `_test:pmcc-record-leg-event`, 
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Result interfaces
 
@@ -864,6 +922,36 @@ Returned by `positions:close-pmcc` (contract and example on [ipc-handlers](./ipc
 
 The engine's own result in `src/main/core/lifecycle.ts` is `{ phase: 'PMCC_CLOSED' }`. See [cost basis](../domain/cost-basis.md#pmcc-close-by-selling-the-leaps-us-120) for the formula. Driven by [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+### `AssignPmccShortPositionResult`
+
+```typescript
+export type AssignPmccShortPositionResult = AssignPmccShortClosedResult | AssignPmccShortKeptResult
+// shared (AssignPmccShortLegs):
+//   assignedLeg: LegRecord & { legRole: 'SHORT_CALL_ASSIGNED' }
+//   settlementLegs: Array<LegRecord & { legRole: PmccSettlementLegRole }>
+// closed, one member per S in 'EXERCISE' | 'SELL_AND_COVER':
+//   settlement: S; position: { id, ticker, phase: PmccClosedPhase, status: 'CLOSED', closedDate: string }
+//   costBasisSnapshot: AppendPmccSnapshotResult<'PMCC_ASSIGNMENT_CLOSED'>['snapshot']
+//   figures: Extract<PmccAssignmentSettlementResult, { settlement: S }>; ledger: PmccLedgerResult
+// kept:
+//   settlement: 'COVER_AND_KEEP'; position: { id, ticker, phase: PmccOpenPhase, status: 'ACTIVE', closedDate: null }
+//   costBasisSnapshot: AppendPmccSnapshotResult<'PMCC_SHORT_ASSIGNED'>['snapshot']
+//   figures: Extract<PmccAssignmentSettlementResult, { settlement: 'COVER_AND_KEEP' }>
+//   ledgerBefore: PmccLedgerResult; ledger: PmccLedgerResult
+```
+
+Returned by `positions:assign-pmcc-short` (contract and example on [ipc-handlers](./ipc-handlers.md#positionsassign-pmcc-short)). Narrowing `settlement` narrows `figures`, `position` and `costBasisSnapshot` with it.
+
+- **`settlementLegs`:** `[LEAPS_EXERCISED]` for an exercise, `[LEAPS_CLOSE, ASSIGNMENT_COVER]` for a sell and cover, `[ASSIGNMENT_COVER]` for cover and keep.
+- **`figures: PmccAssignmentSettlementResult`** (declared in `src/main/core/costbasis.ts`, returned by `settlePmccAssignment`), all 4-dp strings:
+  - exercise: `exerciseCost`, `deliveryCash`, `fees`, `settlementCash`, `realizedPnl`, and `extrinsicForfeited`, which is `null` without a LEAPS quote (the service passes none);
+  - sell and cover: `saleProceeds`, `shareCost`, `deliveryCash`, `fees`, `settlementCash`, `realizedPnl`, `extrinsicCaptured`;
+  - cover and keep: `shareCost`, `deliveryCash`, `coverCost`, `coverPerShare`, `coverDirection`, and the short-side `contribution`.
+- **`costBasisSnapshot`:** on a closing settlement `finalPnl` = `realizedPnl` and the basis figures are the pre-assignment ledger's. On cover and keep `finalPnl` is `null` and the basis is the one the cover raised.
+- **`ledger` / `ledgerBefore`:** a closing settlement returns the ledger it settled against, which the assignment leaves unchanged. Cover and keep returns the ledger before and after the cover.
+
+The engine's own result (`assignPmccShort` in `src/main/core/lifecycle.ts`) is `{ settlement, phase, closes, closingDate }`. See [cost basis](../domain/cost-basis.md#pmcc-short-call-assignment-us-111) for the formulas. Driven by [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 ### `CreatePmccPositionResult`
 
 Returned inside `{ ok: true, ... }` by `positions:create-pmcc`. Every record is narrowed with literals so callers need no casts:
@@ -936,7 +1024,7 @@ interface IpcStreamErrorEvent {
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Driven by
 
@@ -967,6 +1055,7 @@ interface IpcStreamErrorEvent {
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md) — `SellPmccShortPayloadSchema` / `SellPmccShortPayload` / `SellPmccShortResult`; `PMCC_LEAPS_ONLY` reservation dropped (no new enum value, role or trigger); renderer `sellPmccShortSchema(ctx)`, `SellPmccShortFormContext`, `SellPmccShortFormValues`, `EMPTY_SELL_PMCC_SHORT_DEFAULTS`, `toSellPmccShortPayload`, `SELL_SHORT_FORM_FIELDS`, exported `pmccLegSchema` / `PmccLegFormSlice`
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md) — `ExpirePmccShortPayloadSchema` / `ExpirePmccShortPayload`, `ClosePmccShortPayloadSchema` / `ClosePmccShortPayload`, `PMCC_SHORT_RETIREMENT` with `PmccShortRetirementKind<O>` / `PmccShortRetireLeg<O>`, `ExpirePmccShortResult` / `ClosePmccShortResult` (over the private `RetirePmccShortResult<O>`, carrying `PmccRetiredCycle<O>`), `GetStockClosePayloadSchema` / `GetStockClosePayload` / `StockCloseResult`; first production writers of `SHORT_CALL_EXPIRED` / `SHORT_CALL_CLOSE` and `PMCC_SHORT_EXPIRED` / `PMCC_SHORT_CLOSED` (no new enum value, role or trigger); renderer `closePmccShortSchema(ctx)`, `ClosePmccShortFormContext`, `ClosePmccShortFormValues`, `EMPTY_CLOSE_PMCC_SHORT_DEFAULTS`, `toClosePmccShortPayload`
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md) — `WheelPhase + 'PMCC_CLOSED'` with `PmccPhase` / `PmccOpenPhase` / `PmccClosedPhase`, `PmccSettlementLegRole` / `PmccBasisLegRole` / `isPmccBasisLegRole`, `PmccTriggerEvent + 'PMCC_LEAPS_CLOSED'` with `PmccTerminalTriggerEvent`, `ClosePmccPayloadSchema` / `ClosePmccPayload` / `ClosePmccPositionResult`, `PmccCloseSettlement`, per-trigger `AppendPmccSnapshotOptions<T>` / `AppendedPmccSnapshot<T>`; first production writer of `LEAPS_CLOSE`; renderer `closePmccSchema(ctx)`, `ClosePmccFormContext`, `ClosePmccFormValues`, `SALE_PRICE_REQUIRED`, `closePmccDefaults`, `toClosePmccPayload`
+- [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md) — `LegRole + 'LEAPS_EXERCISED' / 'ASSIGNMENT_COVER'`, exported `PMCC_SETTLEMENT_ROLE_VALUES` with `isPmccSettlementLegRole`, `PmccTriggerEvent + 'PMCC_ASSIGNMENT_CLOSED' / 'PMCC_SHORT_ASSIGNED'` (the first joining `PmccTerminalTriggerEvent`), `PmccAssignmentSettlement`, `PMCC_ASSIGNMENT_SETTLEMENT` / `PmccAssignmentOutcome`, `AssignPmccShortPayloadSchema` / `AssignPmccShortPayload` / `AssignPmccShortPositionResult`, `PmccAssignmentSettlementResult`, `PMCC_ASSIGNMENT_READS`; first production writer of `SHORT_CALL_ASSIGNED`; renderer `assignPmccShortSchema(ctx)`, `AssignPmccFormContext`, `AssignPmccFormValues`, `fieldsReadBy`, `assignPmccDefaults`, `toAssignPmccShortPayload`
 <!-- /generated -->
 
 <!-- generated:from us-35 -->

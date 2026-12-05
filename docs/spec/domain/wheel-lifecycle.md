@@ -1,6 +1,6 @@
 # Wheel Lifecycle
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Overview
 
@@ -88,9 +88,24 @@ in one transaction — the PMCC analogue of US-4's `closeCsp` and US-10's
 would leave the short naked). See
 [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+`assignPmccShort` (us-111) records that the open short call was assigned. It is the third ending
+of a PMCC short and the only one that can also end the position. The trader settles the delivery
+one of three ways, and `PMCC_ASSIGNMENT_SETTLEMENT` names each outcome:
+
+- **exercise** the LEAPS: returns `PMCC_CLOSED`, closing on the assignment date;
+- **sell and cover**: sell the LEAPS and buy shares to deliver; returns `PMCC_CLOSED`, closing on
+  the settlement date;
+- **cover and keep**: buy shares to deliver and keep the LEAPS; returns `PMCC_OPEN` with no short,
+  like US-119's endings.
+
+The service writes a `SHORT_CALL_ASSIGNED` leg, the settlement's own legs, and a snapshot. For a
+closing settlement it also closes the `positions` row and makes the snapshot terminal, with
+`final_pnl`. All of this happens in one transaction. See
+[us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Phases
 
@@ -130,9 +145,10 @@ PMCC phase (`PHASE_LABEL` `'PMCC Closed'`, `PHASE_LABEL_SHORT` `'Closed'`,
 `requirePmccOpenPhase` asserts it) and `PmccClosedPhase`. A closed PMCC has
 `status = 'CLOSED'` and `closed_date`; how it closed is read from its terminal
 leg's role (`LEAPS_CLOSE`) and its terminal snapshot's `trigger_event`
-(`PMCC_LEAPS_CLOSED`), not from a second closed phase. US-111's closing
-settlements are planned to reuse `PMCC_CLOSED`. `WHEEL_COMPLETE` is not
-overloaded.
+(`PMCC_LEAPS_CLOSED`), not from a second closed phase. **us-111's** two closing
+settlements (exercise, sell and cover) reuse `PMCC_CLOSED`. Their terminal legs are
+`LEAPS_EXERCISED` or `LEAPS_CLOSE` beside `SHORT_CALL_ASSIGNED`, and their trigger is
+`PMCC_ASSIGNMENT_CLOSED`. `WHEEL_COMPLETE` is not overloaded.
 
 **No LEAPS-only phase (us-115).** The earlier reservation of `PMCC_LEAPS_ONLY`
 (short call gone, LEAPS still held) is dropped. `PMCC_OPEN` is the only open
@@ -159,13 +175,18 @@ retired), so the open legs are derived from the leg history — see
 [`rollPmccShortCall`](#rollpmccshortcall--pmcc_open--pmcc_open-us-104).
 A LEAPS roll (us-105), a subsequent short sale (us-115) and retiring the short
 by expiration or buyback (us-119) likewise leave the phase and the `positions`
-row alone. Selling the LEAPS (us-120) is the only PMCC transition that writes
-the `positions` row: `phase = 'PMCC_CLOSED'`, `status = 'CLOSED'`,
-`closed_date` = the fill date.
+row alone. Only two PMCC transitions write the `positions` row, setting `phase = 'PMCC_CLOSED'`,
+`status = 'CLOSED'` and `closed_date`:
+
+- selling the LEAPS (us-120), closed on the fill date;
+- a closing assignment settlement (us-111), closed on the assignment date for an exercise and on
+  the settlement date for sell and cover.
+
+A cover-and-keep assignment leaves the row alone.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Transitions
 
@@ -699,16 +720,17 @@ broker module is involved.
 
 **PMCC state transitions.**
 
-| From           | Event                                                  | To                      | Owner              |
-| -------------- | ------------------------------------------------------ | ----------------------- | ------------------ |
-| (new position) | `openPmcc` via `positions:create-pmcc`                 | `PMCC_OPEN`             | US-101 (shipped)   |
-| `PMCC_OPEN`    | `rollPmccShortCall` via `positions:roll-pmcc-short`    | `PMCC_OPEN` (unchanged) | US-104 (shipped)   |
-| `PMCC_OPEN`    | `rollPmccLeaps` via `positions:roll-pmcc-leaps`        | `PMCC_OPEN` (unchanged) | US-105 (shipped)   |
-| `PMCC_OPEN`    | `sellPmccShort` via `positions:sell-pmcc-short`        | `PMCC_OPEN` (unchanged) | US-115 (shipped)   |
-| `PMCC_OPEN`    | `expirePmccShort` via `positions:expire-pmcc-short`    | `PMCC_OPEN` (unchanged) | US-119 (shipped)   |
-| `PMCC_OPEN`    | `closePmccShortEarly` via `positions:close-pmcc-short` | `PMCC_OPEN` (unchanged) | US-119 (shipped)   |
-| `PMCC_OPEN`    | `closePmccLeaps` via `positions:close-pmcc`            | `PMCC_CLOSED`           | US-120 (shipped)   |
-| `PMCC_OPEN`    | assignment settlements                                 | `PMCC_CLOSED`           | US-111 (not built) |
+| From           | Event                                                                          | To                      | Owner            |
+| -------------- | ------------------------------------------------------------------------------ | ----------------------- | ---------------- |
+| (new position) | `openPmcc` via `positions:create-pmcc`                                         | `PMCC_OPEN`             | US-101 (shipped) |
+| `PMCC_OPEN`    | `rollPmccShortCall` via `positions:roll-pmcc-short`                            | `PMCC_OPEN` (unchanged) | US-104 (shipped) |
+| `PMCC_OPEN`    | `rollPmccLeaps` via `positions:roll-pmcc-leaps`                                | `PMCC_OPEN` (unchanged) | US-105 (shipped) |
+| `PMCC_OPEN`    | `sellPmccShort` via `positions:sell-pmcc-short`                                | `PMCC_OPEN` (unchanged) | US-115 (shipped) |
+| `PMCC_OPEN`    | `expirePmccShort` via `positions:expire-pmcc-short`                            | `PMCC_OPEN` (unchanged) | US-119 (shipped) |
+| `PMCC_OPEN`    | `closePmccShortEarly` via `positions:close-pmcc-short`                         | `PMCC_OPEN` (unchanged) | US-119 (shipped) |
+| `PMCC_OPEN`    | `closePmccLeaps` via `positions:close-pmcc`                                    | `PMCC_CLOSED`           | US-120 (shipped) |
+| `PMCC_OPEN`    | `assignPmccShort` (exercise, sell and cover) via `positions:assign-pmcc-short` | `PMCC_CLOSED`           | US-111 (shipped) |
+| `PMCC_OPEN`    | `assignPmccShort` (cover and keep) via `positions:assign-pmcc-short`           | `PMCC_OPEN` (unchanged) | US-111 (shipped) |
 
 **Wheel-only consumers see a `PMCC_OPEN` position as:** no active leg (the
 phase-aware active-leg subquery resolves only wheel phases), not selected by
@@ -1103,6 +1125,74 @@ Exposed on `positions:close-pmcc`. The renderer shows `Close Position →`
 (`close-pmcc-btn`) for a `PMCC_OPEN` PMCC holding its LEAPS and no short. See
 [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
+### `assignPmccShort` — `PMCC_OPEN → PMCC_CLOSED | PMCC_OPEN` (us-111)
+
+Validates recording the assignment of the open PMCC short call. The input is
+`AssignPmccShortInput`:
+
+- `currentPhase`;
+- `openShort` (`PmccAssignedShortTerms | null`);
+- `settlement`, the assignment and settlement dates, and the amounts that settlement reads, as
+  4-dp strings;
+- `leapsContracts`;
+- `lastTradeDate` (`latestFillDate(legs)`);
+- `today`, the Eastern valuation date.
+
+The result is `AssignPmccShortAccepted`, `{ settlement, phase, closes, closingDate }`. It is
+discriminated, so a closing settlement's `phase` is the literal `PMCC_CLOSED`.
+
+Checks run in order and the **first failure throws**:
+
+1. `requirePmccOpenPhase`: `__phase__` / `invalid_phase`.
+2. `requireOpenShort(openShort, NO_OPEN_SHORT_TO_ASSIGN)`: `__root__` / `no_open_short_call` /
+   `This PMCC has no open short call to assign.`.
+3. The first issue from `pmccAssignmentIssues` (`src/main/core/pmcc-rules.ts`). Each date field is
+   one ordered chain that reports only its first broken rule:
+
+| Field                    | Rules, in order (code)                                                                                                                                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assignmentDate`         | before the short's sale (`assignment_before_open`) → after today (`cannot_be_future`) → after the expiration (`assignment_after_expiration`) → exercise only: before the last trade (`before_last_trade`) |
+| `settlementDate`         | sell and cover / cover and keep only: before the assignment (`before_assignment`) → after today (`cannot_be_future`) → before the last trade (`before_last_trade`)                                        |
+| `salePricePerShare`      | sell and cover: ≤ 0 (`must_be_positive`, `LEAPS sale price must be greater than zero`)                                                                                                                    |
+| `sharePricePerShare`     | sell and cover / cover and keep: ≤ 0 (`must_be_positive`, `Share purchase price must be greater than zero`)                                                                                               |
+| `leapsFees`, `shareFees` | < 0, when read (`must_be_non_negative`, `Fees cannot be negative.`)                                                                                                                                       |
+| `settlement`             | exercise: LEAPS < short contracts (`leaps_cannot_cover`) → LEAPS > short contracts (`exercise_leaves_leaps_open`)                                                                                         |
+
+Notable behaviours:
+
+- **The future rule runs before the expiration rule** for the assignment date, the reverse of
+  US-119's `pmccShortCloseIssues`. The AC's 2027-08-25 is past both and expects the future
+  message.
+- **`PMCC_ASSIGNMENT_READS` decides which inputs a settlement reads.** It is checked against the
+  `AssignPmccShortPayload` union. An exercise settles on its assignment date and reads only
+  `leapsFees`. Cover and keep never reads a LEAPS input. A price or fee left `undefined` (not yet
+  typed in the form) skips its rule.
+- **The outcome comes from one map.** `PMCC_ASSIGNMENT_SETTLEMENT` in `src/main/schemas.ts` pairs
+  each settlement with `closes`, `phase`, the snapshot `triggerEvent` and the LEAPS leg's role.
+  `pmccClosingDate` gives the date the snapshot is written for: the assignment date for an
+  exercise, the settlement date otherwise.
+- **An expired, unrecorded short can be assigned.** The header shows `Record Assignment →`
+  (`record-pmcc-assignment-btn`) inside `openPmcc && hasOpenShortCall`, beside `Record
+Expiration →` once the short has expired.
+
+**Service.** `assignPmccShortPosition(db, positionId, payload, { today, now? })`
+(`src/main/services/assign-pmcc-short-position.ts`) runs in this order:
+
+1. `loadPmccRollContext`.
+2. `assignmentTerms` defaults the dates and money4's every amount.
+3. `assignPmccShort` runs inside `logPmccRollRejection` (`pmcc_assignment_rejected`).
+4. `settlePmccAssignment` runs against `pmccLedger.basisTotal` (see [Cost Basis](cost-basis.md)).
+5. One `db.transaction` writes:
+   - the `SHORT_CALL_ASSIGNED` leg;
+   - the settlement legs;
+   - for a closing settlement, `UPDATE positions SET phase = 'PMCC_CLOSED', status = 'CLOSED',
+closed_date`;
+   - `appendPmccSnapshot` last: `PMCC_ASSIGNMENT_CLOSED` with `finalPnl`, or
+     `PMCC_SHORT_ASSIGNED`.
+
+It is exposed on `positions:assign-pmcc-short`. See
+[us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
 <!-- /generated -->
 
 <!-- generated:from us-17,us-104,us-105,us-115,us-119,us-120 -->
@@ -1182,7 +1272,7 @@ LEAPS-only gate; no wheel phase shows either.
 
 <!-- /generated -->
 
-<!-- generated:from us-5,us-6,us-8,us-9,us-10,us-11,us-14,us-15,us-101,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-5,us-6,us-8,us-9,us-10,us-11,us-14,us-15,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Leg enums
 
@@ -1240,25 +1330,28 @@ a pair). The us-11 story added the explicit terminal roles `CALLED_AWAY` and
 Away", "CC Expired") and annotations — previously the call-away path emitted
 `CC_CLOSE` and the CC-expiry path emitted a generic `EXPIRE`.
 
-| Transition                     | `legRole`                        | `action`       | `instrumentType` |
-| ------------------------------ | -------------------------------- | -------------- | ---------------- |
-| `openWheel`                    | `CSP_OPEN`                       | `SELL`         | `PUT`            |
-| `closeCsp`                     | `CSP_CLOSE`                      | `BUY`          | `PUT`            |
-| `expireCsp`                    | `EXPIRE`                         | `EXPIRE`       | `PUT`            |
-| `recordAssignment`             | `ASSIGN`                         | `ASSIGN`       | `STOCK`          |
-| `openCoveredCall`              | `CC_OPEN`                        | `SELL`         | `CALL`           |
-| `closeCoveredCall`             | `CC_CLOSE`                       | `BUY`          | `CALL`           |
-| `expireCc`                     | `CC_EXPIRED` (us-11)             | `EXPIRE`       | `CALL`           |
-| `recordCallAway`               | `CALLED_AWAY` (us-11)            | `EXERCISE`     | `CALL`           |
-| `rollCsp`                      | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `PUT` + `PUT`    |
-| `rollCc` (us-14)               | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `openPmcc` (us-101)            | `LEAPS_OPEN` + `SHORT_CALL_OPEN` | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `rollPmccShortCall` (us-104)   | `ROLL_FROM` + `ROLL_TO`          | `BUY` + `SELL` | `CALL` + `CALL`  |
-| `rollPmccLeaps` (us-105)       | `ROLL_FROM` + `ROLL_TO`          | `SELL` + `BUY` | `CALL` + `CALL`  |
-| `sellPmccShort` (us-115)       | `SHORT_CALL_OPEN`                | `SELL`         | `CALL`           |
-| `expirePmccShort` (us-119)     | `SHORT_CALL_EXPIRED`             | `EXPIRE`       | `CALL`           |
-| `closePmccShortEarly` (us-119) | `SHORT_CALL_CLOSE`               | `BUY`          | `CALL`           |
-| `closePmccLeaps` (us-120)      | `LEAPS_CLOSE`                    | `SELL`         | `CALL`           |
+| Transition                                | `legRole`                                                  | `action`                      | `instrumentType`          |
+| ----------------------------------------- | ---------------------------------------------------------- | ----------------------------- | ------------------------- |
+| `openWheel`                               | `CSP_OPEN`                                                 | `SELL`                        | `PUT`                     |
+| `closeCsp`                                | `CSP_CLOSE`                                                | `BUY`                         | `PUT`                     |
+| `expireCsp`                               | `EXPIRE`                                                   | `EXPIRE`                      | `PUT`                     |
+| `recordAssignment`                        | `ASSIGN`                                                   | `ASSIGN`                      | `STOCK`                   |
+| `openCoveredCall`                         | `CC_OPEN`                                                  | `SELL`                        | `CALL`                    |
+| `closeCoveredCall`                        | `CC_CLOSE`                                                 | `BUY`                         | `CALL`                    |
+| `expireCc`                                | `CC_EXPIRED` (us-11)                                       | `EXPIRE`                      | `CALL`                    |
+| `recordCallAway`                          | `CALLED_AWAY` (us-11)                                      | `EXERCISE`                    | `CALL`                    |
+| `rollCsp`                                 | `ROLL_FROM` + `ROLL_TO`                                    | `BUY` + `SELL`                | `PUT` + `PUT`             |
+| `rollCc` (us-14)                          | `ROLL_FROM` + `ROLL_TO`                                    | `BUY` + `SELL`                | `CALL` + `CALL`           |
+| `openPmcc` (us-101)                       | `LEAPS_OPEN` + `SHORT_CALL_OPEN`                           | `BUY` + `SELL`                | `CALL` + `CALL`           |
+| `rollPmccShortCall` (us-104)              | `ROLL_FROM` + `ROLL_TO`                                    | `BUY` + `SELL`                | `CALL` + `CALL`           |
+| `rollPmccLeaps` (us-105)                  | `ROLL_FROM` + `ROLL_TO`                                    | `SELL` + `BUY`                | `CALL` + `CALL`           |
+| `sellPmccShort` (us-115)                  | `SHORT_CALL_OPEN`                                          | `SELL`                        | `CALL`                    |
+| `expirePmccShort` (us-119)                | `SHORT_CALL_EXPIRED`                                       | `EXPIRE`                      | `CALL`                    |
+| `closePmccShortEarly` (us-119)            | `SHORT_CALL_CLOSE`                                         | `BUY`                         | `CALL`                    |
+| `closePmccLeaps` (us-120)                 | `LEAPS_CLOSE`                                              | `SELL`                        | `CALL`                    |
+| `assignPmccShort` exercise (us-111)       | `SHORT_CALL_ASSIGNED` + `LEAPS_EXERCISED`                  | `ASSIGN` + `EXERCISE`         | `CALL` + `CALL`           |
+| `assignPmccShort` sell and cover (us-111) | `SHORT_CALL_ASSIGNED` + `LEAPS_CLOSE` + `ASSIGNMENT_COVER` | `ASSIGN` + `SELL` + `BUY`     | `CALL` + `CALL` + `STOCK` |
+| `assignPmccShort` cover and keep (us-111) | `SHORT_CALL_ASSIGNED` + `ASSIGNMENT_COVER`                 | `BUY`/`SELL`/`ASSIGN` + `BUY` | `CALL` + `STOCK`          |
 
 The two `openPmcc` legs are **not** a roll pair: they are linked by
 `position_id` only and `roll_chain_id` is `NULL`. Labels are
@@ -1319,6 +1412,32 @@ their next run with no alert change. US-109's timeline folds both into
 `SHORT_END` rows (`Expired worthless` / `Closed early`). The story forbids
 reusing the wheel's `CC_EXPIRED` / `CC_CLOSE`.
 
+Recording an assignment (us-111) is the first production writer of `SHORT_CALL_ASSIGNED`. It adds
+two **settlement roles**, `LEAPS_EXERCISED` and `ASSIGNMENT_COVER`. With `LEAPS_CLOSE` they make up
+`PMCC_SETTLEMENT_ROLE_VALUES` in `src/main/core/types.ts`, the only list of settlement roles, which
+the US-103 ledger gives no contribution. The settlement's legs come from
+`PMCC_ASSIGNMENT_SETTLEMENT`'s `leapsRole`. All legs are `roll_chain_id NULL`.
+
+- `SHORT_CALL_ASSIGNED` is written on the open short's strike, expiration and contracts, with
+  `fill_price` = the strike and `fill_date` = the assignment date.
+  - A closing settlement writes it as `ASSIGN` with premium `0.0000` and fees `0.0000`.
+  - Cover and keep writes the **cover** on it: the premium is |share price − strike|, the action
+    is `BUY` for a debit, `SELL` for a credit or `ASSIGN` when the cover is zero, and the fees are
+    the share fees. The ledger reads it as a short-side contribution.
+- `LEAPS_EXERCISED` is `EXERCISE` / `CALL` on the LEAPS, for the short's contracts, with premium
+  `0.0000`, `fill_price` = the LEAPS strike, and the assignment date.
+- `LEAPS_CLOSE` (sell and cover) is `SELL` of every LEAPS contract at the sale price, on the
+  settlement date.
+- `ASSIGNMENT_COVER` is `BUY` / `STOCK` on the short's strike and expiration (US-6's NOT NULL
+  precedent), with premium `0.0000`, `fill_price` = the share price, and the settlement date. Its
+  fees are `0.0000` for cover and keep (the fee is already on the assigned leg) and the share fees
+  for sell and cover.
+
+The open-short replay already treats `SHORT_CALL_ASSIGNED` as closing, so `pmccOpenLegs.short`
+becomes `null` and US-106's alerts resolve. In US-109's timeline, `LEAPS_EXERCISED` is a `CLOSE`
+row labelled `Exercised`. `ASSIGNMENT_COVER` has no row. The labels are `Short call assigned`,
+`LEAPS sold to close`, `LEAPS exercised` and `Shares bought to deliver`.
+
 ### `rollChainId` exposure (us-15)
 
 The `legs.roll_chain_id` column was always written by the two roll services,
@@ -1345,7 +1464,7 @@ for timeline grouping.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Architectural invariant: the engine is pure
 
@@ -1362,7 +1481,9 @@ derived open LEAPS (with its fill date) and open short for `rollPmccLeaps`, the
 live LEAPS, open short, previous-short retirement date and Eastern `today` for
 `sellPmccShort`, the derived open short and Eastern `today` for
 `expirePmccShort` / `closePmccShortEarly`, the derived open short, the
-binding fill-date floor and Eastern `today` for `closePmccLeaps` — are
+binding fill-date floor and Eastern `today` for `closePmccLeaps`, the derived
+open short, the LEAPS contracts, the last recorded trade date and Eastern
+`today` for `assignPmccShort` — are
 looked up by the service layer **before** calling the engine and passed in as
 parameters.
 
@@ -1391,7 +1512,7 @@ the new `cost_basis_snapshots` row commit or roll back together.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
 
 ## Driven by
 
@@ -1414,5 +1535,6 @@ the new `cost_basis_snapshots` row commit or roll back together.
 - [us-115 — Sell a subsequent PMCC short call](../features/us-115-sell-subsequent-pmcc-short-call.md)
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
+- [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
 
 <!-- /generated -->

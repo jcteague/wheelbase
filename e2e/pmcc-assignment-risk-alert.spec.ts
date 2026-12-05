@@ -26,6 +26,17 @@ import {
   type Harness
 } from './pmcc-alert-helpers'
 import { flatStockQuote } from './market-data-fixtures'
+import {
+  CLOSED_TITLE,
+  COVERED_TITLE,
+  COVER_AND_KEEP,
+  EXERCISE,
+  confirmAssignment,
+  dbRows,
+  openAssignmentSheet,
+  pickSettlement,
+  typeSharePrice
+} from './pmcc-assignment-helpers'
 import { sqlite } from './pmcc-helpers'
 import { confirmClose, fillCloseShortEarly, openCloseShortEarlySheet } from './pmcc-retire-helpers'
 import { rollShortCall } from './pmcc-roll-helpers'
@@ -106,6 +117,11 @@ function rulesFor(dbPath: string, positionId: string): AlertRow[] {
   return readAlertRows(dbPath).filter((r) => r.position_id === positionId && r.rule_code === RULE)
 }
 
+/** Every alert, of any rule, still open on the position. */
+function openAlertsOn(dbPath: string, positionId: string): AlertRow[] {
+  return readAlertRows(dbPath).filter((r) => r.position_id === positionId && r.status === 'open')
+}
+
 function openAssignmentAlert(dbPath: string, positionId: string): AlertRow {
   const open = rulesFor(dbPath, positionId).filter((r) => r.status === 'open')
   if (open.length !== 1) throw new Error(`expected one open ${RULE} alert, got ${open.length}`)
@@ -124,6 +140,17 @@ async function openXyzWithAlert(h: Harness): Promise<[string, AlertRow]> {
   const positionId = await createXyzPmcc(h.page)
   await evaluateAt(h, { XYZ: '112.53' })
   return [positionId, openAssignmentAlert(h.dbPath, positionId)]
+}
+
+/** Records the $110 short's assignment through the Record Assignment sheet on its default date
+ *  (and, for cover and keep, settled at $112.53). The default is the Eastern day, which is never
+ *  before the sale day and is weeks before the short's expiration, so it is always valid. */
+async function recordAssignment(page: Page, positionId: string, settlement: string): Promise<void> {
+  await openDetail(page, positionId)
+  await openAssignmentSheet(page)
+  await pickSettlement(page, settlement)
+  if (settlement === COVER_AND_KEEP) await typeSharePrice(page, '112.53')
+  await confirmAssignment(page, settlement === COVER_AND_KEEP ? COVERED_TITLE : CLOSED_TITLE)
 }
 
 // ── Scenarios ────────────────────────────────────────────────────────────────
@@ -247,6 +274,36 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     const xyzAlerts = readAlertRows(h.dbPath).filter((r) => r.position_id === positionId)
     expect(xyzAlerts.every((r) => r.status === 'resolved')).toBe(true)
     expectNoLeapsReference(h.dbPath, positionId)
+  })
+
+  // [US-111] John's comment on OPT-19: recording the assignment through the real Record
+  // Assignment sheet, assigned and settled on the sale day, resolves the open alert.
+  it('Alert resolves when the assignment is recorded and the LEAPS is kept', async () => {
+    const h = await launch('us111-cover-and-keep')
+    const [positionId, fired] = await openXyzWithAlert(h)
+
+    await recordAssignment(h.page, positionId, COVER_AND_KEEP)
+    await evaluateAt(h, { XYZ: '112.53' })
+
+    expect(rulesFor(h.dbPath, positionId)).toEqual([
+      expect.objectContaining({ id: fired.id, status: 'resolved' })
+    ])
+    expect(openAlertsOn(h.dbPath, positionId)).toEqual([])
+    expect(dbRows(h.dbPath, positionId).position.phase).toBe('PMCC_OPEN')
+  })
+
+  it('Alert resolves when the assignment closes the position', async () => {
+    const h = await launch('us111-exercise')
+    const [positionId, fired] = await openXyzWithAlert(h)
+
+    await recordAssignment(h.page, positionId, EXERCISE)
+    await evaluateAt(h, { XYZ: '112.53' })
+
+    expect(rulesFor(h.dbPath, positionId)).toEqual([
+      expect.objectContaining({ id: fired.id, status: 'resolved' })
+    ])
+    expect(openAlertsOn(h.dbPath, positionId)).toEqual([])
+    expect(dbRows(h.dbPath, positionId).position.phase).toBe('PMCC_CLOSED')
   })
 
   it('A missing quote keeps the alert open instead of resolving it', async () => {

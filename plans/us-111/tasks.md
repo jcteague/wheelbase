@@ -38,7 +38,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 1 — Vocabulary: settlement roles, assignment triggers, settlement map, labels
 
-- [ ] **[Red]** Write failing tests in `src/main/core/types.test.ts`, `src/main/schemas.test.ts` and `src/renderer/src/lib/phase.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/types.test.ts`, `src/main/schemas.test.ts` and `src/renderer/src/lib/phase.test.ts`.
   - Test cases (full list in `plan.md` Area 1 Red):
     - `isPmccSettlementLegRole` is `true` for exactly `LEAPS_CLOSE`, `LEAPS_EXERCISED`, `ASSIGNMENT_COVER`; `isPmccBasisLegRole` is `false` for those and `true` for `LEAPS_OPEN` and the four `SHORT_CALL_*` roles.
     - `PmccTriggerEvent.options` has `PMCC_ASSIGNMENT_CLOSED` and `PMCC_SHORT_ASSIGNED` once each.
@@ -47,19 +47,19 @@ Shared files to watch when areas run in parallel:
     - `expectTypeOf` on `PmccSettlementLegRole`, `PmccBasisLegRole`, `PmccTerminalTriggerEvent`.
   - Property cases: none. This area is vocabulary only (stated in `plan.md` Area 1).
   - Run `pnpm test src/main/core/types.test.ts src/main/schemas.test.ts src/renderer/src/lib/phase.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/core/types.ts`, `src/main/schemas.ts`, `src/renderer/src/lib/phase.ts` _(depends on: Area 1 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/core/types.ts`, `src/main/schemas.ts`, `src/renderer/src/lib/phase.ts` _(depends on: Area 1 Red ✓)_.
   - `PMCC_SETTLEMENT_ROLE_VALUES` as the one list; set-based `isPmccBasisLegRole`; `isPmccSettlementLegRole`.
   - Triggers, `PmccAssignmentSettlement`, `PMCC_ASSIGNMENT_SETTLEMENT` (`as const satisfies Record<…>`).
   - Fill anything `pnpm typecheck` reports.
   - Run the same tests; all must pass. Then `pnpm typecheck`.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: no other place names a settlement role literal.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 2 — Core engine: `settlePmccAssignment`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/costbasis.test.ts` and `src/main/core/costbasis.property.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/costbasis.test.ts` and `src/main/core/costbasis.property.test.ts`.
   - Test cases (full list in `plan.md` Area 2 Red):
     - Exercise XYZ → `8500.0000` / `11800.0000` / `3300.0000` / `2645.0000` / extrinsic `80.0000`; mark `null` → extrinsic `null`.
     - Sell and cover → `3720.0000` / `12140.0000` / `11800.0000` / `3380.0000` / `2725.0000` / captured `80.0000`; with fees 0.65 + 1.00 → `3378.3500` / `2723.3500`.
@@ -69,11 +69,11 @@ Shared files to watch when areas run in parallel:
     - Bad contracts or price → `RangeError`.
   - Property cases: max-if-called oracle; extrinsic captured = SC − EX; reconciliation; scale invariance; monotonicity; contribution agreement.
   - Run `pnpm test src/main/core/costbasis.test.ts src/main/core/costbasis.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `settlePmccAssignment` in `src/main/core/costbasis.ts` _(depends on: Area 2 Red ✓)_.
+- [x] **[Green]** Implement `settlePmccAssignment` in `src/main/core/costbasis.ts` _(depends on: Area 2 Red ✓)_.
   - Per `data-model.md` § 2.3; generic `Extract` return; `sharesFromContracts`, `Decimal`, `money4`.
   - No I/O and no logging.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/core/costbasis.ts` _(depends on: Area 2 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/core/costbasis.ts` _(depends on: Area 2 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: a private `realizedAgainstBasis` shared with `settlePmccClose`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -85,7 +85,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 3 — Core engine: assignment rules
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-rules.test.ts` and `src/main/core/pmcc-rules.property.test.ts` _(depends on: Area 1 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-rules.test.ts` and `src/main/core/pmcc-rules.property.test.ts` _(depends on: Area 1 Green ✓)_.
   - Test cases (full list in `plan.md` Area 3 Red):
     - The six outline rows, each the only issue, with the AC message.
     - `2027-08-25` gives the future message, not the expiration one.
@@ -95,10 +95,10 @@ Shared files to watch when areas run in parallel:
     - Untyped price gives no price issue; `pmccClosingDate`.
   - Property cases: guard (assignment window), at most one issue per date field, settlement independence of assignment-date issues, contract rule.
   - Run `pnpm test src/main/core/pmcc-rules.test.ts src/main/core/pmcc-rules.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `pmccAssignmentIssues`, `pmccClosingDate`, `NO_OPEN_SHORT_TO_ASSIGN` and the message constants in `src/main/core/pmcc-rules.ts` _(depends on: Area 3 Red ✓)_.
+- [x] **[Green]** Implement `pmccAssignmentIssues`, `pmccClosingDate`, `NO_OPEN_SHORT_TO_ASSIGN` and the message constants in `src/main/core/pmcc-rules.ts` _(depends on: Area 3 Red ✓)_.
   - Order per `data-model.md` § 5 (future before expiration).
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/core/pmcc-rules.ts` _(depends on: Area 3 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/core/pmcc-rules.ts` _(depends on: Area 3 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: share message builders with `pmccShortCloseIssues` only where identical.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -106,7 +106,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 5 — Ledger and snapshot writer
 
-- [ ] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts` _(depends on: Area 1 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/services/pmcc-ledger.test.ts` _(depends on: Area 1 Green ✓)_.
   - Test cases (full list in `plan.md` Area 5 Red):
     - `LEAPS_EXERCISED` and `ASSIGNMENT_COVER` contribute nothing (basis `6.5500`, no unknown-role warning).
     - `SHORT_CALL_ASSIGNED` `ASSIGN` 0 → `6.5500`; `BUY` 3.40 → `9.9500` / credits `12.5500` / effective `94.9500`; `SELL` 0.50 → `6.0500`.
@@ -114,15 +114,15 @@ Shared files to watch when areas run in parallel:
     - `appendPmccSnapshot` with `PMCC_ASSIGNMENT_CLOSED` writes `final_pnl`; with `PMCC_SHORT_ASSIGNED` writes `NULL`; type-level checks.
   - Property cases: none here; Area 6's timeline oracle covers the ledger with assigned covers (stated in `plan.md` Area 5).
   - Run `pnpm test src/main/services/pmcc-ledger.test.ts`. New tests that already pass after Area 1 are fine; confirm each is falsifiable by breaking its literal once.
-- [ ] **[Green]** Fix whatever fails in `src/main/services/pmcc-ledger.ts` _(depends on: Area 5 Red ✓)_.
+- [x] **[Green]** Fix whatever fails in `src/main/services/pmcc-ledger.ts` _(depends on: Area 5 Red ✓)_.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 6 — Timeline: settled assigned row, exercised LEAPS row, share cover filtered
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-timeline.test.ts`, `src/main/core/pmcc-timeline.property.test.ts`, `src/main/services/pmcc-timeline.test.ts` and `src/renderer/src/lib/pmcc-timeline-rows.test.ts` _(depends on: Area 1 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-timeline.test.ts`, `src/main/core/pmcc-timeline.property.test.ts`, `src/main/services/pmcc-timeline.test.ts` and `src/renderer/src/lib/pmcc-timeline-rows.test.ts` _(depends on: Area 1 Green ✓)_.
   - Test cases (full list in `plan.md` Area 6 Red):
     - Assigned `END` row `cover: null` (closing) and `{ debit, 3.4000, 340.0000 }` (cover-and-keep); cycle 9 net `{ debit, 1.4500, 145.0000 }`.
     - `ASSIGNMENT_COVER` yields no event and no `UNKNOWN`; `LEAPS_EXERCISED` yields `CLOSE` with `disposal 'EXERCISED'`, price `85.0000`.
@@ -130,9 +130,9 @@ Shared files to watch when areas run in parallel:
     - `rowAmounts`: `— (assigned)` / `delivered at $118.00`; `cover debit $3.40` / `−$340.00`; `cover credit $0.50` / `+$50.00`. `leapsEventLabel`: `Exercised` / `Sold to close`.
   - Property cases: ledger oracle with assigned covers; exercise invariance; no `UNKNOWN` row for a PMCC role.
   - Run the four files. Every new test must fail.
-- [ ] **[Green]** Implement in `src/main/core/pmcc-timeline-types.ts`, `src/main/core/pmcc-timeline.ts`, `src/main/services/pmcc-timeline.ts`, `src/renderer/src/lib/pmcc-timeline-rows.ts`; update `e2e/pmcc-leg-timeline.spec.ts:286` to `['— (assigned)', 'delivered at $118.00']` _(depends on: Area 6 Red ✓)_.
+- [x] **[Green]** Implement in `src/main/core/pmcc-timeline-types.ts`, `src/main/core/pmcc-timeline.ts`, `src/main/services/pmcc-timeline.ts`, `src/renderer/src/lib/pmcc-timeline-rows.ts`; update `e2e/pmcc-leg-timeline.spec.ts:286` to `['— (assigned)', 'delivered at $118.00']` _(depends on: Area 6 Red ✓)_.
   - Run the same tests; all must pass. `grep -r "settlement recorded by US-111" src e2e` returns nothing.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 6 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 6 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: name the silent-leg filter (`isTimelineSilentLeg`).
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -144,7 +144,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 4 — Core engine: `assignPmccShort`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/lifecycle.test.ts` and `src/main/core/lifecycle.property.test.ts` _(depends on: Area 3 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/core/lifecycle.test.ts` and `src/main/core/lifecycle.property.test.ts` _(depends on: Area 3 Green ✓)_.
   - Test cases (full list in `plan.md` Area 4 Red):
     - Outcomes for the three settlements (`PMCC_CLOSED` / `2027-08-20`, `2027-08-23`; `PMCC_OPEN` / `2027-08-23`).
     - `openShort: null` → `__root__` / `no_open_short_call` / `This PMCC has no open short call to assign.`
@@ -152,16 +152,16 @@ Shared files to watch when areas run in parallel:
     - Each rule surfaces as the thrown error.
   - Property cases: throws exactly when the rule list is non-empty, with its first issue; outcome equals the map and `pmccClosingDate`.
   - Run `pnpm test src/main/core/lifecycle.test.ts src/main/core/lifecycle.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `assignPmccShort` in `src/main/core/lifecycle.ts` _(depends on: Area 4 Red ✓)_.
+- [x] **[Green]** Implement `assignPmccShort` in `src/main/core/lifecycle.ts` _(depends on: Area 4 Red ✓)_.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` on `src/main/core/lifecycle.ts` _(depends on: Area 4 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on `src/main/core/lifecycle.ts` _(depends on: Area 4 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
   - Run `pnpm test:mutation --mutate src/main/core/lifecycle.ts`. No surviving, reproducible, non-equivalent mutant in `assignPmccShort`.
 
 ### Area 10 — Renderer: assignment view helpers
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-assignment-view.test.ts` _(depends on: Areas 2 and 3 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-assignment-view.test.ts` _(depends on: Areas 2 and 3 Green ✓)_.
   - Test cases (full list in `plan.md` Area 10 Red):
     - Assigned card (title, delivery line, sold, held `28 days` / `19 days`).
     - LEAPS card (`151 DTE` at 2027-08-23, `150 DTE` at 2027-08-24, mid with bid × ask, `intrinsic $36.40 · extrinsic $0.80`; no mark → `—`).
@@ -169,10 +169,10 @@ Shared files to watch when areas run in parallel:
     - `preselectedSettlement` (four cases) and the `better than exercising by $80.00 — …` note.
     - The exercise, sell-and-cover, cover-and-keep and loss result strings exactly as the AC quotes them; fees line; `null` with a missing price.
   - Run `pnpm test src/renderer/src/lib/pmcc-assignment-view.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/renderer/src/lib/pmcc-assignment-view.ts` _(depends on: Area 10 Red ✓)_.
+- [x] **[Green]** Implement `src/renderer/src/lib/pmcc-assignment-view.ts` _(depends on: Area 10 Red ✓)_.
   - Formatting only; every figure from the core functions.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 10 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 10 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: share the LEAPS card builder with `closePmccLeapsCard`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -183,7 +183,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 7 — Service: `assignPmccShortPosition`
 
-- [ ] **[Red]** Write failing tests in `src/main/services/assign-pmcc-short-position.test.ts` _(depends on: Areas 2, 4 and 5 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/services/assign-pmcc-short-position.test.ts` _(depends on: Areas 2, 4 and 5 Green ✓)_.
   - Test cases (full list in `plan.md` Area 7 Red):
     - Exercise: two legs, closed `2027-08-20`, snapshot `PMCC_ASSIGNMENT_CLOSED` / `6.5500` / `2645.0000`.
     - Sell and cover: three legs, closed `2027-08-23`, `final_pnl '2725.0000'` and not `'2645.0000'`.
@@ -194,10 +194,10 @@ Shared files to watch when areas run in parallel:
     - Storage failure for each settlement rolls back everything; basis `6.5500`.
     - INFO `pmcc_assignment_recorded`.
   - Run `pnpm test src/main/services/assign-pmcc-short-position.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/main/services/assign-pmcc-short-position.ts` and the schemas in `src/main/schemas.ts` _(depends on: Area 7 Red ✓)_.
+- [x] **[Green]** Implement `src/main/services/assign-pmcc-short-position.ts` and the schemas in `src/main/schemas.ts` _(depends on: Area 7 Red ✓)_.
   - Steps per `plan.md` Area 7 Green; one `db.transaction`, `appendPmccSnapshot` last.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: move leg builders to `pmcc-assignment-legs.ts` if the service passes ~150 lines.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -208,12 +208,12 @@ Shared files to watch when areas run in parallel:
 
 ### Area 8 — IPC: `positions:assign-pmcc-short` and preload
 
-- [ ] **[Red]** Write failing tests in `src/main/ipc/positions.test.ts` _(depends on: Area 7 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/ipc/positions.test.ts` _(depends on: Area 7 Green ✓)_.
   - Test cases (full list in `plan.md` Area 8 Red): success envelope; unknown settlement; missing sale price; engine rejection envelope with the AC message; `today` from the fake clock; `internal_error`.
   - Run `pnpm test src/main/ipc/positions.test.ts`. Every new test must fail.
-- [ ] **[Green]** Register the handler in `src/main/ipc/positions.ts`; add `assignPmccShort` to `src/preload/index.ts` and `src/preload/index.d.ts` _(depends on: Area 8 Red ✓)_.
+- [x] **[Green]** Register the handler in `src/main/ipc/positions.ts`; add `assignPmccShort` to `src/preload/index.ts` and `src/preload/index.d.ts` _(depends on: Area 8 Red ✓)_.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
@@ -223,12 +223,12 @@ Shared files to watch when areas run in parallel:
 
 ### Area 9 — Renderer: API adapter, mutation hook, form schema, LEAPS quote hook
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/schemas/assign-pmcc-short.test.ts`, `src/renderer/src/hooks/useAssignPmccShort.test.ts` and `src/renderer/src/hooks/useLeapsSnapshot.test.ts` _(depends on: Areas 3 and 8 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/schemas/assign-pmcc-short.test.ts`, `src/renderer/src/hooks/useAssignPmccShort.test.ts` and `src/renderer/src/hooks/useLeapsSnapshot.test.ts` _(depends on: Areas 3 and 8 Green ✓)_.
   - Test cases (full list in `plan.md` Area 9 Red): six outline messages on their fields; valid per settlement; payload per settlement as numbers; switching settlement drops the other's errors; untyped price keeps the form invalid without a message; hook invalidations and `ok: false` passthrough; `useLeapsSnapshot` symbol lookup.
   - Run the three files. Every new test must fail.
-- [ ] **[Green]** Implement `src/renderer/src/api/positions.ts` (adapter), `useAssignPmccShort.ts`, `useLeapsSnapshot.ts` (extracted from `ClosePmccSheet.tsx`, which now imports it), `schemas/assign-pmcc-short.ts` _(depends on: Area 9 Red ✓)_.
+- [x] **[Green]** Implement `src/renderer/src/api/positions.ts` (adapter), `useAssignPmccShort.ts`, `useLeapsSnapshot.ts` (extracted from `ClosePmccSheet.tsx`, which now imports it), `schemas/assign-pmcc-short.ts` _(depends on: Area 9 Red ✓)_.
   - Run the same tests and `pnpm test src/renderer/src/components/ClosePmcc`; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 9 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 9 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
@@ -238,13 +238,13 @@ Shared files to watch when areas run in parallel:
 
 ### Area 11 — Renderer: Record Assignment sheet
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/components/RecordPmccAssignment*.test.tsx` _(depends on: Areas 9 and 10 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/components/RecordPmccAssignment*.test.tsx` _(depends on: Areas 9 and 10 Green ✓)_.
   - Test cases (full list in `plan.md` Area 11 Red): header copy; three radios with sell-and-cover checked; input swap by settlement; defaults (37.20, 121.40, settlement follows an untouched assignment date); outline messages disable confirm; 1/2 exercise error beside the group and re-enabled on switch; `Recording…`; save-failed message with entries preserved; both success views.
   - Run `pnpm test src/renderer/src/components/RecordPmccAssignment`. Every new test must fail.
-- [ ] **[Green]** Implement `RecordPmccAssignmentSheet.tsx`, `RecordPmccAssignmentForm.tsx`, `RecordPmccAssignmentResultCard.tsx`, `RecordPmccAssignmentSuccess.tsx` _(depends on: Area 11 Red ✓)_.
+- [x] **[Green]** Implement `RecordPmccAssignmentSheet.tsx`, `RecordPmccAssignmentForm.tsx`, `RecordPmccAssignmentResultCard.tsx`, `RecordPmccAssignmentSuccess.tsx` _(depends on: Area 11 Red ✓)_.
   - 460 px `PmccRollSheetDialog`; test ids and input ids per `plan.md` Area 11 Green.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 11 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: keep each component under ~150 lines.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -255,13 +255,13 @@ Shared files to watch when areas run in parallel:
 
 ### Area 12 — Header action and page wiring
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, the `usePmccSheets` test and `src/renderer/src/pages/PositionDetailPage.test.tsx` _(depends on: Area 11 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/components/PositionDetailActions.test.tsx`, the `usePmccSheets` test and `src/renderer/src/pages/PositionDetailPage.test.tsx` _(depends on: Area 11 Green ✓)_.
   - Test cases (full list in `plan.md` Area 12 Red): button with an open short and with an expired unrecorded short; absent for LEAPS-only, closed PMCC and wheels; wheel `record-assignment-btn` unchanged; opens the sheet; context survives the refetch; `Sell the next short call →` opens the sell sheet.
   - Run the three files. Every new test must fail.
-- [ ] **[Green]** Implement in `PositionDetailActions.tsx`, `usePmccSheets.ts`, `PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_.
+- [x] **[Green]** Implement in `PositionDetailActions.tsx`, `usePmccSheets.ts`, `PositionDetailPage.tsx` _(depends on: Area 12 Red ✓)_.
   - Comment that US-118's `pmccActionsFor` absorbs `record-pmcc-assignment-btn`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 12 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 12 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
@@ -273,7 +273,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 13 — E2E Tests
 
-- [ ] **[Red]** Write failing e2e tests in `e2e/pmcc-assignment.spec.ts`, `e2e/pmcc-assignment-helpers.ts`, `e2e/pmcc-timeline-helpers.ts` and `e2e/pmcc-assignment-risk-alert.spec.ts` _(depends on: all Green tasks ✓)_.
+- [x] **[Red]** Write failing e2e tests in `e2e/pmcc-assignment.spec.ts`, `e2e/pmcc-assignment-helpers.ts`, `e2e/pmcc-timeline-helpers.ts` and `e2e/pmcc-assignment-risk-alert.spec.ts` _(depends on: all Green tasks ✓)_.
   - Run `pnpm rebuild:electron` first.
   - Helpers: `launchAssignment({ fakeNow, quotes })` (default `2027-08-24T16:00:00Z`); quote presets `XYZ_ASSIGNED` and `DGL_LOSS`; sheet locators and input helpers; `dbRows`. In `pmcc-timeline-helpers.ts`: `VARIANTS.twoShortContracts`, `DGL_LOSS_PMCC`.
   - One `it()` per scenario or outline row. Names mirror the AC; assertions are the literals in `plan.md` Area 13.
@@ -294,10 +294,10 @@ Shared files to watch when areas run in parallel:
     - AC-18: The wheel is unchanged → `it('The wheel is unchanged')`
     - John's comment → in `pmcc-assignment-risk-alert.spec.ts`: `it('Alert resolves when the assignment is recorded and the LEAPS is kept')`, `it('Alert resolves when the assignment closes the position')`.
   - Run `pnpm test:e2e e2e/pmcc-assignment.spec.ts e2e/pmcc-assignment-risk-alert.spec.ts`. Every new test must fail for the right reason. Because Layers 1–8 are complete, a test that already passes must be shown falsifiable: break its fixture or expected literal once and confirm it fails.
-- [ ] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
+- [x] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
   - A failure means an earlier area is incomplete. Fix it there, not in the spec.
   - Run `pnpm test:e2e`. All tests must pass, including `pmcc-leg-timeline` (updated assigned row), `pmcc-cost-basis`, `pmcc-close-position`, `pmcc-retire-short-call`, `pmcc-sell-short`, `pmcc-position-card`, `csp-flow` and `call-away`.
-- [ ] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Keep the variants as patches over US-109's Background literal.
 
@@ -305,17 +305,17 @@ Shared files to watch when areas run in parallel:
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for the right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason:
+- [x] All Red tasks complete (tests written and failing for the right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason:
   - Area 1: vocabulary only;
   - Area 5: covered by Area 6's timeline oracle;
   - Areas 2, 3, 4 and 6: properties named in `plan.md`.
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint and typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in `settlePmccAssignment`, `pmccAssignmentIssues`, `pmccClosingDate`, `assignPmccShort` or the timeline's `cover` / `disposal` code
-- [ ] E2E tests cover every AC: 23 tests for 13 scenarios (the outline as 6, failed save as 3, reconciliation and success as 2 each, plus the header-placement test), and the two alert-resolution tests from John's comment
-- [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
-- [ ] `/update-spec us-111` run before the plan directory is removed. It must cover:
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint and typecheck clean)
+- [x] No reproducible, non-equivalent surviving mutant in `settlePmccAssignment`, `pmccAssignmentIssues`, `pmccClosingDate`, `assignPmccShort` or the timeline's `cover` / `disposal` code
+- [x] E2E tests cover every AC: 23 tests for 13 scenarios (the outline as 6, failed save as 3, reconciliation and success as 2 each, plus the header-placement test), and the two alert-resolution tests from John's comment
+- [x] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
+- [x] `/update-spec us-111` run before the plan directory is removed. It must cover:
   - the two settlement roles in `pmcc-contributions-by-role-and-action` and `pmcc-phase-and-leg-role-names`;
   - the assignment triggers and the cover-on-the-assigned-leg rule in `docs/spec/domain/wheel-lifecycle.md`;
-  - the answers to research Open Questions 1, 2, 6 and 13 once John decides.
+  - the answers to research Open Questions 1, 2, 6 and 13 once John decides (not yet: the build took the defaults the PR lists).
