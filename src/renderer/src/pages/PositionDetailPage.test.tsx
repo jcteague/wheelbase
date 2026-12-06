@@ -1371,7 +1371,8 @@ const PMCC_DETAIL: PositionDetail = {
   pmccLedger: PMCC_LEDGER,
   pmccOpenLegs: OPEN_LEGS,
   pmccShortRetiredOn: null,
-  pmccTimeline: null
+  // [US-118] An open PMCC has a timeline; valued before OPEN_SHORT's 2026-11-20 expiration.
+  pmccTimeline: { ...XYZ_TIMELINE, valuationDate: '2026-11-13' }
 }
 
 function mockPmccDetail(detail: PositionDetail): void {
@@ -1713,16 +1714,18 @@ const closeEarlySheet = (): HTMLElement | null =>
   screen.queryByRole('dialog', { name: 'Close Short Early' })
 
 describe('PositionDetailPage — retire the short call', () => {
+  // [US-118] Once the expiration has passed, Record Expiration replaces Close Short Early.
   it.each([
     ['2027-08-19', false],
     ['2027-08-20', false],
     ['2027-08-21', true]
   ])(
     'valued %s against the 2027-08-20 expiration, Record Expiration shown: %s',
-    (valuationDate, shown) => {
+    (valuationDate, expired) => {
       renderPmcc(shortOpenOn(valuationDate))
-      expect(screen.getByRole('button', { name: 'Close Short Early →' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Record Expiration →' }) !== null).toBe(shown)
+      expect(screen.getByRole('button', { name: 'Roll LEAPS →' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Record Expiration →' }) !== null).toBe(expired)
+      expect(screen.queryByRole('button', { name: 'Close Short Early →' }) !== null).toBe(!expired)
     }
   )
 
@@ -1755,11 +1758,11 @@ describe('PositionDetailPage — retire the short call', () => {
   })
 
   it.each([
-    ['close expiration sheet', 'Record Expiration →', expirationSheet],
-    ['close close-early sheet', 'Close Short Early →', closeEarlySheet]
-  ])('"%s" closes the sheet', async (closeLabel, openLabel, sheet) => {
+    ['close expiration sheet', 'Record Expiration →', expirationSheet, SHORT_EXPIRED_DETAIL],
+    ['close close-early sheet', 'Close Short Early →', closeEarlySheet, shortOpenOn('2027-08-13')]
+  ])('"%s" closes the sheet', async (closeLabel, openLabel, sheet, detail) => {
     const user = userEvent.setup()
-    renderPmcc(SHORT_EXPIRED_DETAIL)
+    renderPmcc(detail)
     await user.click(screen.getByRole('button', { name: openLabel }))
     expect(sheet()).toBeInTheDocument()
 
@@ -1768,32 +1771,54 @@ describe('PositionDetailPage — retire the short call', () => {
     expect(sheet()).not.toBeInTheDocument()
   })
 
-  it('opening one sheet closes any other: one retire or roll sheet at a time', async () => {
+  // [US-118] No one state offers all three retire and roll actions: an open short rolls or
+  // closes early, an expired one records its expiration.
+  it("opening one sheet closes any other: an open short's retire and roll sheets", async () => {
     const user = userEvent.setup()
-    renderPmcc(SHORT_EXPIRED_DETAIL)
+    renderPmcc(shortOpenOn('2027-08-13'))
 
-    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
     await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
-    expect(closeEarlySheet()).toBeInTheDocument()
-    expect(expirationSheet()).not.toBeInTheDocument()
-
     await user.click(screen.getByRole('button', { name: 'Roll Short Call →' }))
     expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
     expect(closeEarlySheet()).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
-    expect(expirationSheet()).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
+    expect(closeEarlySheet()).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Roll Short Call' })).not.toBeInTheDocument()
   })
 
+  it("opening one sheet closes any other: an expired short's expiration and Roll LEAPS sheets", async () => {
+    const user = userEvent.setup()
+    renderPmcc(SHORT_EXPIRED_DETAIL)
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    await user.click(screen.getByRole('button', { name: 'Roll LEAPS →' }))
+    expect(screen.getByRole('dialog', { name: 'Roll LEAPS' })).toBeInTheDocument()
+    expect(expirationSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    expect(expirationSheet()).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Roll LEAPS' })).not.toBeInTheDocument()
+  })
+
   it.each([
-    ['Record Expiration →', 'sell next short from expiration', expirationSheet],
-    ['Close Short Early →', 'sell next short from close', closeEarlySheet]
+    [
+      'Record Expiration →',
+      'sell next short from expiration',
+      expirationSheet,
+      SHORT_EXPIRED_DETAIL
+    ],
+    [
+      'Close Short Early →',
+      'sell next short from close',
+      closeEarlySheet,
+      shortOpenOn('2027-08-13')
+    ]
   ])(
     'the %s sheet outlives its retired short, and Sell the next short call opens Sell Short Call',
-    async (openLabel, sellLabel, sheet) => {
+    async (openLabel, sellLabel, sheet, detail) => {
       const user = userEvent.setup()
-      const { rerender } = renderPmcc(SHORT_EXPIRED_DETAIL)
+      const { rerender } = renderPmcc(detail)
       await user.click(screen.getByRole('button', { name: openLabel }))
 
       // The recorded retirement refetches the position: the short is gone.
@@ -2003,9 +2028,10 @@ describe('PositionDetailPage — Record Assignment', () => {
     expect(detail).not.toHaveStyle({ filter: 'blur(1.5px)' })
   })
 
+  // [US-118] Rolling needs the short still open: valued on its expiration day, not after.
   it('opening it closes an open Roll Short Call sheet', async () => {
     const user = userEvent.setup()
-    renderPmcc(TO_ASSIGN_DETAIL)
+    renderPmcc(shortOpenOn('2027-08-20'))
     await user.click(screen.getByTestId('roll-pmcc-short-btn'))
     expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
 

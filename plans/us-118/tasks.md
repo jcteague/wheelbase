@@ -199,7 +199,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 8 — Renderer: header action buttons
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-action-buttons.test.ts` and `src/renderer/src/components/PositionDetailActions.test.tsx` _(depends on: Area 4 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-action-buttons.test.ts` and `src/renderer/src/components/PositionDetailActions.test.tsx` _(depends on: Area 4 Green ✓)_.
   - Test cases (full list in `plan.md` Area 8 Red):
     - a missing handler drops its button;
     - the three AC label sequences, in order;
@@ -210,9 +210,9 @@ Shared files to watch when areas run in parallel:
     - the wheel renders are unchanged.
   - Property cases: none. This is a lookup table; the logic is property-tested in Area 4.
   - Run `pnpm test src/renderer/src/lib/pmcc-action-buttons.test.ts src/renderer/src/components/PositionDetailActions.test.tsx`. Every new test must fail.
-- [ ] **[Green]** Implement `PMCC_ACTION_BUTTONS` and `pmccButtons`. Replace `PositionDetailActions`' inline PMCC JSX and its six handler props with `pmccShort` and `pmccHandlers` _(depends on: Area 8 Red ✓)_.
+- [x] **[Green]** Implement `PMCC_ACTION_BUTTONS` and `pmccButtons`. Replace `PositionDetailActions`' inline PMCC JSX and its six handler props with `pmccShort` and `pmccHandlers` _(depends on: Area 8 Red ✓)_.
   - Run the same tests; all must pass. `pnpm typecheck` flags `PositionDetailPage`; Area 10 wires it. Until then, pass the existing handlers through a temporary map so the page compiles.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 8 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: remove the now-unused props.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -223,7 +223,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 7 — Renderer: `lib/pmcc-cockpit-display.ts`
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-cockpit-display.test.ts` _(depends on: Area 3 Green ✓, Area 5 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-cockpit-display.test.ts` _(depends on: Area 3 Green ✓, Area 5 Green ✓)_.
   - Test cases (full list in `plan.md` Area 7 Red):
     - Background lanes, facts `Cycle 9 · $118.00 · 7d` / `$85.00 · 161d · Δ 0.82`, `heroTone` gold, and the P&L line `+271.0% of basis · cost basis $6.55 / share`.
     - The four Background guardrails, exactly as `data-model.md` § 5.3 gives them.
@@ -239,10 +239,10 @@ Shared files to watch when areas run in parallel:
     - Profit-target override 90 → MANAGEMENT WINDOW.
   - Property cases: none. This is a composition over property-tested engines (stated in `plan.md` Area 7).
   - Run `pnpm test src/renderer/src/lib/pmcc-cockpit-display.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `derivePmccCockpit` _(depends on: Area 7 Red ✓)_.
+- [x] **[Green]** Implement `derivePmccCockpit` _(depends on: Area 7 Red ✓)_.
   - DTE comes from `pmccTimeline.valuationDate`. Live figures come from `pmccLedger` and `pmccTimeline`, never `costBasisSnapshot` (research ADR; US-126).
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 7 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: split the guardrail builders into `lib/pmcc-guardrails.ts`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
