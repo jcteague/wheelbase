@@ -160,6 +160,8 @@ export const VARIANTS = {
   },
   /** $1.00 on the LEAPS purchase and on cycle 1's sell to open. */
   fees: { patch: { leapsOpen: { fees: '1.0000' }, c1Sell: { fees: '1.0000' } } },
+  /** [US-111] Cycle 9 sold as two contracts against the one LEAPS: an exercise cannot deliver. */
+  twoShortContracts: { patch: { c9Sell: { contracts: 2 } } },
   /** [US-115] LEAPS-only: cycle 8 expired 2027-07-16 and no ninth short call was sold. */
   withoutCycle9: { patch: { c9Sell: null } },
   /** [US-119] Cut the day before cycle 8's expiry is recorded: its $112 short still open and no
@@ -216,6 +218,17 @@ export async function seedXyz(page: Page, variant: Variant = VARIANTS.background
 export const LEAPS_ONLY: SeedPayload = {
   ticker: 'LNLY',
   legs: [leg('LEAPS_OPEN', 'BUY', '95.0000', '2028-06-16', '19.8000', '2027-06-01')]
+}
+
+/** [US-111] A diagonal assigned at a loss: the $80 · 2028-01-21 LEAPS bought 2027-01-04 at
+ *  $21.20 and the $99 · 2027-08-20 short sold 2027-07-23 at $1.55. Basis $19.65, effective share
+ *  cost $99.65, above the $99 strike the shares are delivered at. */
+export const DGL_LOSS_PMCC: SeedPayload = {
+  ticker: 'DGL',
+  legs: [
+    leg('LEAPS_OPEN', 'BUY', '80.0000', '2028-01-21', '21.2000', '2027-01-04'),
+    sell('99.0000', '2027-08-20', '1.5500', '2027-07-23')
+  ]
 }
 
 /** An imported PMCC whose $120 short (2027-10-16) outlasts its $90 · 2027-09-17 LEAPS. */
