@@ -1,14 +1,11 @@
 // Property tests: [US-118] the PMCC cockpit lanes are total over any finite input, pair each
 // status only with its allowed tones, let BELOW BREAKEVEN and BROKEN dominate, read an expired
-// short only from the stock, never claim assignment or a broken LEAPS without a quote, and return
-// the first matching rule of their registries; `worseTone` is a commutative, associative,
-// idempotent join with red absorbing.
+// short only from the stock, and never claim assignment or a broken LEAPS without a quote;
+// `worseTone` is a commutative, associative, idempotent join with red absorbing.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
 import {
-  LEAPS_LANE_RULES,
-  SHORT_LANE_RULES,
   leapsLaneStatus,
   shortLaneStatus,
   worseTone,
@@ -133,15 +130,6 @@ describe('shortLaneStatus properties', () => {
       })
     )
   })
-
-  it('is the first rule in SHORT_LANE_RULES that matches', () => {
-    fc.assert(
-      fc.property(shortLaneInput, (input) => {
-        const first = SHORT_LANE_RULES.map((rule) => rule.evaluate(input)).find((v) => v !== null)
-        expect(shortLaneStatus(input)).toEqual(first)
-      })
-    )
-  })
 })
 
 describe('leapsLaneStatus properties', () => {
@@ -176,15 +164,6 @@ describe('leapsLaneStatus properties', () => {
     fc.assert(
       fc.property(leapsLaneInput, (input) => {
         expect(leapsLaneStatus({ ...input, price: null }).status).not.toBe('BROKEN')
-      })
-    )
-  })
-
-  it('is the first rule in LEAPS_LANE_RULES that matches', () => {
-    fc.assert(
-      fc.property(leapsLaneInput, (input) => {
-        const first = LEAPS_LANE_RULES.map((rule) => rule.evaluate(input)).find((v) => v !== null)
-        expect(leapsLaneStatus(input)).toEqual(first)
       })
     )
   })

@@ -15,17 +15,25 @@ const SLUG: Record<GuardrailCell['label'], string> = {
 
 const METER_FILL: Record<MeterTone, string> = { green: 'bg-wb-green', gold: 'bg-wb-gold' }
 
-/** The recovered share of the LEAPS cost, as a percent to one decimal; the bar stops at full. */
-function Meter({ fraction, tone }: NonNullable<GuardrailCell['meter']>): React.JSX.Element {
-  const percent = (fraction * 100).toFixed(1)
+type MeterProps = NonNullable<GuardrailCell['meter']> & {
+  /** The cell's displayed percent (`70.9%`): the meter reads it, so the two never disagree. */
+  value: string
+}
+
+/**
+ * The recovered share of the LEAPS cost. Its accessible value is the cell's own figure, which
+ * can run past 100%; only the bar stops at full, drawn from the clamped fraction.
+ */
+function Meter({ fraction, tone, value }: MeterProps): React.JSX.Element {
+  const percent = Number.parseFloat(value)
   return (
     <div
       role="meter"
       aria-label="Premium recovered"
-      aria-valuenow={Number(percent)}
+      aria-valuenow={percent}
       aria-valuemin={0}
-      aria-valuemax={Math.max(100, Number(percent))}
-      aria-valuetext={`${percent}%`}
+      aria-valuemax={Math.max(100, percent)}
+      aria-valuetext={value}
       data-tone={tone}
       className="h-[3px] w-full rounded bg-wb-bg-elevated"
     >
@@ -59,7 +67,7 @@ export function PmccGuardrails({ cells }: PmccGuardrailsProps): React.JSX.Elemen
             <span className={`font-wb-mono text-sm font-semibold ${GUARDRAIL_VALUE_TONE[tone]}`}>
               {value}
             </span>
-            {meter && <Meter fraction={meter.fraction} tone={meter.tone} />}
+            {meter && <Meter fraction={meter.fraction} tone={meter.tone} value={value} />}
             <span className={`font-wb-mono text-[10px] ${GUARDRAIL_SUB_TONE[tone]}`}>{sub}</span>
           </div>
         ))}
