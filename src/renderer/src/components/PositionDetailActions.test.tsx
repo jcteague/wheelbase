@@ -22,7 +22,8 @@ const BASE_PROPS = {
   onSellPmccShort: vi.fn(),
   onClosePmccShortEarly: vi.fn(),
   onRecordPmccExpiration: vi.fn(),
-  onClosePmcc: vi.fn()
+  onClosePmcc: vi.fn(),
+  onRecordPmccAssignment: vi.fn()
 }
 
 const LEAPS_ONLY = { leapsContracts: 1, shortContracts: [] }
@@ -54,6 +55,7 @@ beforeEach(() => {
   BASE_PROPS.onClosePmccShortEarly.mockReset()
   BASE_PROPS.onRecordPmccExpiration.mockReset()
   BASE_PROPS.onClosePmcc.mockReset()
+  BASE_PROPS.onRecordPmccAssignment.mockReset()
 })
 
 it('renders "Close CC Early →" button when phase=CC_OPEN', () => {
@@ -213,6 +215,7 @@ describe('PMCC roll short call action', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Roll Short Call →',
       'Close Short Early →',
+      'Record Assignment →',
       'Roll LEAPS →'
     ])
     WHEEL_TEST_IDS.forEach((testId) => expect(screen.queryByTestId(testId)).not.toBeInTheDocument())
@@ -266,6 +269,7 @@ describe('PMCC roll LEAPS action', () => {
     expect(screen.getAllByRole('button').map((b) => b.dataset.testid)).toEqual([
       'roll-pmcc-short-btn',
       'close-pmcc-short-early-btn',
+      'record-pmcc-assignment-btn',
       'roll-pmcc-leaps-btn'
     ])
     expect(screen.getByTestId('roll-pmcc-leaps-btn')).toHaveTextContent('Roll LEAPS →')
@@ -441,6 +445,7 @@ describe('PMCC retire short call actions', () => {
       'Record Expiration →',
       'Roll Short Call →',
       'Close Short Early →',
+      'Record Assignment →',
       'Roll LEAPS →'
     ])
     expect(screen.getByRole('button', { name: 'Record Expiration →' })).toHaveAttribute(
@@ -651,5 +656,109 @@ describe('PMCC close position action', () => {
     )
     expect(screen.queryByTestId('close-pmcc-btn')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('button').map((b) => b.dataset.testid)).toEqual(testIds)
+  })
+})
+
+// [US-111] Record the assignment of the open short call: offered whenever a short call is open
+describe('PMCC record assignment action', () => {
+  it('an open short offers "Record Assignment →" right after "Close Short Early →"', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Record Assignment →' })).toHaveAttribute(
+      'data-testid',
+      'record-pmcc-assignment-btn'
+    )
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Roll Short Call →',
+      'Close Short Early →',
+      'Record Assignment →',
+      'Roll LEAPS →'
+    ])
+  })
+
+  it('an expired, unrecorded short offers it beside "Record Expiration →"', () => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    expect(screen.getByTestId('record-pmcc-expiration-btn')).toHaveTextContent(
+      'Record Expiration →'
+    )
+    expect(screen.getByTestId('record-pmcc-assignment-btn')).toHaveTextContent(
+      'Record Assignment →'
+    )
+  })
+
+  it('calls onRecordPmccAssignment, and no other handler, when it is clicked', async () => {
+    const user = userEvent.setup()
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase="PMCC_OPEN"
+        pmccCoverage={ONE_SHORT}
+        pmccShortExpired
+      />
+    )
+    await user.click(screen.getByTestId('record-pmcc-assignment-btn'))
+    expect(BASE_PROPS.onRecordPmccAssignment).toHaveBeenCalledOnce()
+    expect(BASE_PROPS.onRecordAssignment).not.toHaveBeenCalled()
+    expect(BASE_PROPS.onRecordPmccExpiration).not.toHaveBeenCalled()
+    expect(BASE_PROPS.onClosePmccShortEarly).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a LEAPS-only open PMCC', 'PMCC_OPEN', LEAPS_ONLY],
+    ['an open PMCC with no open LEAPS', 'PMCC_OPEN', null],
+    ['a closed PMCC with its last short still set', 'PMCC_CLOSED', ONE_SHORT]
+  ] as const)('%s offers no "Record Assignment →"', (_case, phase, coverage) => {
+    render(
+      <PositionDetailActions
+        {...BASE_PROPS}
+        strategyType="PMCC"
+        phase={phase}
+        pmccCoverage={coverage}
+        pmccShortExpired
+      />
+    )
+    expect(screen.queryByTestId('record-pmcc-assignment-btn')).not.toBeInTheDocument()
+  })
+
+  it.each(['CSP_OPEN', 'HOLDING_SHARES', 'CC_OPEN', 'WHEEL_COMPLETE'] as const)(
+    'a WHEEL in %s offers no PMCC assignment',
+    (phase) => {
+      render(
+        <PositionDetailActions
+          {...BASE_PROPS}
+          strategyType="WHEEL"
+          phase={phase}
+          pmccCoverage={ONE_SHORT}
+          ccExpired
+          pmccShortExpired
+        />
+      )
+      expect(screen.queryByTestId('record-pmcc-assignment-btn')).not.toBeInTheDocument()
+    }
+  )
+
+  it("the wheel's CSP_OPEN keeps its own record-assignment-btn, wired to onRecordAssignment", async () => {
+    const user = userEvent.setup()
+    render(<PositionDetailActions {...BASE_PROPS} phase="CSP_OPEN" />)
+    const button = screen.getByTestId('record-assignment-btn')
+    expect(button).toHaveTextContent('Record Assignment →')
+    await user.click(button)
+    expect(BASE_PROPS.onRecordAssignment).toHaveBeenCalledOnce()
+    expect(BASE_PROPS.onRecordPmccAssignment).not.toHaveBeenCalled()
   })
 })

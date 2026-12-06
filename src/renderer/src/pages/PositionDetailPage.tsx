@@ -9,6 +9,7 @@ import { ClosePmccShortEarlySheet } from '../components/ClosePmccShortEarlySheet
 import { ExpirationSheet } from '../components/ExpirationSheet'
 import { OpenCoveredCallSheet } from '../components/OpenCoveredCallSheet'
 import { PmccExpirationSheet } from '../components/PmccExpirationSheet'
+import { RecordPmccAssignmentSheet } from '../components/RecordPmccAssignmentSheet'
 import { RollCcSheet } from '../components/RollCcSheet'
 import { RollCspSheet } from '../components/RollCspSheet'
 import { PmccRollRecordedBanner } from '../components/PmccRollRecordedBanner'
@@ -135,7 +136,10 @@ export function PositionDetailPage(): React.JSX.Element {
     handleSellNextPmccShort,
     closePmccContext,
     handleClosePmcc,
-    handleCloseClosePmcc
+    handleCloseClosePmcc,
+    pmccAssignContext,
+    handleRecordPmccAssignment,
+    handleClosePmccAssign
   } = usePositionDetailSheets(data)
 
   if (isLoading) {
@@ -202,6 +206,7 @@ export function PositionDetailPage(): React.JSX.Element {
               onClosePmccShortEarly={handleClosePmccShortEarly}
               onRecordPmccExpiration={handleRecordPmccExpiration}
               onClosePmcc={handleClosePmcc}
+              onRecordPmccAssignment={handleRecordPmccAssignment}
             />
           }
         />
@@ -403,6 +408,16 @@ export function PositionDetailPage(): React.JSX.Element {
           underlyingPrice={underlyingPrice}
           today={closePmccContext.today}
           onClose={handleCloseClosePmcc}
+        />
+      )}
+      {/* [US-111] From the context captured at open, like Close Position: its success view
+          outlives the refetch; cover-and-keep's next step is the US-115 sell sheet. */}
+      {pmccAssignContext && (
+        <RecordPmccAssignmentSheet
+          context={pmccAssignContext}
+          underlyingPrice={underlyingPrice}
+          onClose={handleClosePmccAssign}
+          onSellNextShort={handleSellNextPmccShort}
         />
       )}
     </PageLayout>

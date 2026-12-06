@@ -26,6 +26,8 @@ type PositionDetailActionsProps = {
   onRecordPmccExpiration: () => void
   /** [US-120] `Close Position →`: sell the LEAPS and end the PMCC. */
   onClosePmcc: () => void
+  /** [US-111] `Record Assignment →`: the open short call was assigned. */
+  onRecordPmccAssignment: () => void
 }
 
 type ActionButtonProps = {
@@ -66,7 +68,8 @@ export function PositionDetailActions({
   onSellPmccShort,
   onClosePmccShortEarly,
   onRecordPmccExpiration,
-  onClosePmcc
+  onClosePmcc,
+  onRecordPmccAssignment
 }: PositionDetailActionsProps): React.JSX.Element {
   const openPmcc = strategyType === 'PMCC' && phase === 'PMCC_OPEN'
   const hasOpenLeaps = pmccCoverage !== null
@@ -108,6 +111,12 @@ export function PositionDetailActions({
                 testId="close-pmcc-short-early-btn"
                 label="Close Short Early →"
                 onClick={onClosePmccShortEarly}
+              />
+              {/* [US-111] Until US-118 lands; its `pmccActionsFor` absorbs this button. */}
+              <ActionButton
+                testId="record-pmcc-assignment-btn"
+                label="Record Assignment →"
+                onClick={onRecordPmccAssignment}
               />
             </>
           )}

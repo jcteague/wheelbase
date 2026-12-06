@@ -787,3 +787,133 @@ describe('usePositionDetailSheets — Close Position sheet', () => {
     expect(result.current.pmccRollRecorded).toBeNull()
   })
 })
+
+/** [US-111] What the Record Assignment sheet opens on for cycle 9's $118 · 2027-08-20 short. */
+const ASSIGN_CONTEXT = {
+  positionId: 'pos-1',
+  ticker: 'XYZ',
+  openShort: {
+    strike: '118.0000',
+    expiration: '2027-08-20',
+    fillDate: '2027-07-23',
+    contracts: 1,
+    pricePerShare: '1.9500'
+  },
+  leaps: { strike: '85.0000', expiration: '2028-01-21', contracts: 1 },
+  ledger: XYZ_LEDGER,
+  openCycle: { number: 9, openedOn: '2027-07-23', netPerShare: '1.9500', netTotal: '195.0000' },
+  lastTradeDate: '2027-07-23',
+  today: '2027-08-13'
+}
+
+/** The same PMCC as the exercise's refetch returns it: closed, its legs still set. */
+const PMCC_ASSIGNED_CLOSED: PositionDetail = {
+  ...PMCC_SHORT_OPEN,
+  position: {
+    ...PMCC_SHORT_OPEN.position,
+    phase: 'PMCC_CLOSED',
+    status: 'CLOSED',
+    closedDate: '2027-08-20'
+  }
+}
+
+// [US-111] The Record Assignment sheet shares the PMCC slot and keeps the context it opened with,
+// so its success view outlives the refetch that closes the position or drops the short.
+describe('usePositionDetailSheets — Record Assignment sheet', () => {
+  it('opens on the open short, the LEAPS, the ledger, cycle 9, the last trade and the valuation day', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+    expect(result.current.pmccAssignContext).toBeNull()
+
+    act(() => result.current.handleRecordPmccAssignment())
+
+    expect(result.current.pmccAssignContext).toEqual(ASSIGN_CONTEXT)
+    expect(result.current.overlayOpen).toBe(true)
+
+    act(() => result.current.handleClosePmccAssign())
+    expect(result.current.pmccAssignContext).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it('opens with no cycle when the timeline holds none for the open short', () => {
+    const result = hookFor({
+      ...PMCC_SHORT_OPEN,
+      pmccTimeline: { ...XYZ_TIMELINE, cycles: XYZ_TIMELINE.cycles.slice(0, 8) }
+    })
+
+    act(() => result.current.handleRecordPmccAssignment())
+
+    expect(result.current.pmccAssignContext).toEqual({ ...ASSIGN_CONTEXT, openCycle: null })
+  })
+
+  it.each([
+    ['no short call is open', PMCC_LEAPS_ONLY],
+    ['the PMCC has no timeline', { ...PMCC_SHORT_OPEN, pmccTimeline: null }],
+    [
+      'the ledger has no effective share cost',
+      { ...PMCC_SHORT_OPEN, pmccLedger: { ...XYZ_LEDGER, effectiveShareCost: null } }
+    ],
+    ['the PMCC is closed', PMCC_ASSIGNED_CLOSED],
+    ['the position is a wheel', CSP_DETAIL],
+    ['the position is still loading', undefined]
+  ])('stays closed when %s', (_case, data) => {
+    const result = hookFor(data)
+
+    act(() => result.current.handleRecordPmccAssignment())
+
+    expect(result.current.pmccAssignContext).toBeNull()
+    expect(result.current.overlayOpen).toBe(false)
+  })
+
+  it.each([
+    ['closed by the exercise', PMCC_ASSIGNED_CLOSED],
+    ['left holding only the LEAPS by cover-and-keep', PMCC_LEAPS_ONLY]
+  ])('keeps the context it opened with once the refetched position is %s', (_case, data) => {
+    const { result, rerender } = renderHook(({ data }) => usePositionDetailSheets(data), {
+      initialProps: { data: PMCC_SHORT_OPEN }
+    })
+    act(() => result.current.handleRecordPmccAssignment())
+
+    rerender({ data })
+
+    expect(result.current.pmccAssignContext).toEqual(ASSIGN_CONTEXT)
+  })
+
+  it.each([
+    ['handleRollPmccShort', 'rollPmccShortOpen'],
+    ['handleRollPmccLeaps', 'rollPmccLeapsOpen']
+  ] as const)('%s and the Record Assignment sheet replace each other in the slot', (open, flag) => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current[open]())
+    act(() => result.current.handleRecordPmccAssignment())
+    expect(result.current[flag]).toBe(false)
+    expect(result.current.pmccAssignContext).toEqual(ASSIGN_CONTEXT)
+
+    act(() => result.current[open]())
+    expect(result.current[flag]).toBe(true)
+    expect(result.current.pmccAssignContext).toBeNull()
+  })
+
+  it('opening it clears a recorded roll banner', () => {
+    const result = hookFor(PMCC_SHORT_OPEN)
+
+    act(() => result.current.handlePmccShortRollRecorded(UP_OUT_RESPONSE))
+    act(() => result.current.handleRecordPmccAssignment())
+
+    expect(result.current.pmccRollRecorded).toBeNull()
+  })
+
+  it('selling the next short call from the cover-and-keep success closes it and opens the sell sheet', () => {
+    const { result, rerender } = renderHook(({ data }) => usePositionDetailSheets(data), {
+      initialProps: { data: PMCC_SHORT_OPEN }
+    })
+    act(() => result.current.handleRecordPmccAssignment())
+    rerender({ data: PMCC_LEAPS_ONLY })
+
+    act(() => result.current.handleSellNextPmccShort())
+
+    expect(result.current.pmccAssignContext).toBeNull()
+    expect(result.current.pmccSellShortOpen).toBe(true)
+    expect(result.current.pmccSellShortRecorded).toBe(false)
+  })
+})

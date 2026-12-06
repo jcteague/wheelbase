@@ -35,12 +35,15 @@ type IpcPayload<K extends keyof Window['api']> = Window['api'][K] extends (
   ? P
   : never
 
-/** A handler's success payload, exactly as the preload types it. */
+/** A handler's success payload, exactly as the preload types it. Distributes over a union
+ *  success (US-111's per-settlement results), which a bare `Omit` would flatten. */
 type IpcSuccess<K extends keyof Window['api']> = Window['api'][K] extends (
   ...args: never[]
 ) => Promise<infer R>
-  ? Omit<Extract<R, { ok: true }>, 'ok'>
+  ? WithoutOk<Extract<R, { ok: true }>>
   : never
+
+type WithoutOk<T> = T extends unknown ? Omit<T, 'ok'> : never
 export type {
   PmccLegSummary,
   PmccLongLegSummary,
@@ -256,6 +259,32 @@ export type ClosePmccResponse = IpcSuccess<'closePmcc'>
 
 export async function closePmcc(payload: ClosePmccPayload): Promise<ClosePmccResponse> {
   const result = await window.api.closePmcc(payload)
+  if (!result.ok) {
+    throwMappedIpcErrors(result.errors)
+  }
+  return result
+}
+
+export type AssignPmccShortPayload = IpcPayload<'assignPmccShort'>
+
+/** [US-111] One member per settlement family: closed with a final P&L, or kept with the ledger
+ *  before and after the cover. */
+export type AssignPmccShortResponse = IpcSuccess<'assignPmccShort'>
+
+export type AssignPmccShortClosedResponse = Exclude<
+  AssignPmccShortResponse,
+  { settlement: 'COVER_AND_KEEP' }
+>
+
+export type AssignPmccShortKeptResponse = Extract<
+  AssignPmccShortResponse,
+  { settlement: 'COVER_AND_KEEP' }
+>
+
+export async function assignPmccShort(
+  payload: AssignPmccShortPayload
+): Promise<AssignPmccShortResponse> {
+  const result = await window.api.assignPmccShort(payload)
   if (!result.ok) {
     throwMappedIpcErrors(result.errors)
   }
