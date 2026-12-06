@@ -7,10 +7,13 @@ import fc from 'fast-check'
 import Decimal from 'decimal.js'
 import {
   evaluatePmccSignals,
+  isShortBelowBreakeven,
   pmccBreakeven,
   premiumRecoveredFraction,
+  shortCapturedPercent,
   type PmccSignalInput
 } from './pmcc-card'
+import { toFiniteDecimal } from './finite-decimal'
 import { pmccSignalInput, positiveMoney, signedMoney } from './test-fixtures/arbitraries'
 
 const AWARENESS_GLYPHS: readonly string[] = ['⚑', 'δ', '⚠']
@@ -107,6 +110,55 @@ describe('PMCC card cue properties', () => {
         const [low, high] = a <= b ? [a, b] : [b, a]
         expect(fill(low)).toBeLessThanOrEqual(fill(high))
       })
+    )
+  })
+})
+
+// [US-118] The predicates the card and the cockpit lanes share.
+describe('shared PMCC predicate properties', () => {
+  it('a short is below breakeven iff its strike is under the LEAPS strike plus the basis', () => {
+    fc.assert(
+      fc.property(
+        positiveMoney(500),
+        positiveMoney(500),
+        signedMoney(100),
+        (shortStrike, leapsStrike, basisPerShare) => {
+          const breakeven = new Decimal(leapsStrike).plus(basisPerShare)
+          expect(isShortBelowBreakeven({ shortStrike, leapsStrike, basisPerShare })).toBe(
+            new Decimal(shortStrike).lt(breakeven)
+          )
+        }
+      )
+    )
+  })
+
+  /** A 4-dp money string, or text that does not parse as a finite number. */
+  const moneyOrJunk = fc.oneof(
+    signedMoney(100),
+    fc.constantFrom('abc', 'NaN', 'Infinity', '', '1.2.3')
+  )
+
+  it('the captured percent is null exactly when an input is unusable, and never throws', () => {
+    fc.assert(
+      fc.property(
+        moneyOrJunk,
+        fc.option(moneyOrJunk),
+        fc.integer({ min: -2, max: 50 }),
+        (entryPremium, mid, contracts) => {
+          const entry = toFiniteDecimal(entryPremium)
+          const current = toFiniteDecimal(mid)
+          const usable =
+            entry !== null && entry.gt(0) && current !== null && current.gte(0) && contracts >= 1
+          const result = shortCapturedPercent({ entryPremium, mid, contracts })
+          if (!usable) {
+            expect(result).toBeNull()
+            return
+          }
+          // (entry − mid) / entry, as a percent at 4 dp — the share of max profit captured.
+          const expected = entry.minus(current).div(entry).times(100).toFixed(4)
+          expect(result?.toFixed(4)).toBe(expected)
+        }
+      )
     )
   })
 })
