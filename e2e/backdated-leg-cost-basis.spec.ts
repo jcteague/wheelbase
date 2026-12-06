@@ -2,7 +2,9 @@
 // backdated (Linear OPT-31). One `it` per acceptance scenario, named as the AC names it, plus one
 // for early close after a covered-call roll. PMCCs are US-109's XYZ Background cut before the
 // 2027-07-09 LEAPS roll (`VARIANTS.atCycle8BeforeLeapsRoll`), which each test records itself so
-// its snapshot is the last one written; the app runs at noon Eastern on 2027-07-19. Wheels run on
+// its snapshot is the last one written; the app runs at noon Eastern on 2027-07-19, or on cycle 8's
+// 2027-07-16 expiration day when a test buys that short back (US-118 offers Close Short Early only
+// while the short is open). Wheels run on
 // the real clock (`WHEELBASE_FAKE_NOW` does not reach the wheel writers) with the AC's dollar
 // figures. `setRecordedTime` sets the clock time a snapshot was recorded at. Every expected value
 // is the story's literal (plans/us-126/data-model.md § 5).
@@ -70,8 +72,14 @@ async function xyzAfterLeapsRoll(app: CloseApp, leapsRollFill = '2027-07-09'): P
   return id
 }
 
-async function launchXyz(leapsRollFill?: string): Promise<Opened> {
-  const app = await launchClose()
+/** Noon Eastern on cycle 8's expiration day: its short is still open. */
+const JUL_16 = '2027-07-16T16:00:00Z'
+
+async function launchXyz({
+  leapsRollFill,
+  fakeNow
+}: { leapsRollFill?: string; fakeNow?: string } = {}): Promise<Opened> {
+  const app = await launchClose(fakeNow === undefined ? {} : { fakeNow })
   return { ...app, id: await xyzAfterLeapsRoll(app, leapsRollFill) }
 }
 
@@ -221,7 +229,7 @@ async function runningBasis(page: Page, role: string): Promise<string> {
 
 describe('US-126 — current cost basis is the most recently recorded one', () => {
   it('A buyback dated before a recorded LEAPS roll becomes the current basis', async () => {
-    const { page, id } = await launchXyz()
+    const { page, id } = await launchXyz({ fakeNow: JUL_16 })
 
     await buyBackOnJul02(page)
 
@@ -262,7 +270,7 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
   })
 
   it('An expiration recorded after a later-dated LEAPS roll is the latest event', async () => {
-    const { page, id } = await launchXyz('2027-07-19')
+    const { page, id } = await launchXyz({ leapsRollFill: '2027-07-19' })
 
     await recordExpiration(page)
 
@@ -289,7 +297,7 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
   })
 
   it('History keeps trade-date order', async () => {
-    const { page, id } = await launchXyz()
+    const { page, id } = await launchXyz({ fakeNow: JUL_16 })
 
     await buyBackOnJul02(page)
 
