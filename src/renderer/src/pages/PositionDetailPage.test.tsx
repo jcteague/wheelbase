@@ -1,9 +1,11 @@
-import { render, screen, type RenderResult } from '@testing-library/react'
+import { render, screen, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, vi } from 'vitest'
 import { usePosition } from '../hooks/usePosition'
 import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
+import { useAlertDefaults } from '../hooks/useSettings'
+import { occSymbolForLeg } from '../../../shared/option-symbol'
 import { PositionDetail } from '../api/positions'
 import type { OptionSnapshotsBySymbol, StockQuotesByTicker } from '../api/market-data'
 import {
@@ -12,6 +14,7 @@ import {
 } from '../components/position-cockpit/PmccLegTimeline.fixture'
 import { OPEN_LEAPS, OPEN_LEGS, OPEN_SHORT } from '../test-fixtures/pmcc-roll'
 import { XYZ_CLOSE_RESPONSE } from '../test-fixtures/pmcc-close'
+import { optionSnapshot } from '../test-fixtures/wheel-cards'
 import {
   SELL_PMCC_ID,
   SOLD_RESPONSE,
@@ -24,6 +27,7 @@ import { PositionDetailPage } from './PositionDetailPage'
 vi.mock('../hooks/usePosition')
 vi.mock('../hooks/useOptionSnapshots')
 vi.mock('../hooks/useStockQuotes')
+vi.mock('../hooks/useSettings')
 
 // Mock CloseCspForm to avoid testing it in isolation here
 vi.mock('../components/CloseCspForm', () => ({
@@ -348,6 +352,14 @@ vi.mock('wouter', () => ({
 const mockUsePosition = vi.mocked(usePosition)
 const mockUseOptionSnapshots = vi.mocked(useOptionSnapshots)
 const mockUseStockQuotes = vi.mocked(useStockQuotes)
+const mockUseAlertDefaults = vi.mocked(useAlertDefaults)
+
+/** The app's alert defaults: `undefined` while they load. */
+function mockAlertDefaults(
+  data: { profitTargetPercent: number; managementWindowDte: number } | undefined
+): void {
+  mockUseAlertDefaults.mockReturnValue({ data } as unknown as ReturnType<typeof useAlertDefaults>)
+}
 
 function mockSnapshots(snapshots: OptionSnapshotsBySymbol | undefined): void {
   mockUseOptionSnapshots.mockReturnValue({
@@ -376,6 +388,7 @@ function mockStockQuotes(data: StockQuotesByTicker | undefined): void {
 beforeEach(() => {
   mockSnapshots(undefined)
   mockStockQuotes(undefined)
+  mockAlertDefaults(undefined)
 })
 
 const CSP_OPEN_DETAIL = {
@@ -2146,6 +2159,131 @@ describe('PositionDetailPage — sheet wiring', () => {
 
     await user.click(screen.getByTestId('record-cc-expiration-btn'))
     expect(screen.getByTestId('cc-expiration-sheet')).toHaveAttribute('data-shares-held', '0')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// [US-118] The PMCC cockpit — per-leg snapshots, thresholds and the terminal Final P&L
+// ---------------------------------------------------------------------------
+
+/** The Background on 2027-08-13: cycle 9's $118 short against the $85 LEAPS, basis $6.55. */
+const BACKGROUND_DETAIL: PositionDetail = {
+  ...shortOpenOn('2027-08-13'),
+  pmccLedger: SOLD_RESPONSE.ledger
+}
+
+/** XYZ 104.20; LEAPS 24.20 × 24.80 Δ 0.82; short 0.15 × 0.25 (data-model.md § 6). */
+const BACKGROUND_QUOTES: OptionSnapshotsBySymbol = {
+  XYZ280121C00085000: optionSnapshot('24.20', '24.80', '24.50', '0.8200'),
+  XYZ270820C00118000: optionSnapshot('0.15', '0.25', '0.20')
+}
+
+const XYZ_104_20: StockQuotesByTicker = {
+  XYZ: {
+    price: '104.20',
+    bid: '104.15',
+    ask: '104.25',
+    prevClose: '103.90',
+    volume: 0,
+    timestamp: '2027-08-13T15:59:00.000Z'
+  }
+}
+
+/** The OCC symbols the page last asked useOptionSnapshots for. */
+function requestedSymbols(): (string | null)[] {
+  const legs = mockUseOptionSnapshots.mock.lastCall?.[0] ?? []
+  return legs.map((leg) => occSymbolForLeg(leg))
+}
+
+const pmccStatus = (): HTMLElement => screen.getByRole('region', { name: 'PMCC status' })
+const shortLaneStatus = (): HTMLElement =>
+  within(within(pmccStatus()).getByRole('region', { name: 'Short call lane' })).getByTestId(
+    'lane-status'
+  )
+
+describe('PositionDetailPage — PMCC cockpit', () => {
+  it('asks for one CALL snapshot per open PMCC leg: the LEAPS, then the short', () => {
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(requestedSymbols()).toEqual(['XYZ280121C00085000', 'XYZ270820C00118000'])
+  })
+
+  it('asks a wheel for its one active leg, as before', () => {
+    renderDetail(CSP_OPEN_DETAIL)
+    expect(requestedSymbols()).toEqual(['AAPL260417P00180000'])
+  })
+
+  it('asks a closed PMCC for no snapshot', () => {
+    renderPmcc(CLOSED_PMCC_DETAIL)
+    expect(screen.getByRole('region', { name: 'PMCC status' })).toBeInTheDocument()
+    expect(requestedSymbols()).toEqual([])
+  })
+
+  it("renders the lanes, the Net P&L and the guardrails from the legs' snapshots and the quote", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(shortLaneStatus()).toHaveTextContent(/^TAKE PROFIT$/)
+    expect(
+      within(within(pmccStatus()).getByRole('region', { name: 'LEAPS lane' })).getByTestId(
+        'lane-status'
+      )
+    ).toHaveTextContent(/^HEALTHY$/)
+    expect(within(pmccStatus()).getByTestId('pmcc-net-pnl')).toHaveTextContent(/^\+\$1,775\.00$/)
+    expect(
+      within(screen.getByRole('region', { name: 'PMCC guardrails' })).getByTestId(
+        'guardrail-effective-share-cost'
+      )
+    ).toHaveTextContent('$91.55')
+  })
+
+  it('renders neither PMCC status nor PMCC guardrails for a wheel', () => {
+    renderDetail(CSP_OPEN_DETAIL)
+    expect(screen.getByTestId('position-detail')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC status' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC guardrails' })).not.toBeInTheDocument()
+  })
+
+  it("reads the position's own profit target: 90% turns TAKE PROFIT into MANAGEMENT WINDOW", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    renderPmcc({
+      ...BACKGROUND_DETAIL,
+      position: { ...BACKGROUND_DETAIL.position, profitTargetPercent: 90 }
+    })
+    expect(shortLaneStatus()).toHaveTextContent(/^MANAGEMENT WINDOW$/)
+  })
+
+  it("reads the app's default profit target once it loads", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    mockAlertDefaults({ profitTargetPercent: 90, managementWindowDte: 21 })
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(shortLaneStatus()).toHaveTextContent(/^MANAGEMENT WINDOW$/)
+  })
+
+  // [US-111] Record Assignment has its handler, so the open short offers it.
+  it('Record Assignment → is offered on an open short and opens the assignment sheet', async () => {
+    const user = userEvent.setup()
+    renderPmcc(BACKGROUND_DETAIL)
+    await user.click(screen.getByRole('button', { name: 'Record Assignment →' }))
+    expect(assignmentSheet()).toBeInTheDocument()
+  })
+
+  // US-126: a backdated snapshot can leave costBasisSnapshot on a later, non-terminal row.
+  it("a closed PMCC's Final P&L is the terminal snapshot's, not the latest cost-basis row's", () => {
+    const later = {
+      ...XYZ_CLOSE_RESPONSE.costBasisSnapshot,
+      id: 'snap-later',
+      finalPnl: null,
+      snapshotAt: '2027-07-20T00:00:00.000Z'
+    }
+    renderPmcc({
+      ...CLOSED_PMCC_DETAIL,
+      costBasisSnapshot: later,
+      allSnapshots: [XYZ_CLOSE_RESPONSE.costBasisSnapshot, later]
+    })
+    expect(within(pmccStatus()).getByText('Final P&L')).toBeInTheDocument()
+    expect(within(pmccStatus()).getByTestId('pmcc-net-pnl')).toHaveTextContent(/^\+\$1,560\.00$/)
   })
 })
 

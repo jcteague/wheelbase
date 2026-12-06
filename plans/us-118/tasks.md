@@ -253,7 +253,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 9 — Renderer: cockpit components
 
-- [ ] **[Red]** Write failing specs for `PmccLane`, `PmccHero`, `PmccGuardrails`, `PmccCockpit` and `PositionCockpit` under `src/renderer/src/components/position-cockpit/` _(depends on: Area 7 Green ✓)_.
+- [x] **[Red]** Write failing specs for `PmccLane`, `PmccHero`, `PmccGuardrails`, `PmccCockpit` and `PositionCockpit` under `src/renderer/src/components/position-cockpit/` _(depends on: Area 7 Green ✓)_.
   - Test cases (full list in `plan.md` Area 9 Red):
     - Background regions and tones.
     - No `pnl-summary`, `Risk snapshot`, `Context` or `% of max profit` on a PMCC.
@@ -268,11 +268,11 @@ Shared files to watch when areas run in parallel:
     - The wheel branch is unchanged.
   - Property cases: none. These are presentational (stated in `plan.md` Area 9).
   - Run `pnpm test src/renderer/src/components/position-cockpit`. Every new test must fail.
-- [ ] **[Green]** Implement the four components and the `PositionCockpit` PMCC branch _(depends on: Area 9 Red ✓)_.
+- [x] **[Green]** Implement the four components and the `PositionCockpit` PMCC branch _(depends on: Area 9 Red ✓)_.
   - Tailwind and `wb-*` tokens only.
   - Labels are upper-case DOM text, with no region named `Coverage` (research ADR on e2e).
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 9 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 9 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: a shared `ToneClass` map.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -283,7 +283,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 10 — `PositionDetailPage`
 
-- [ ] **[Red]** Write failing tests in the page spec _(depends on: Area 6 Green ✓, Area 8 Green ✓, Area 9 Green ✓)_.
+- [x] **[Red]** Write failing tests in the page spec _(depends on: Area 6 Green ✓, Area 8 Green ✓, Area 9 Green ✓)_.
   - Test cases (full list in `plan.md` Area 10 Red):
     - a PMCC asks for both CALL symbols, and a wheel asks for one;
     - `PMCC status` and `PMCC guardrails` appear only on a PMCC;
@@ -292,14 +292,14 @@ Shared files to watch when areas run in parallel:
     - a later non-terminal `costBasisSnapshot` does not change `Final P&L`.
   - Property cases: none (stated in `plan.md` Area 10).
   - Run `pnpm test src/renderer/src/pages`. Every new test must fail.
-- [ ] **[Green]** Wire the page _(depends on: Area 10 Red ✓)_:
+- [x] **[Green]** Wire the page _(depends on: Area 10 Red ✓)_:
   - snapshots: `pmccSnapshotLegs` / `pmccLegSnapshots`;
   - thresholds: `useAlertDefaults` plus the overrides;
   - `terminalFinalPnl` via `allSnapshots.findLast`;
   - `derivePmccCockpit` → `PositionCockpit`;
   - `pmccHandlers` and `pmccShort`. Remove Area 8's temporary map.
   - Run `pnpm test`; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 10 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 10 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: a `usePmccCockpit` hook.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.

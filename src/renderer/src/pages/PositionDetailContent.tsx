@@ -6,6 +6,7 @@ import { PositionAlertOverridesForm } from '../components/PositionAlertOverrides
 import { Caption } from '../components/ui/Caption'
 import { SectionCard } from '../components/ui/SectionCard'
 import { PositionCockpit } from '../components/position-cockpit/PositionCockpit'
+import type { PmccCockpitModel } from '../lib/pmcc-cockpit-display'
 import { signedMoneyGrouped } from '../lib/money-format'
 
 const DETAIL_OVERLAY_STYLE: React.CSSProperties = {
@@ -21,6 +22,8 @@ type PositionDetailContentProps = {
   snapshot?: OptionSnapshot
   underlyingPrice?: string | null
   pnlStale?: boolean
+  /** [US-118] A PMCC's cockpit; a wheel has none. */
+  pmccCockpit?: PmccCockpitModel
 }
 
 function NoteBlock({ label, text }: { label: string; text: string }): React.JSX.Element {
@@ -77,7 +80,8 @@ export function PositionDetailContent({
   overlayOpen,
   snapshot,
   underlyingPrice,
-  pnlStale
+  pnlStale,
+  pmccCockpit
 }: PositionDetailContentProps): React.JSX.Element {
   const { position, activeLeg } = detail
 
@@ -92,6 +96,7 @@ export function PositionDetailContent({
         snapshot={snapshot}
         underlyingPrice={underlyingPrice}
         pnlStale={pnlStale}
+        pmccCockpit={pmccCockpit}
       />
 
       {position.strategyType === 'WHEEL' && (
