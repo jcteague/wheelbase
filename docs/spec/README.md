@@ -146,3 +146,9 @@ Stories without a feature page:
 Bare-file plans needing a routing decision before they can be extracted: `wild-swinging-prism.md`, `witty-kindling-fairy.md`, `precious-wishing-boole.md`.
 
 <!-- /generated -->
+
+## Hand-written pages
+
+Written directly rather than extracted from a plan, so they sit outside the generated region.
+
+- [Dates and Time](domain/dates-and-time.md) — civil dates versus instants, Eastern "today", DTE, sessions and recording order, stated independently of language and database
