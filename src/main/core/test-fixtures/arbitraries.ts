@@ -498,7 +498,8 @@ function leapsCloseEvent(
     date,
     contracts: leapsContracts,
     contract: { ...held, pricePerShare: leapsClose.price },
-    fees: leapsClose.fees
+    fees: leapsClose.fees,
+    disposal: 'SOLD'
   }
 }
 
@@ -565,3 +566,64 @@ export const pmccCycleNet: fc.Arbitrary<{ shares: number; net: PmccCycleNet }> =
 export const shortCallTerms: fc.Arbitrary<PmccShortCallTerms> = fc
   .record({ strike: positiveMoney(500), days: orderedDays(2) })
   .map(({ strike, days: [fillDate, expiration] }) => ({ strike, expiration, fillDate }))
+
+// ── [US-111] PMCC timeline histories with settled assignments ─────────────────
+
+/**
+ * Cover-and-keep's cover as the ledger's signed cash per share on an assigned end: none (the
+ * shares delivered at the strike), a debit (`+`, bought above it) or a credit (`−`, below it).
+ */
+const assignmentCoverCash = fc.oneof(
+  fc.constant('0.0000'),
+  positiveMoney(20),
+  positiveMoney(20).map(credit)
+)
+
+/** Enough covers for every assignment a history can draw: five cycles, five strays, two orphans. */
+const MAX_ASSIGNMENTS = 12
+
+/** `event` with the cover `coverOf` gives it, or exercised when it closes the LEAPS and `exercised`. */
+function settled(
+  event: PmccTimelineEvent,
+  coverOf: (event: PmccTimelineEvent) => string | null,
+  exercised: boolean
+): PmccTimelineEvent {
+  const cover = coverOf(event)
+  if (event.kind === 'SHORT_END' && cover !== null) {
+    return { ...event, contribution: { ...event.contribution, cashPerShare: cover } }
+  }
+  if (event.kind !== 'LEAPS_CLOSE' || !exercised) return event
+  return {
+    ...event,
+    disposal: 'EXERCISED',
+    contract: { ...event.contract, pricePerShare: event.contract.strike }
+  }
+}
+
+/**
+ * `pmccTimelineEvents` settled the US-111 way: each assignment may carry cover-and-keep's cover
+ * (a debit or a credit on its contribution, beside its fees), and a closed position's LEAPS may
+ * be exercised at its strike instead of sold.
+ */
+export const pmccSettledTimelineEvents: fc.Arbitrary<PmccTimelineInput> = fc
+  .record({
+    input: pmccTimelineEvents,
+    covers: fc.array(assignmentCoverCash, {
+      minLength: MAX_ASSIGNMENTS,
+      maxLength: MAX_ASSIGNMENTS
+    }),
+    exercised: fc.boolean()
+  })
+  .map(({ input, covers, exercised }) => {
+    const assignments = input.events
+      .filter((event) => event.kind === 'SHORT_END' && event.outcome === 'ASSIGNED')
+      .map((event) => event.seq)
+    const coverOf = (event: PmccTimelineEvent): string | null => {
+      const index = assignments.indexOf(event.seq)
+      return index === -1 ? null : covers[index % covers.length]
+    }
+    return {
+      ...input,
+      events: input.events.map((event) => settled(event, coverOf, exercised))
+    }
+  })

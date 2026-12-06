@@ -6,6 +6,7 @@ import type {
   ContractRef,
   PmccCycle,
   PmccCycleRow,
+  PmccLeapsDisposal,
   PmccLeapsRollCoverage,
   PmccLeapsRow,
   PmccNet,
@@ -69,12 +70,31 @@ function fillAmounts(inflow: boolean, price: string, total: string, fees: string
   return { price: cash(inflow, price), total: `${cash(inflow, total)}${feesSuffix(fees)}` }
 }
 
+type AssignedRow = Extract<RowOf<PmccCycleRow, 'END'>, { outcome: 'ASSIGNED' }>
+
+/**
+ * [US-111] An assignment's cells: the shares delivered at the strike, or the cover paid (or taken
+ * in) buying them off it, the total carrying any share fee.
+ */
+function assignedAmounts({ contract, cover, fees }: AssignedRow): RowAmounts {
+  if (cover === null) {
+    return {
+      price: '— (assigned)',
+      total: `delivered at ${money(contract.strike)}${feesSuffix(fees)}`
+    }
+  }
+  return {
+    price: `cover ${cover.direction} ${money(cover.perShare)}`,
+    total: `${cash(cover.direction === 'credit', cover.total)}${feesSuffix(fees)}`
+  }
+}
+
 function terminalAmounts(row: RowOf<PmccCycleRow, 'END'>): RowAmounts {
   switch (row.outcome) {
     case 'EXPIRED':
       return { price: 'expired worthless', total: DASH }
     case 'ASSIGNED':
-      return { price: '— (assigned)', total: 'settlement recorded by US-111' }
+      return assignedAmounts(row)
     case 'CLOSED':
       return fillAmounts(false, row.pricePerShare, row.total, row.fees)
   }
@@ -85,6 +105,8 @@ export function rowAmounts(row: AmountRow): RowAmounts {
     case 'PURCHASE':
       return fillAmounts(false, row.contract.pricePerShare, row.total, row.fees)
     case 'CLOSE':
+      // A sale takes cash in; an exercise pays the strike for the shares it delivers.
+      return fillAmounts(row.disposal === 'SOLD', row.contract.pricePerShare, row.total, row.fees)
     case 'OPEN':
       return fillAmounts(true, row.contract.pricePerShare, row.total, row.fees)
     case 'END':
@@ -110,6 +132,11 @@ export function outcomeLabel(outcome: CycleOutcome): string {
   return OUTCOME_LABEL[outcome]
 }
 
+const LEAPS_DISPOSAL_LABEL: Record<PmccLeapsDisposal, string> = {
+  SOLD: 'Sold to close',
+  EXERCISED: 'Exercised'
+}
+
 export function leapsEventLabel(row: PmccLeapsRow): string {
   switch (row.kind) {
     case 'PURCHASE':
@@ -117,7 +144,7 @@ export function leapsEventLabel(row: PmccLeapsRow): string {
     case 'ROLL':
       return `LEAPS roll #${row.number}`
     case 'CLOSE':
-      return 'Sold to close'
+      return LEAPS_DISPOSAL_LABEL[row.disposal]
     case 'UNKNOWN':
       return row.role
   }

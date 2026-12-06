@@ -278,14 +278,14 @@ describe('PmccCycleGroup', () => {
       badges.forEach((badge) => expect(badge).toHaveClass('text-wb-red'))
     })
 
-    it('leaves the settlement to US-111 on the terminal row', () => {
+    it('reads the shares as delivered at the strike on the terminal row', () => {
       const group = renderCycle(XYZ_CYCLE_9_ASSIGNED)
       expect(cellTexts(rows(group)[1])).toEqual([
         'Assigned',
         '2027-08-20',
         '$118.00 call · 2027-08-20',
         '— (assigned)',
-        'settlement recorded by US-111'
+        'delivered at $118.00'
       ])
     })
 

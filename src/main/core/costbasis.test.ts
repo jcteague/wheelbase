@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import { money4 } from '../../shared/decimal-text'
 import {
   calculateInitialCspBasis,
   calculateCspClose,
@@ -13,6 +14,7 @@ import {
   calculatePmccLedger,
   computePmccUnrealizedPnl,
   projectPmccLedger,
+  settlePmccAssignment,
   settlePmccClose
 } from './costbasis'
 import type {
@@ -28,6 +30,8 @@ import type {
   PmccLedgerWithStrike,
   PmccCloseSettlement,
   PmccCloseSettlementInput,
+  PmccAssignmentSettlementInput,
+  PmccAssignmentSettlementResult,
   PmccUnrealizedPnlInput,
   ProjectPmccLedgerInput
 } from './costbasis'
@@ -1502,5 +1506,318 @@ describe('settlePmccClose', () => {
     const settle = (): PmccCloseSettlement => settlePmccClose({ ...xyz, [field]: value })
     expect(settle).toThrow(RangeError)
     expect(settle).toThrow(`${field} must be a finite number`)
+  })
+})
+
+describe('settlePmccAssignment', () => {
+  // XYZ (data-model § 7): 1 LEAPS $85, 1 short $118, basis 655.0000; XYZ 121.40, LEAPS mid 37.20.
+  type ExerciseInput = Extract<PmccAssignmentSettlementInput, { settlement: 'EXERCISE' }>
+  type SellAndCoverInput = Extract<PmccAssignmentSettlementInput, { settlement: 'SELL_AND_COVER' }>
+  type CoverAndKeepInput = Extract<PmccAssignmentSettlementInput, { settlement: 'COVER_AND_KEEP' }>
+
+  const exercise: ExerciseInput = {
+    settlement: 'EXERCISE',
+    shortStrike: '118.0000',
+    shortContracts: 1,
+    leapsStrike: '85.0000',
+    fees: '0.0000',
+    basisTotal: '655.0000',
+    leapsMark: { midPerShare: '37.2000', underlyingPrice: '121.4000' }
+  }
+
+  const sellAndCover: SellAndCoverInput = {
+    settlement: 'SELL_AND_COVER',
+    shortStrike: '118.0000',
+    shortContracts: 1,
+    leapsStrike: '85.0000',
+    leapsContracts: 1,
+    salePricePerShare: '37.2000',
+    sharePricePerShare: '121.4000',
+    leapsFees: '0.0000',
+    shareFees: '0.0000',
+    basisTotal: '655.0000'
+  }
+
+  const coverAndKeep: CoverAndKeepInput = {
+    settlement: 'COVER_AND_KEEP',
+    shortStrike: '118.0000',
+    shortContracts: 1,
+    sharePricePerShare: '121.4000',
+    shareFees: '0.0000'
+  }
+
+  describe('EXERCISE', () => {
+    it('settles the XYZ exercise against its ledger basis and names the extrinsic forfeited', () => {
+      // exercise 85 × 100 = 8500; delivery 118 × 100 = 11800; cash 3300; 3300 − 655 = 2645
+      // forfeited (37.20 − max(0, 121.40 − 85)) × 100 = (37.20 − 36.40) × 100 = 80
+      expect(settlePmccAssignment(exercise)).toEqual({
+        settlement: 'EXERCISE',
+        exerciseCost: '8500.0000',
+        deliveryCash: '11800.0000',
+        fees: '0.0000',
+        settlementCash: '3300.0000',
+        realizedPnl: '2645.0000',
+        extrinsicForfeited: '80.0000'
+      })
+    })
+
+    it('reports no extrinsic forfeited without a LEAPS mark and leaves the rest unchanged', () => {
+      expect(settlePmccAssignment({ ...exercise, leapsMark: null })).toEqual({
+        settlement: 'EXERCISE',
+        exerciseCost: '8500.0000',
+        deliveryCash: '11800.0000',
+        fees: '0.0000',
+        settlementCash: '3300.0000',
+        realizedPnl: '2645.0000',
+        extrinsicForfeited: null
+      })
+    })
+
+    it('takes the exercise fee out of the settlement cash and the P&L once', () => {
+      // cash 3300 − 0.65 = 3299.35; 3299.35 − 655 = 2644.35
+      expect(settlePmccAssignment({ ...exercise, fees: '0.6500' })).toEqual(
+        expect.objectContaining({
+          fees: '0.6500',
+          settlementCash: '3299.3500',
+          realizedPnl: '2644.3500'
+        })
+      )
+    })
+
+    it('counts the whole mid as extrinsic when the LEAPS is out of the money', () => {
+      // intrinsic max(0, 80 − 85) = 0; forfeited 1.20 × 100 = 120
+      const outOfTheMoney = { midPerShare: '1.2000', underlyingPrice: '80.0000' }
+      expect(
+        settlePmccAssignment({ ...exercise, leapsMark: outOfTheMoney }).extrinsicForfeited
+      ).toBe('120.0000')
+    })
+
+    it('reports an exercise at a loss as a negative P&L', () => {
+      // Own PMCC: $80 LEAPS, $99 short, basis 1965. exercise 8000; delivery 9900; cash 1900
+      // 1900 − 1965 = −65 = (99 − 99.65) × 100
+      expect(
+        settlePmccAssignment({
+          ...exercise,
+          shortStrike: '99.0000',
+          leapsStrike: '80.0000',
+          basisTotal: '1965.0000',
+          leapsMark: null
+        })
+      ).toEqual(
+        expect.objectContaining({
+          exerciseCost: '8000.0000',
+          deliveryCash: '9900.0000',
+          settlementCash: '1900.0000',
+          realizedPnl: '-65.0000'
+        })
+      )
+    })
+
+    it('scales the cash lines with the short contracts', () => {
+      // 3 contracts: exercise 25500; delivery 35400; cash 9900; 9900 − 1965 = 7935
+      expect(
+        settlePmccAssignment({ ...exercise, shortContracts: 3, basisTotal: '1965.0000' })
+      ).toEqual({
+        settlement: 'EXERCISE',
+        exerciseCost: '25500.0000',
+        deliveryCash: '35400.0000',
+        fees: '0.0000',
+        settlementCash: '9900.0000',
+        realizedPnl: '7935.0000',
+        extrinsicForfeited: '240.0000'
+      })
+    })
+  })
+
+  describe('SELL_AND_COVER', () => {
+    it('settles the XYZ sale and share purchase and names the extrinsic captured', () => {
+      // proceeds 37.20 × 100 = 3720; shares 121.40 × 100 = 12140; delivery 11800
+      // cash 3720 + 11800 − 12140 = 3380; 3380 − 655 = 2725
+      // captured (37.20 − (121.40 − 85)) × 100 = 80 = 2725 − 2645
+      expect(settlePmccAssignment(sellAndCover)).toEqual({
+        settlement: 'SELL_AND_COVER',
+        saleProceeds: '3720.0000',
+        shareCost: '12140.0000',
+        deliveryCash: '11800.0000',
+        fees: '0.0000',
+        settlementCash: '3380.0000',
+        realizedPnl: '2725.0000',
+        extrinsicCaptured: '80.0000'
+      })
+    })
+
+    it('adds the LEAPS and share fees and takes them out of the cash and the P&L once', () => {
+      // fees 0.65 + 1.00 = 1.65; cash 3380 − 1.65 = 3378.35; 3378.35 − 655 = 2723.35
+      expect(
+        settlePmccAssignment({ ...sellAndCover, leapsFees: '0.6500', shareFees: '1.0000' })
+      ).toEqual(
+        expect.objectContaining({
+          saleProceeds: '3720.0000',
+          shareCost: '12140.0000',
+          deliveryCash: '11800.0000',
+          fees: '1.6500',
+          settlementCash: '3378.3500',
+          realizedPnl: '2723.3500'
+        })
+      )
+    })
+
+    it('sells the held LEAPS contracts and buys shares for the short contracts', () => {
+      // 2 LEAPS sold: proceeds 37.20 × 200 = 7440; 1 short: shares 12140, delivery 11800
+      // cash 7440 + 11800 − 12140 = 7100; captured (37.20 − 36.40) × 200 = 160
+      expect(
+        settlePmccAssignment({ ...sellAndCover, leapsContracts: 2, basisTotal: '1310.0000' })
+      ).toEqual(
+        expect.objectContaining({
+          saleProceeds: '7440.0000',
+          shareCost: '12140.0000',
+          deliveryCash: '11800.0000',
+          settlementCash: '7100.0000',
+          realizedPnl: '5790.0000',
+          extrinsicCaptured: '160.0000'
+        })
+      )
+    })
+
+    it('reports a sale below exercise parity as a negative extrinsic captured', () => {
+      // captured (36.00 − 36.40) × 100 = −40
+      expect(
+        settlePmccAssignment({ ...sellAndCover, salePricePerShare: '36.0000' }).extrinsicCaptured
+      ).toBe('-40.0000')
+    })
+  })
+
+  describe('COVER_AND_KEEP', () => {
+    it('reports a cover above the strike as a debit contributed to the short side', () => {
+      // shares 12140; delivery 11800; cover 12140 − 11800 = 340; per share 121.40 − 118 = 3.40
+      expect(settlePmccAssignment(coverAndKeep)).toEqual({
+        settlement: 'COVER_AND_KEEP',
+        shareCost: '12140.0000',
+        deliveryCash: '11800.0000',
+        coverCost: '340.0000',
+        coverPerShare: '3.4000',
+        coverDirection: 'debit',
+        contribution: { side: 'SHORT', cashPerShare: '3.4000', contracts: 1, fees: '0.0000' }
+      })
+    })
+
+    it('reports a cover below the strike as a credit', () => {
+      // shares 11750; cover 11750 − 11800 = −50; per share 117.50 − 118 = −0.50
+      expect(settlePmccAssignment({ ...coverAndKeep, sharePricePerShare: '117.5000' })).toEqual({
+        settlement: 'COVER_AND_KEEP',
+        shareCost: '11750.0000',
+        deliveryCash: '11800.0000',
+        coverCost: '-50.0000',
+        coverPerShare: '-0.5000',
+        coverDirection: 'credit',
+        contribution: { side: 'SHORT', cashPerShare: '-0.5000', contracts: 1, fees: '0.0000' }
+      })
+    })
+
+    it('reports a cover at the strike as even', () => {
+      expect(settlePmccAssignment({ ...coverAndKeep, sharePricePerShare: '118.0000' })).toEqual(
+        expect.objectContaining({
+          coverCost: '0.0000',
+          coverPerShare: '0.0000',
+          coverDirection: 'even'
+        })
+      )
+    })
+
+    it('carries the share fee on the contribution, not in the cover cost', () => {
+      expect(settlePmccAssignment({ ...coverAndKeep, shareFees: '1.0000' })).toEqual(
+        expect.objectContaining({
+          coverCost: '340.0000',
+          contribution: { side: 'SHORT', cashPerShare: '3.4000', contracts: 1, fees: '1.0000' }
+        })
+      )
+    })
+
+    it('keeps a one-hundredth-of-a-cent cover once the share price is rounded half up', () => {
+      // 118.00005 → ROUND_HALF_UP → 118.0001 (ROUND_HALF_EVEN gives 118.0000)
+      const sharePricePerShare = money4('118.00005')
+      expect(sharePricePerShare).toBe('118.0001')
+      expect(settlePmccAssignment({ ...coverAndKeep, sharePricePerShare })).toEqual(
+        expect.objectContaining({
+          coverCost: '0.0100',
+          coverPerShare: '0.0001',
+          coverDirection: 'debit'
+        })
+      )
+    })
+
+    it('scales the cover cost, not the cover per share, with the short contracts', () => {
+      expect(settlePmccAssignment({ ...coverAndKeep, shortContracts: 2 })).toEqual(
+        expect.objectContaining({
+          shareCost: '24280.0000',
+          deliveryCash: '23600.0000',
+          coverCost: '680.0000',
+          coverPerShare: '3.4000',
+          contribution: { side: 'SHORT', cashPerShare: '3.4000', contracts: 2, fees: '0.0000' }
+        })
+      )
+    })
+  })
+
+  it('narrows the result to the settlement it was given', () => {
+    expectTypeOf(settlePmccAssignment(exercise)).toEqualTypeOf<
+      Extract<PmccAssignmentSettlementResult, { settlement: 'EXERCISE' }>
+    >()
+    expectTypeOf(settlePmccAssignment(sellAndCover).realizedPnl).toEqualTypeOf<string>()
+    expectTypeOf(settlePmccAssignment(coverAndKeep).contribution).toEqualTypeOf<PmccContribution>()
+  })
+
+  describe('rejects input it cannot settle', () => {
+    const inputs = [exercise, sellAndCover, coverAndKeep] as const
+
+    it.each(
+      inputs.flatMap((input) =>
+        [0, 1.5, -1].map((shortContracts) => [input.settlement, shortContracts, input] as const)
+      )
+    )('%s throws a RangeError for shortContracts %s', (_settlement, shortContracts, input) => {
+      const settle = (): unknown => settlePmccAssignment({ ...input, shortContracts })
+      expect(settle).toThrow(RangeError)
+      expect(settle).toThrow('shortContracts must be a positive integer')
+    })
+
+    it.each([0, 1.5, -1])(
+      'SELL_AND_COVER throws a RangeError for leapsContracts %s',
+      (leapsContracts) => {
+        const settle = (): unknown => settlePmccAssignment({ ...sellAndCover, leapsContracts })
+        expect(settle).toThrow(RangeError)
+        expect(settle).toThrow('leapsContracts must be a positive integer')
+      }
+    )
+
+    it.each([
+      ['EXERCISE', exercise, 'shortStrike'],
+      ['EXERCISE', exercise, 'leapsStrike'],
+      ['EXERCISE', exercise, 'fees'],
+      ['EXERCISE', exercise, 'basisTotal'],
+      ['SELL_AND_COVER', sellAndCover, 'shortStrike'],
+      ['SELL_AND_COVER', sellAndCover, 'leapsStrike'],
+      ['SELL_AND_COVER', sellAndCover, 'salePricePerShare'],
+      ['SELL_AND_COVER', sellAndCover, 'sharePricePerShare'],
+      ['SELL_AND_COVER', sellAndCover, 'leapsFees'],
+      ['SELL_AND_COVER', sellAndCover, 'shareFees'],
+      ['SELL_AND_COVER', sellAndCover, 'basisTotal'],
+      ['COVER_AND_KEEP', coverAndKeep, 'shortStrike'],
+      ['COVER_AND_KEEP', coverAndKeep, 'sharePricePerShare'],
+      ['COVER_AND_KEEP', coverAndKeep, 'shareFees']
+    ] as const)('%s throws a RangeError when %s is not a number', (_settlement, input, field) => {
+      const settle = (): unknown => settlePmccAssignment({ ...input, [field]: 'abc' })
+      expect(settle).toThrow(RangeError)
+      expect(settle).toThrow(`${field} must be a finite number`)
+    })
+
+    it.each(['midPerShare', 'underlyingPrice'] as const)(
+      "EXERCISE throws a RangeError when the mark's %s is not a number",
+      (field) => {
+        const leapsMark = { midPerShare: '37.2000', underlyingPrice: '121.4000', [field]: 'NaN' }
+        const settle = (): unknown => settlePmccAssignment({ ...exercise, leapsMark })
+        expect(settle).toThrow(RangeError)
+        expect(settle).toThrow(`${field} must be a finite number`)
+      }
+    )
   })
 })

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { logger } from '../logger'
-import type { LegRecord } from '../schemas'
+import type { LegRecord, PmccAssignmentSettlement } from '../schemas'
 import { makeTestDb } from '../test-utils'
 import { readLegs } from './leg-rows'
 import {
@@ -30,7 +30,12 @@ import {
   insertLegs,
   makePmccLeg,
   pmccFixtures,
-  xyzBackgroundWithoutCycle9
+  xyzAssignmentCover,
+  xyzAssignmentLegs,
+  xyzBackground,
+  xyzBackgroundWithoutCycle9,
+  xyzCycle9Assigned,
+  xyzLeapsExercised
 } from './test-fixtures/pmcc-legs'
 
 const POSITION_ID = 'pmcc-1'
@@ -822,5 +827,190 @@ describe('nextPmccCycleNumber', () => {
     ['the Background without cycle 9', BACKGROUND]
   ])('equals the US-109 timeline cycle count + 1 on %s', (_label, legs) => {
     expect(nextPmccCycleNumber(legs)).toBe(timelineCycleCount(legs) + 1)
+  })
+})
+
+// [US-111] Short call assignment: the settlement legs settle the position and move nothing, the
+// cover rides on the SHORT_CALL_ASSIGNED leg, and the assignment triggers write the snapshot.
+describe('short call assignment (US-111)', () => {
+  const XYZ = xyzBackground(POSITION_ID)
+  const ASSIGNMENT = xyzAssignmentLegs(POSITION_ID) satisfies Record<
+    PmccAssignmentSettlement,
+    LegRecord[]
+  >
+  const SETTLEMENTS = Object.keys(ASSIGNMENT) as PmccAssignmentSettlement[]
+
+  it('reads the XYZ Background at $6.55 / share, $1,595.00 credits, $91.55 effective', () => {
+    expect(pmccLedgerFromLegs(XYZ)).toMatchObject({
+      basisPerShare: '6.5500',
+      basisTotal: '655.0000',
+      shortCreditsPerShare: '15.9500',
+      shortCreditsTotal: '1595.0000',
+      effectiveShareCost: '91.5500'
+    })
+  })
+
+  describe('a settlement leg contributes nothing', () => {
+    it.each([
+      ['LEAPS_EXERCISED', xyzLeapsExercised(POSITION_ID)],
+      ['ASSIGNMENT_COVER', xyzAssignmentCover(POSITION_ID)]
+    ])('a %s leg leaves the basis at $6.55 and logs no unknown-role warning', (_role, leg) => {
+      const warnSpy = vi.spyOn(logger, 'warn')
+
+      expect(pmccLedgerFromLegs([...XYZ, leg])).toMatchObject({
+        basisPerShare: '6.5500',
+        basisTotal: '655.0000',
+        shortCreditsTotal: '1595.0000'
+      })
+      expect(buildPmccContributions([leg])).toEqual([])
+      expect(warnSpy).not.toHaveBeenCalledWith(expect.anything(), 'pmcc_ledger_unknown_leg_role')
+    })
+  })
+
+  describe('the cover rides on the SHORT_CALL_ASSIGNED leg', () => {
+    it.each([
+      [
+        'ASSIGN at 0',
+        {},
+        { basisPerShare: '6.5500', shortCreditsPerShare: '15.9500', effectiveShareCost: '91.5500' }
+      ],
+      [
+        'BUY 3.40 (a cover debit)',
+        { action: 'BUY', premiumPerContract: '3.4000' },
+        {
+          basisPerShare: '9.9500',
+          basisTotal: '995.0000',
+          shortCreditsPerShare: '12.5500',
+          shortCreditsTotal: '1255.0000',
+          effectiveShareCost: '94.9500'
+        }
+      ],
+      [
+        'BUY 3.40 with the $1.00 share fee',
+        { action: 'BUY', premiumPerContract: '3.4000', fees: '1.0000' },
+        { basisPerShare: '9.9600', basisTotal: '996.0000' }
+      ],
+      [
+        'SELL 0.50 (a cover credit)',
+        { action: 'SELL', premiumPerContract: '0.5000' },
+        { basisPerShare: '6.0500', basisTotal: '605.0000' }
+      ]
+    ] as const)('%s', (_label, cover, expected) => {
+      expect(pmccLedgerFromLegs([...XYZ, xyzCycle9Assigned(POSITION_ID, cover)])).toMatchObject(
+        expected
+      )
+    })
+
+    it.each([
+      ['EXERCISE', '6.5500', '1595.0000'],
+      ['SELL_AND_COVER', '6.5500', '1595.0000'],
+      ['COVER_AND_KEEP', '9.9500', '1255.0000']
+    ] as const)("%s's legs read basis %s, short credits %s", (settlement, basis, credits) => {
+      expect(pmccLedgerFromLegs([...XYZ, ...ASSIGNMENT[settlement]])).toMatchObject({
+        basisPerShare: basis,
+        shortCreditsTotal: credits
+      })
+    })
+  })
+
+  describe('after the assignment', () => {
+    it('has cycle 9 open before it', () => {
+      expect(currentShortCallLeg(XYZ)?.strike).toBe('118.0000')
+    })
+
+    it.each(SETTLEMENTS)('%s: no short is open and the short retired on 2027-08-20', (s) => {
+      const legs = [...XYZ, ...ASSIGNMENT[s]]
+      expect(currentShortCallLeg(legs)).toBeNull()
+      expect(pmccOpenLegs(legs)?.short).toBeNull()
+      expect(lastShortRetiredOn(legs)).toBe('2027-08-20')
+    })
+
+    it('an early assignment on 2027-08-11 retires the short on its own date', () => {
+      const legs = [...XYZ, xyzCycle9Assigned(POSITION_ID, { fillDate: '2027-08-11' })]
+      expect(currentShortCallLeg(legs)).toBeNull()
+      expect(lastShortRetiredOn(legs)).toBe('2027-08-11')
+    })
+
+    it.each(SETTLEMENTS)('%s: the open LEAPS leg is the $85 · 2028-01-21 as before', (s) => {
+      const before = currentLeapsLeg(XYZ)
+      expect(before).toMatchObject({ strike: '85.0000', expiration: '2028-01-21' })
+      expect(currentLeapsLeg([...XYZ, ...ASSIGNMENT[s]])).toEqual(before)
+      expect(pmccOpenLegs([...XYZ, ...ASSIGNMENT[s]])?.long).toEqual(before)
+    })
+  })
+
+  describe('appendPmccSnapshot with an assignment trigger', () => {
+    function seedAssigned(settlement: PmccAssignmentSettlement): Database.Database {
+      const db = makeTestDb()
+      seedPmcc(db)
+      insertLegs(db, [...XYZ, ...ASSIGNMENT[settlement]])
+      return db
+    }
+
+    it.each([
+      ['EXERCISE', '2027-08-20', '2645.0000'],
+      ['SELL_AND_COVER', '2027-08-23', '2725.0000']
+    ] as const)(
+      '%s: PMCC_ASSIGNMENT_CLOSED writes final_pnl with the basis at assignment',
+      (settlement, closedOn, finalPnl) => {
+        const db = seedAssigned(settlement)
+
+        const { snapshot } = appendPmccSnapshot(db, POSITION_ID, {
+          triggerEvent: 'PMCC_ASSIGNMENT_CLOSED',
+          eventDate: closedOn,
+          now: NOW,
+          finalPnl
+        })
+
+        const [row] = snapshotRows(db)
+        expect(row).toMatchObject({
+          final_pnl: finalPnl,
+          basis_per_share: '6.5500',
+          total_premium_collected: '1595.0000',
+          trigger_event: 'PMCC_ASSIGNMENT_CLOSED'
+        })
+        expect(row.snapshot_at.startsWith(`${closedOn}T`)).toBe(true)
+        expect(snapshot.finalPnl).toBe(finalPnl)
+        expectTypeOf(snapshot.finalPnl).toEqualTypeOf<string>()
+      }
+    )
+
+    it('COVER_AND_KEEP: PMCC_SHORT_ASSIGNED writes NULL with the basis after the cover', () => {
+      const db = seedAssigned('COVER_AND_KEEP')
+
+      const { snapshot } = appendPmccSnapshot(db, POSITION_ID, {
+        triggerEvent: 'PMCC_SHORT_ASSIGNED',
+        eventDate: '2027-08-23',
+        now: NOW
+      })
+
+      const [row] = snapshotRows(db)
+      expect(row).toMatchObject({
+        final_pnl: null,
+        basis_per_share: '9.9500',
+        total_premium_collected: '1255.0000',
+        trigger_event: 'PMCC_SHORT_ASSIGNED'
+      })
+      expect(row.snapshot_at.startsWith('2027-08-23T')).toBe(true)
+      expect(snapshot.finalPnl).toBeNull()
+      expectTypeOf(snapshot.finalPnl).toEqualTypeOf<null>()
+    })
+
+    it('takes finalPnl for PMCC_ASSIGNMENT_CLOSED and rejects it for PMCC_SHORT_ASSIGNED', () => {
+      const at = { eventDate: '2027-08-23', now: NOW }
+      // @ts-expect-error a closing assignment must carry its final P&L
+      const closedWithout: AppendPmccSnapshotOptions<'PMCC_ASSIGNMENT_CLOSED'> = {
+        ...at,
+        triggerEvent: 'PMCC_ASSIGNMENT_CLOSED'
+      }
+      const keptWith: AppendPmccSnapshotOptions<'PMCC_SHORT_ASSIGNED'> = {
+        ...at,
+        triggerEvent: 'PMCC_SHORT_ASSIGNED',
+        // @ts-expect-error cover-and-keep leaves the PMCC open, so it has no final P&L
+        finalPnl: '2725.0000'
+      }
+      expectTypeOf(closedWithout).toHaveProperty('finalPnl').toEqualTypeOf<string>()
+      expectTypeOf(keptWith).toHaveProperty('finalPnl').toEqualTypeOf<undefined>()
+    })
   })
 })

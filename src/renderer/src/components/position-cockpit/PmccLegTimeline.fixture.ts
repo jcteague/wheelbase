@@ -272,6 +272,7 @@ export const XYZ_CYCLE_9_ASSIGNED: PmccCycle = {
       contract: { strike: '118.0000', expiration: '2027-08-20' },
       pricePerShare: null,
       total: null,
+      cover: null,
       fees: NO_FEES
     }
   ],

@@ -3,7 +3,8 @@
 // holds it — counts as unattributed), its coverage days add up, it does not depend on the order
 // events arrive in, its per-share figures hold when every leg is scaled, only a short-call open
 // ever starts a cycle, and a cycle with no recorded outcome reads open only until its short
-// expires.
+// expires. [US-111] Every history may settle its assignments with a cover and exercise its LEAPS;
+// an exercise moves nothing, and no PMCC leg role ever reads as an UNKNOWN row.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
@@ -28,7 +29,12 @@ import {
   type PmccTimelineEvent,
   type PmccTimelineInput
 } from './pmcc-timeline'
-import { nonNegativeMoney, pmccTimelineEvents, positiveMoney } from './test-fixtures/arbitraries'
+import { isPmccLegRole, LegRole } from './types'
+import {
+  nonNegativeMoney,
+  pmccSettledTimelineEvents,
+  positiveMoney
+} from './test-fixtures/arbitraries'
 
 /** The order the generator built the events in: date, then construction order. */
 const inBuiltOrder = (a: PmccTimelineEvent, b: PmccTimelineEvent): number =>
@@ -144,9 +150,9 @@ const isCovering = ({ soldOn, expiration, endedOn }: Sold, day: string): boolean
   soldOn <= day && day < (endedOn ?? expiration)
 
 describe('buildPmccTimeline properties', () => {
-  it('oracle: realized, open and unattributed short nets equal the ledger short credits, and the basis matches', () => {
+  it('oracle: realized, open and unattributed short nets equal the ledger short credits, assigned covers included, and the basis matches', () => {
     fc.assert(
-      fc.property(pmccTimelineEvents, (input) => {
+      fc.property(pmccSettledTimelineEvents, (input) => {
         const { cycles, summary } = timelineOf(input)
         const ledger = calculatePmccLedger({
           leapsContracts: leapsContractsOf(input),
@@ -173,7 +179,7 @@ describe('buildPmccTimeline properties', () => {
 
   it('oracle: counted day by day, the covered days are those some short call covers, and the gaps are exactly the rest', () => {
     fc.assert(
-      fc.property(pmccTimelineEvents, (input) => {
+      fc.property(pmccSettledTimelineEvents, (input) => {
         const { gaps, summary } = timelineOf(input)
         const window = windowDays(input)
         const covers = soldCalls(input)
@@ -191,7 +197,7 @@ describe('buildPmccTimeline properties', () => {
 
   it('invariant: an open cycle has DTE left at the window end, or at its sale when that is later; one past its expiration is unrecorded', () => {
     fc.assert(
-      fc.property(pmccTimelineEvents, (input) => {
+      fc.property(pmccSettledTimelineEvents, (input) => {
         const { cycles, windowEnd } = timelineOf(input)
         const end = parseISO(windowEnd)
         cycles.forEach((cycle) => {
@@ -214,7 +220,7 @@ describe('buildPmccTimeline properties', () => {
   })
 
   it('order independence: any permutation of the events gives the same timeline', () => {
-    const shuffled = pmccTimelineEvents.chain((input) =>
+    const shuffled = pmccSettledTimelineEvents.chain((input) =>
       fc
         .shuffledSubarray(input.events, {
           minLength: input.events.length,
@@ -231,7 +237,7 @@ describe('buildPmccTimeline properties', () => {
 
   it('scale invariance: k × every contract and fee keeps per-share figures and scales totals', () => {
     fc.assert(
-      fc.property(pmccTimelineEvents, fc.integer({ min: 2, max: 5 }), (input, k) => {
+      fc.property(pmccSettledTimelineEvents, fc.integer({ min: 2, max: 5 }), (input, k) => {
         const base = timelineOf(input)
         const scaled = timelineOf(scaledBy(input, k))
         expect(perShareFigures(scaled)).toEqual(perShareFigures(base))
@@ -241,7 +247,7 @@ describe('buildPmccTimeline properties', () => {
   })
 
   it('sale invariance: selling the LEAPS on or after the last event adds one CLOSE row and moves nothing else', () => {
-    const withSale = pmccTimelineEvents.chain((input) =>
+    const withSale = pmccSettledTimelineEvents.chain((input) =>
       fc
         .record({
           daysAfter: fc.integer({ min: 0, max: 30 }),
@@ -263,7 +269,8 @@ describe('buildPmccTimeline properties', () => {
           date,
           contracts,
           contract,
-          fees: sale.fees
+          fees: sale.fees,
+          disposal: 'SOLD'
         }
         const sold = timelineOf({ ...input, events: [...input.events, close] })
         const total = new Decimal(sale.price).times(100 * contracts).toFixed(4)
@@ -273,7 +280,7 @@ describe('buildPmccTimeline properties', () => {
             ...held.leapsTrack,
             rows: [
               ...held.leapsTrack.rows,
-              { kind: 'CLOSE', date, contract, total, fees: sale.fees }
+              { kind: 'CLOSE', date, contract, total, fees: sale.fees, disposal: 'SOLD' }
             ]
           }
         })
@@ -281,9 +288,61 @@ describe('buildPmccTimeline properties', () => {
     )
   })
 
+  it('exercise invariance: exercising the LEAPS on or after the last event adds one CLOSE row at its strike and moves nothing else', () => {
+    const withExercise = pmccSettledTimelineEvents.chain((input) =>
+      fc
+        .record({ daysAfter: fc.integer({ min: 0, max: 30 }), fees: nonNegativeMoney(10) })
+        .map((exercise) => ({ input, exercise }))
+    )
+    fc.assert(
+      fc.property(withExercise, ({ input, exercise }) => {
+        const held = timelineOf(input)
+        const lastDay = input.events.map(timelineEventDate).sort().at(-1) ?? held.start
+        const contracts = input.events.filter(isLeapsHolding).at(-1)?.contracts ?? 0
+        const date = format(addDays(parseISO(lastDay), exercise.daysAfter), 'yyyy-MM-dd')
+        const { strike } = held.leapsTrack.current
+        const contract = { ...held.leapsTrack.current, pricePerShare: strike }
+        const close: PmccTimelineEvent = {
+          kind: 'LEAPS_CLOSE',
+          seq: input.events.length,
+          date,
+          contracts,
+          contract,
+          fees: exercise.fees,
+          disposal: 'EXERCISED'
+        }
+        const exercised = timelineOf({ ...input, events: [...input.events, close] })
+        const total = new Decimal(strike).times(100 * contracts).toFixed(4)
+        expect(exercised).toEqual({
+          ...held,
+          leapsTrack: {
+            ...held.leapsTrack,
+            rows: [
+              ...held.leapsTrack.rows,
+              { kind: 'CLOSE', date, contract, total, fees: exercise.fees, disposal: 'EXERCISED' }
+            ]
+          }
+        })
+      })
+    )
+  })
+
+  it('guard: no history shows a PMCC leg role as an UNKNOWN row', () => {
+    const pmccRoles = new Set<string>(LegRole.options.filter(isPmccLegRole))
+    fc.assert(
+      fc.property(pmccSettledTimelineEvents, (input) => {
+        const { leapsTrack, cycles } = timelineOf(input)
+        const unknownRoles = [...leapsTrack.rows, ...cycles.flatMap((cycle) => cycle.rows)].flatMap(
+          (row) => (row.kind === 'UNKNOWN' ? [row.role] : [])
+        )
+        expect(unknownRoles.filter((role) => pmccRoles.has(role))).toEqual([])
+      })
+    )
+  })
+
   it('guard: one cycle per short-call open, whatever the number of rolls', () => {
     fc.assert(
-      fc.property(pmccTimelineEvents, (input) => {
+      fc.property(pmccSettledTimelineEvents, (input) => {
         const opens = input.events.filter((event) => event.kind === 'SHORT_OPEN').length
         expect(timelineOf(input).cycles).toHaveLength(opens)
       })
@@ -327,7 +386,12 @@ function perShareFigures({ leapsTrack, cycles, summary }: PmccTimeline): (string
     ...cycles.flatMap((cycle) => [
       cycle.netPerShare,
       cycle.basisAfter,
-      ...cycle.rows.flatMap((row) => (row.kind === 'ROLL' ? rollPerShare(row.net) : []))
+      ...cycle.rows.flatMap((row) => {
+        if (row.kind === 'ROLL') return rollPerShare(row.net)
+        return row.kind === 'END' && row.outcome === 'ASSIGNED' && row.cover !== null
+          ? rollPerShare(row.cover)
+          : []
+      })
     ]),
     summary.realizedPerShare,
     summary.average?.perShare ?? null,
@@ -348,6 +412,9 @@ function totals({ leapsTrack, cycles, summary }: PmccTimeline): (string | null)[
   const rowTotals = (row: PmccLeapsRow | PmccCycleRow): (string | null)[] => {
     if (row.kind === 'ROLL') return [row.net.total, row.fees]
     if (row.kind === 'UNKNOWN') return []
+    if (row.kind === 'END' && row.outcome === 'ASSIGNED') {
+      return [row.total, row.fees, row.cover?.total ?? null]
+    }
     return [row.total, row.fees]
   }
   return [

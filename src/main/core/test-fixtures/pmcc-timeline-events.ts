@@ -44,6 +44,11 @@ export interface XyzOptions {
   leapsRollOpenedOn?: string
   /** Ends cycle 9 by assignment on this day; open otherwise. */
   cycle9AssignedOn?: string
+  /**
+   * [US-111] Cover-and-keep's cover on cycle 9's assignment, as the ledger's signed cash per
+   * share (`+` a debit: shares bought above the strike), with the share fee; none by default.
+   */
+  cycle9Cover?: { cashPerShare: string; fees?: string }
   valuationDate?: string
   closedDate?: string | null
 }
@@ -89,6 +94,7 @@ export function xyzBackground(options: XyzOptions = {}): PmccTimelineInput {
     cycle1Fees = NO_FEES,
     leapsRollOpenedOn = '2027-07-09',
     cycle9AssignedOn,
+    cycle9Cover,
     valuationDate = '2027-08-13',
     closedDate = null
   } = options
@@ -106,7 +112,15 @@ export function xyzBackground(options: XyzOptions = {}): PmccTimelineInput {
             outcome: 'ASSIGNED',
             contract: { strike: '118.0000', expiration: '2027-08-20' },
             pricePerShare: null,
-            contribution: noCashEnd(contracts)
+            contribution:
+              cycle9Cover === undefined
+                ? noCashEnd(contracts)
+                : contribution(
+                    'SHORT',
+                    cycle9Cover.cashPerShare,
+                    contracts,
+                    cycle9Cover.fees ?? NO_FEES
+                  )
           }
         ]
 
@@ -374,7 +388,19 @@ export const leapsCloseEvent = (
   date,
   contracts: 1,
   contract: fill('85.0000', '2028-01-21', price),
-  fees
+  fees,
+  disposal: 'SOLD'
+})
+
+/** [US-111] Exercises the $85 · 2028-01-21 LEAPS to deliver: it fills at its strike. */
+export const leapsExercisedEvent = (seq: number, date: string): PmccTimelineEvent => ({
+  kind: 'LEAPS_CLOSE',
+  seq,
+  date,
+  contracts: 1,
+  contract: fill('85.0000', '2028-01-21', '85.0000'),
+  fees: NO_FEES,
+  disposal: 'EXERCISED'
 })
 
 /** One LEAPS and one $108 short sold 2026-10-23 at 1.00, bought back 2026-11-06 at 1.50. */

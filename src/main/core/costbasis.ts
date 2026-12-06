@@ -5,6 +5,7 @@
 
 import Decimal from 'decimal.js'
 import { fixed4, money4 } from '../../shared/decimal-text'
+import { netDirection, type NetDirection } from '../../shared/net-direction'
 import { toFiniteDecimal } from './finite-decimal'
 
 Decimal.set({ rounding: Decimal.ROUND_HALF_UP })
@@ -603,5 +604,233 @@ export function settlePmccClose(input: PmccCloseSettlementInput): PmccCloseSettl
     settlementCash: money4(settlementCash),
     finalPnl: money4(finalPnl),
     percentOfBasis: basisTotal.gt(0) ? fixed4(finalPnl.dividedBy(basisTotal).times(100)) : null
+  }
+}
+
+interface AssignmentCommon {
+  shortStrike: string
+  /** The assigned short's contracts: the shares delivered are 100 × this. */
+  shortContracts: number
+}
+
+/** The LEAPS quote that names the extrinsic; null when there is none. */
+export interface LeapsMark {
+  midPerShare: string
+  underlyingPrice: string
+}
+
+export type PmccAssignmentSettlementInput =
+  | (AssignmentCommon & {
+      settlement: 'EXERCISE'
+      leapsStrike: string
+      /** On the LEAPS_EXERCISED leg. */
+      fees: string
+      /** The US-103 ledger's basisTotal before the assignment. */
+      basisTotal: string
+      leapsMark: LeapsMark | null
+    })
+  | (AssignmentCommon & {
+      settlement: 'SELL_AND_COVER'
+      leapsStrike: string
+      leapsContracts: number
+      salePricePerShare: string
+      sharePricePerShare: string
+      leapsFees: string
+      shareFees: string
+      basisTotal: string
+    })
+  | (AssignmentCommon & {
+      settlement: 'COVER_AND_KEEP'
+      sharePricePerShare: string
+      shareFees: string
+    })
+
+export type PmccAssignmentSettlementResult =
+  | {
+      settlement: 'EXERCISE'
+      /** leapsStrike × 100 × shortContracts */
+      exerciseCost: string
+      /** shortStrike × 100 × shortContracts */
+      deliveryCash: string
+      fees: string
+      /** deliveryCash − exerciseCost − fees */
+      settlementCash: string
+      /** settlementCash − basisTotal */
+      realizedPnl: string
+      /** (mid − max(0, underlying − leapsStrike)) × 100 × shortContracts; null with no mark. */
+      extrinsicForfeited: string | null
+    }
+  | {
+      settlement: 'SELL_AND_COVER'
+      /** sale × 100 × leapsContracts */
+      saleProceeds: string
+      /** sharePrice × 100 × shortContracts */
+      shareCost: string
+      deliveryCash: string
+      /** leapsFees + shareFees */
+      fees: string
+      /** saleProceeds + deliveryCash − shareCost − fees */
+      settlementCash: string
+      realizedPnl: string
+      /** (sale − (sharePrice − leapsStrike)) × 100 × leapsContracts: the sale's premium over exercise parity. */
+      extrinsicCaptured: string
+    }
+  | {
+      settlement: 'COVER_AND_KEEP'
+      shareCost: string
+      deliveryCash: string
+      /** shareCost − deliveryCash, signed: + debit, − credit. */
+      coverCost: string
+      /** sharePrice − shortStrike, signed. */
+      coverPerShare: string
+      coverDirection: NetDirection
+      /** The cover on the short side: cashPerShare = coverPerShare, fees = shareFees. */
+      contribution: PmccContribution
+    }
+
+type AssignmentSettlement = PmccAssignmentSettlementInput['settlement']
+
+type AssignmentInput<S extends AssignmentSettlement> = Extract<
+  PmccAssignmentSettlementInput,
+  { settlement: S }
+>
+
+type AssignmentResult<S extends AssignmentSettlement> = Extract<
+  PmccAssignmentSettlementResult,
+  { settlement: S }
+>
+
+interface Delivery {
+  shortStrike: Decimal
+  /** 100 × shortContracts */
+  shares: number
+  /** shortStrike × shares: the cash the assignment pays for the shares delivered. */
+  deliveryCash: Decimal
+}
+
+/** The assigned short's delivery; throws a `RangeError` on a bad strike or contract count. */
+function delivery(input: AssignmentCommon): Delivery {
+  assertPositiveContracts(input.shortContracts, 'shortContracts')
+  const shortStrike = parseFinite(input.shortStrike, 'shortStrike')
+  const shares = sharesFromContracts(input.shortContracts)
+  return { shortStrike, shares, deliveryCash: shortStrike.times(shares) }
+}
+
+/** A closing settlement's cash and the P&L it realizes against the ledger basis. */
+function realizedAgainstBasis(
+  settlementCash: Decimal,
+  basisTotal: Decimal
+): { settlementCash: string; realizedPnl: string } {
+  return {
+    settlementCash: money4(settlementCash),
+    realizedPnl: money4(settlementCash.minus(basisTotal))
+  }
+}
+
+/** A LEAPS mark's extrinsic per share: its mid less its intrinsic at the underlying price. */
+function markExtrinsic(mark: LeapsMark, leapsStrike: Decimal): Decimal {
+  const mid = parseFinite(mark.midPerShare, 'midPerShare')
+  const underlying = parseFinite(mark.underlyingPrice, 'underlyingPrice')
+  return mid.minus(Decimal.max(0, underlying.minus(leapsStrike)))
+}
+
+function settleExercise(input: AssignmentInput<'EXERCISE'>): AssignmentResult<'EXERCISE'> {
+  const { shares, deliveryCash } = delivery(input)
+  const leapsStrike = parseFinite(input.leapsStrike, 'leapsStrike')
+  const fees = parseFinite(input.fees, 'fees')
+  const basisTotal = parseFinite(input.basisTotal, 'basisTotal')
+
+  const exerciseCost = leapsStrike.times(shares)
+
+  return {
+    settlement: 'EXERCISE',
+    exerciseCost: money4(exerciseCost),
+    deliveryCash: money4(deliveryCash),
+    fees: money4(fees),
+    ...realizedAgainstBasis(deliveryCash.minus(exerciseCost).minus(fees), basisTotal),
+    extrinsicForfeited:
+      input.leapsMark === null
+        ? null
+        : money4(markExtrinsic(input.leapsMark, leapsStrike).times(shares))
+  }
+}
+
+function settleSellAndCover(
+  input: AssignmentInput<'SELL_AND_COVER'>
+): AssignmentResult<'SELL_AND_COVER'> {
+  const { shares, deliveryCash } = delivery(input)
+  assertPositiveContracts(input.leapsContracts, 'leapsContracts')
+  const leapsShares = sharesFromContracts(input.leapsContracts)
+  const leapsStrike = parseFinite(input.leapsStrike, 'leapsStrike')
+  const salePrice = parseFinite(input.salePricePerShare, 'salePricePerShare')
+  const sharePrice = parseFinite(input.sharePricePerShare, 'sharePricePerShare')
+  const fees = parseFinite(input.leapsFees, 'leapsFees').plus(
+    parseFinite(input.shareFees, 'shareFees')
+  )
+  const basisTotal = parseFinite(input.basisTotal, 'basisTotal')
+
+  const saleProceeds = salePrice.times(leapsShares)
+  const shareCost = sharePrice.times(shares)
+  const settlementCash = saleProceeds.plus(deliveryCash).minus(shareCost).minus(fees)
+  // What exercising would have been worth per share: the LEAPS' intrinsic at the share price.
+  const exerciseParity = sharePrice.minus(leapsStrike)
+
+  return {
+    settlement: 'SELL_AND_COVER',
+    saleProceeds: money4(saleProceeds),
+    shareCost: money4(shareCost),
+    deliveryCash: money4(deliveryCash),
+    fees: money4(fees),
+    ...realizedAgainstBasis(settlementCash, basisTotal),
+    extrinsicCaptured: money4(salePrice.minus(exerciseParity).times(leapsShares))
+  }
+}
+
+function settleCoverAndKeep(
+  input: AssignmentInput<'COVER_AND_KEEP'>
+): AssignmentResult<'COVER_AND_KEEP'> {
+  const { shortStrike, shares, deliveryCash } = delivery(input)
+  const sharePrice = parseFinite(input.sharePricePerShare, 'sharePricePerShare')
+  const shareFees = parseFinite(input.shareFees, 'shareFees')
+
+  const shareCost = sharePrice.times(shares)
+  const coverPerShare = sharePrice.minus(shortStrike)
+
+  return {
+    settlement: 'COVER_AND_KEEP',
+    shareCost: money4(shareCost),
+    deliveryCash: money4(deliveryCash),
+    coverCost: money4(shareCost.minus(deliveryCash)),
+    coverPerShare: money4(coverPerShare),
+    // netDirection reads a received − paid net; the cover is paid − received.
+    coverDirection: netDirection(coverPerShare.negated()),
+    contribution: {
+      side: 'SHORT',
+      cashPerShare: money4(coverPerShare),
+      contracts: input.shortContracts,
+      fees: money4(shareFees)
+    }
+  }
+}
+
+/**
+ * Settles an assigned PMCC short by `input.settlement`: exercise the LEAPS to deliver, sell the
+ * LEAPS and buy shares to deliver, or buy shares to deliver and keep the LEAPS. The closing
+ * settlements realize their cash against the ledger basis; cover-and-keep returns the cover as a
+ * short-side contribution for the ledger and the cycle net.
+ */
+export function settlePmccAssignment<I extends PmccAssignmentSettlementInput>(
+  input: I
+): AssignmentResult<I['settlement']>
+export function settlePmccAssignment(
+  input: PmccAssignmentSettlementInput
+): PmccAssignmentSettlementResult {
+  switch (input.settlement) {
+    case 'EXERCISE':
+      return settleExercise(input)
+    case 'SELL_AND_COVER':
+      return settleSellAndCover(input)
+    case 'COVER_AND_KEEP':
+      return settleCoverAndKeep(input)
   }
 }

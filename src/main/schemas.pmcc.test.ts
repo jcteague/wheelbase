@@ -26,12 +26,16 @@ describe('PmccTriggerEvent', () => {
       'PMCC_SHORT_CLOSED',
       'PMCC_SHORT_ROLL',
       'PMCC_LEAPS_ROLL',
-      'PMCC_LEAPS_CLOSED'
+      'PMCC_LEAPS_CLOSED',
+      'PMCC_ASSIGNMENT_CLOSED',
+      'PMCC_SHORT_ASSIGNED'
     ])
   })
 
-  it('names PMCC_LEAPS_CLOSED as the only terminal trigger', () => {
-    expectTypeOf<PmccTerminalTriggerEvent>().toEqualTypeOf<'PMCC_LEAPS_CLOSED'>()
+  it('names the LEAPS sale and the closing assignment as the terminal triggers', () => {
+    expectTypeOf<PmccTerminalTriggerEvent>().toEqualTypeOf<
+      'PMCC_LEAPS_CLOSED' | 'PMCC_ASSIGNMENT_CLOSED'
+    >()
   })
 
   it('rejects a wheel trigger event', () => {

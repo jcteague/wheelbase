@@ -17,7 +17,8 @@ import {
   openPmcc,
   expirePmccShort,
   closePmccShortEarly,
-  closePmccLeaps
+  closePmccLeaps,
+  assignPmccShort
 } from './lifecycle'
 import type {
   CloseCspInput,
@@ -35,7 +36,8 @@ import type {
   SellPmccShortInput,
   ExpirePmccShortInput,
   ClosePmccShortEarlyInput,
-  ClosePmccLeapsInput
+  ClosePmccLeapsInput,
+  AssignPmccShortInput
 } from './lifecycle'
 
 // ---------------------------------------------------------------------------
@@ -2478,6 +2480,257 @@ describe('closePmccLeaps', () => {
       expectRejection(
         validInput({ salePricePerShare: '0.0000', fees: '-1.0000' }),
         PRICE_NOT_POSITIVE
+      )
+    })
+  })
+})
+
+describe('assignPmccShort', () => {
+  // XYZ: the cycle-9 short call ($118 · 2027-08-20 · 1 contract, sold 2027-07-23) against one
+  // LEAPS; the sale is the last recorded trade and today is 2027-08-24.
+  const XYZ_SHORT = {
+    strike: '118.0000',
+    expiration: '2027-08-20',
+    fillDate: '2027-07-23',
+    contracts: 1
+  }
+
+  function validInput(overrides: Partial<AssignPmccShortInput> = {}): AssignPmccShortInput {
+    return {
+      currentPhase: 'PMCC_OPEN',
+      settlement: 'SELL_AND_COVER',
+      openShort: XYZ_SHORT,
+      leapsContracts: 1,
+      lastTradeDate: '2027-07-23',
+      today: '2027-08-24',
+      assignmentDate: '2027-08-20',
+      settlementDate: '2027-08-23',
+      salePricePerShare: '37.2000',
+      sharePricePerShare: '121.4000',
+      leapsFees: '0.0000',
+      shareFees: '0.0000',
+      ...overrides
+    }
+  }
+
+  function expectRejection(
+    input: AssignPmccShortInput,
+    expected: { field: string; code: string; message: string }
+  ): void {
+    const e = catchValidation(() => assignPmccShort(input))
+    expect({ field: e.field, code: e.code, message: e.message }).toEqual(expected)
+  }
+
+  const NO_OPEN_SHORT = {
+    field: '__root__',
+    code: 'no_open_short_call',
+    message: 'This PMCC has no open short call to assign.'
+  }
+  const ASSIGNMENT_BEFORE_OPEN = {
+    field: 'assignmentDate',
+    code: 'assignment_before_open',
+    message: 'Assignment date cannot be before the short call was sold (2027-07-23)'
+  }
+
+  describe('accepts', () => {
+    it('an exercise on 2027-08-20, closing on the assignment date, not the settlement date', () => {
+      expect(assignPmccShort(validInput({ settlement: 'EXERCISE' }))).toEqual({
+        settlement: 'EXERCISE',
+        phase: 'PMCC_CLOSED',
+        closes: true,
+        closingDate: '2027-08-20'
+      })
+    })
+
+    it('a sell-and-cover settled 2027-08-23, closing on the settlement date', () => {
+      expect(assignPmccShort(validInput())).toEqual({
+        settlement: 'SELL_AND_COVER',
+        phase: 'PMCC_CLOSED',
+        closes: true,
+        closingDate: '2027-08-23'
+      })
+    })
+
+    it('a cover-and-keep settled 2027-08-23, leaving the position PMCC_OPEN', () => {
+      expect(assignPmccShort(validInput({ settlement: 'COVER_AND_KEEP' }))).toEqual({
+        settlement: 'COVER_AND_KEEP',
+        phase: 'PMCC_OPEN',
+        closes: false,
+        closingDate: '2027-08-23'
+      })
+    })
+
+    it('an early exercise on 2027-08-11, closing that day', () => {
+      expect(
+        assignPmccShort(validInput({ settlement: 'EXERCISE', assignmentDate: '2027-08-11' }))
+      ).toEqual({
+        settlement: 'EXERCISE',
+        phase: 'PMCC_CLOSED',
+        closes: true,
+        closingDate: '2027-08-11'
+      })
+    })
+  })
+
+  describe('rejects', () => {
+    it.each(['PMCC_CLOSED', 'CC_OPEN'] as const)('a %s position', (currentPhase) => {
+      expectRejection(validInput({ currentPhase }), NOT_PMCC_OPEN)
+    })
+
+    it('a PMCC with no open short call', () => {
+      expectRejection(validInput({ openShort: null }), NO_OPEN_SHORT)
+    })
+
+    // Each rule shared with the form (pmccAssignmentIssues) surfaces unchanged.
+    it.each<{
+      name: string
+      patch: Partial<AssignPmccShortInput>
+      expected: { field: string; code: string; message: string }
+    }>([
+      {
+        name: 'an assignment before the short call was sold',
+        patch: { assignmentDate: '2027-07-22' },
+        expected: ASSIGNMENT_BEFORE_OPEN
+      },
+      {
+        name: 'an assignment after the expiration',
+        patch: { assignmentDate: '2027-08-21', settlementDate: '2027-08-21' },
+        expected: {
+          field: 'assignmentDate',
+          code: 'assignment_after_expiration',
+          message: 'Assignment date cannot be after the expiration (2027-08-20)'
+        }
+      },
+      {
+        name: 'an assignment in the future (and past the expiration)',
+        patch: { assignmentDate: '2027-08-25', settlementDate: '2027-08-25' },
+        expected: {
+          field: 'assignmentDate',
+          code: 'cannot_be_future',
+          message: 'Assignment date cannot be in the future'
+        }
+      },
+      {
+        name: 'a settlement before the assignment',
+        patch: { settlementDate: '2027-08-19' },
+        expected: {
+          field: 'settlementDate',
+          code: 'before_assignment',
+          message: 'Settlement date cannot be before the assignment date'
+        }
+      },
+      {
+        name: 'a settlement in the future',
+        patch: { settlementDate: '2027-08-25' },
+        expected: {
+          field: 'settlementDate',
+          code: 'cannot_be_future',
+          message: 'Settlement date cannot be in the future'
+        }
+      },
+      {
+        name: 'a sell-and-cover settled before the last recorded trade',
+        patch: {
+          lastTradeDate: '2027-08-01',
+          assignmentDate: '2027-07-30',
+          settlementDate: '2027-07-30'
+        },
+        expected: {
+          field: 'settlementDate',
+          code: 'before_last_trade',
+          message: 'Settlement date cannot be before the last recorded trade (2027-08-01)'
+        }
+      },
+      {
+        name: 'an exercise before the last recorded trade',
+        patch: {
+          settlement: 'EXERCISE',
+          lastTradeDate: '2027-08-01',
+          assignmentDate: '2027-07-30'
+        },
+        expected: {
+          field: 'assignmentDate',
+          code: 'before_last_trade',
+          message: 'Assignment date cannot be before the last recorded trade (2027-08-01)'
+        }
+      },
+      {
+        name: 'a LEAPS sale price of 0',
+        patch: { salePricePerShare: '0.0000' },
+        expected: {
+          field: 'salePricePerShare',
+          code: 'must_be_positive',
+          message: 'LEAPS sale price must be greater than zero'
+        }
+      },
+      {
+        name: 'a share price of 0',
+        patch: { sharePricePerShare: '0.0000' },
+        expected: {
+          field: 'sharePricePerShare',
+          code: 'must_be_positive',
+          message: 'Share purchase price must be greater than zero'
+        }
+      },
+      {
+        name: 'negative LEAPS fees',
+        patch: { leapsFees: '-1.0000' },
+        expected: {
+          field: 'leapsFees',
+          code: 'must_be_non_negative',
+          message: 'Fees cannot be negative.'
+        }
+      },
+      {
+        name: 'negative share fees',
+        patch: { shareFees: '-1.0000' },
+        expected: {
+          field: 'shareFees',
+          code: 'must_be_non_negative',
+          message: 'Fees cannot be negative.'
+        }
+      },
+      {
+        name: 'an exercise of 1 LEAPS against 2 short contracts',
+        patch: { settlement: 'EXERCISE', openShort: { ...XYZ_SHORT, contracts: 2 } },
+        expected: {
+          field: 'settlement',
+          code: 'leaps_cannot_cover',
+          message:
+            '1 LEAPS contract cannot deliver 200 shares — sell and cover, or cover from the market'
+        }
+      },
+      {
+        name: 'an exercise of 2 LEAPS against 1 short contract',
+        patch: { settlement: 'EXERCISE', leapsContracts: 2 },
+        expected: {
+          field: 'settlement',
+          code: 'exercise_leaves_leaps_open',
+          message:
+            'Exercising 1 of 2 LEAPS contracts would leave 1 open — sell and cover, or cover from the market'
+        }
+      }
+    ])('$name', ({ patch, expected }) => {
+      expectRejection(validInput(patch), expected)
+    })
+  })
+
+  describe('rule order', () => {
+    it('reports the phase before a missing short call and a bad date', () => {
+      expectRejection(
+        validInput({ currentPhase: 'PMCC_CLOSED', openShort: null, assignmentDate: '2027-07-22' }),
+        NOT_PMCC_OPEN
+      )
+    })
+
+    it('reports a missing short call before a bad date', () => {
+      expectRejection(validInput({ openShort: null, assignmentDate: '2027-07-22' }), NO_OPEN_SHORT)
+    })
+
+    it('reports the first shared-rule issue: the assignment date before the sale price', () => {
+      expectRejection(
+        validInput({ assignmentDate: '2027-07-22', salePricePerShare: '0.0000' }),
+        ASSIGNMENT_BEFORE_OPEN
       )
     })
   })

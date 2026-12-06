@@ -37,7 +37,11 @@ import {
   type RollChain
 } from './roll-chains'
 
-/** The side each basis leg moves. The LEAPS sale settles the position, so it has none. */
+/**
+ * The side each basis leg moves. A settlement leg (the LEAPS sold or exercised, the shares bought
+ * to deliver) settles the position, so it has none; an assignment's cover rides on its
+ * SHORT_CALL_ASSIGNED leg.
+ */
 const PMCC_LEG_SIDE: Record<PmccBasisLegRole, PmccLedgerSide> = {
   LEAPS_OPEN: 'LONG',
   SHORT_CALL_OPEN: 'SHORT',
@@ -99,7 +103,7 @@ function isKnownPmccLeg(leg: LegRecord): leg is LegWithRole<PmccLegRole> {
   return isPmccLegRole(leg.legRole)
 }
 
-/** A PMCC leg the ledger counts: every PMCC role but a settlement (the LEAPS sale). */
+/** A PMCC leg the ledger counts: every PMCC role but a settlement role. */
 export function isPmccBasisLeg(leg: LegRecord): leg is LegWithRole<PmccBasisLegRole> {
   return isPmccBasisLegRole(leg.legRole)
 }

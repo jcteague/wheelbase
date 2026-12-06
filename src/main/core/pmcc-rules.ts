@@ -6,6 +6,8 @@
 // [US-115] And a subsequent short call's rules, shared by `sellPmccShort` and the Sell Short
 // Call schema.
 // [US-120] And the LEAPS sale's rules, shared by `closePmccLeaps` and the Close Position schema.
+// [US-111] And the assignment's rules, shared by `assignPmccShort` and the Record Assignment
+// schema.
 // Pure: no database, broker or logging imports.
 import Decimal from 'decimal.js'
 import { format, isBefore, parseISO } from 'date-fns'
@@ -17,6 +19,7 @@ import type {
   RollPmccLeapsInput,
   RollPmccShortCallInput
 } from './lifecycle'
+import type { AssignPmccShortPayload, PmccAssignmentSettlement } from '../schemas'
 
 /** The leg values the cross-leg rules read. `undefined` marks a value that is not yet decided
  *  (a form field mid-edit); every rule that reads it is skipped. */
@@ -623,5 +626,277 @@ export function pmccLeapsCloseIssues({
     ),
     // Stryker disable next-line ConditionalExpression: equivalent — the guard only narrows the type; comparing undefined with `<`, `>` or `<=` is already false
     ...issueIf(fillDate !== undefined && fillDate > today, 'fillDate', CLOSE_FILL_DATE_IN_FUTURE)
+  ]
+}
+
+// [US-111] Recording the assignment of the open short call.
+
+/** An assignment needs an open short call — `assignPmccShort`'s `requireOpenShort` rule. */
+export const NO_OPEN_SHORT_TO_ASSIGN = {
+  code: 'no_open_short_call',
+  message: 'This PMCC has no open short call to assign.'
+} as const satisfies PmccRule
+
+export const ASSIGNMENT_DATE_IN_FUTURE = {
+  code: 'cannot_be_future',
+  message: 'Assignment date cannot be in the future'
+} as const satisfies PmccRule
+
+export const SETTLEMENT_DATE_IN_FUTURE = {
+  code: 'cannot_be_future',
+  message: 'Settlement date cannot be in the future'
+} as const satisfies PmccRule
+
+export const LEAPS_SALE_PRICE_NOT_POSITIVE = {
+  code: 'must_be_positive',
+  message: 'LEAPS sale price must be greater than zero'
+} as const satisfies PmccRule
+
+export const SHARE_PRICE_NOT_POSITIVE = {
+  code: 'must_be_positive',
+  message: 'Share purchase price must be greater than zero'
+} as const satisfies PmccRule
+
+/** The fields the assignment rules report on — the Record Assignment form's own fields;
+ *  `settlement` carries the contract rules, which no single input owns. */
+export type PmccAssignmentField =
+  | 'assignmentDate'
+  | 'settlementDate'
+  | 'salePricePerShare'
+  | 'sharePricePerShare'
+  | 'leapsFees'
+  | 'shareFees'
+  | 'settlement'
+
+/** The open short call being assigned: its terms and the contracts that must be delivered. */
+export type PmccAssignedShortTerms = PmccShortCallTerms & { contracts: number }
+
+/** The assignment's values and the facts they are judged against. A price or fee left
+ *  `undefined` is not yet typed (a form field mid-edit), and its rule is skipped; a settlement
+ *  reads only the values it uses. */
+/** The inputs that only some settlements read. */
+export type PmccAssignmentSettlementInput =
+  | 'settlementDate'
+  | 'salePricePerShare'
+  | 'sharePricePerShare'
+  | 'leapsFees'
+  | 'shareFees'
+
+/** For one settlement, whether its IPC payload member carries each input. */
+type ReadsOf<S extends PmccAssignmentSettlement> = {
+  [F in PmccAssignmentSettlementInput]: F extends keyof Extract<
+    AssignPmccShortPayload,
+    { settlement: S }
+  >
+    ? true
+    : false
+}
+
+/**
+ * [US-111] Which inputs each settlement reads: an exercise settles on the assignment date with the
+ * LEAPS alone; cover and keep never touches the LEAPS. Checked against the payload union, so the
+ * rules, the form's inputs and the Result card follow any change to a payload member.
+ */
+export const PMCC_ASSIGNMENT_READS = {
+  EXERCISE: {
+    settlementDate: false,
+    salePricePerShare: false,
+    sharePricePerShare: false,
+    leapsFees: true,
+    shareFees: false
+  },
+  SELL_AND_COVER: {
+    settlementDate: true,
+    salePricePerShare: true,
+    sharePricePerShare: true,
+    leapsFees: true,
+    shareFees: true
+  },
+  COVER_AND_KEEP: {
+    settlementDate: true,
+    salePricePerShare: false,
+    sharePricePerShare: true,
+    leapsFees: false,
+    shareFees: true
+  }
+} as const satisfies { [S in PmccAssignmentSettlement]: ReadsOf<S> }
+
+export interface PmccAssignmentValues {
+  settlement: PmccAssignmentSettlement
+  openShort: PmccAssignedShortTerms
+  leapsContracts: number
+  /** The latest fill date among the position's legs (`latestFillDate`). */
+  lastTradeDate: string
+  /** ISO New York date the dates are judged against. */
+  today: string
+  assignmentDate: string
+  /** Read for `SELL_AND_COVER` and `COVER_AND_KEEP`; an exercise settles on the assignment date. */
+  settlementDate: string
+  /** `SELL_AND_COVER` only. */
+  salePricePerShare?: string
+  /** `SELL_AND_COVER` and `COVER_AND_KEEP`. */
+  sharePricePerShare?: string
+  /** `EXERCISE` and `SELL_AND_COVER`. */
+  leapsFees?: string
+  /** `SELL_AND_COVER` and `COVER_AND_KEEP`. */
+  shareFees?: string
+}
+
+type PmccClosingDateValues = Pick<
+  PmccAssignmentValues,
+  'settlement' | 'assignmentDate' | 'settlementDate'
+>
+
+/** The date the assignment's snapshot is written for: the assignment date for an exercise
+ *  (exercise and assignment settle together), the settlement date otherwise. */
+export const pmccClosingDate = ({
+  settlement,
+  assignmentDate,
+  settlementDate
+}: PmccClosingDateValues): string => (settlement === 'EXERCISE' ? assignmentDate : settlementDate)
+
+/** The date field that holds the closing date. */
+type PmccAssignmentDateField = Extract<PmccAssignmentField, 'assignmentDate' | 'settlementDate'>
+
+const DATE_LABEL = {
+  assignmentDate: 'Assignment date',
+  settlementDate: 'Settlement date'
+} as const satisfies Record<PmccAssignmentDateField, string>
+
+const beforeLastTrade = (field: PmccAssignmentDateField, lastTradeDate: string): PmccRule => ({
+  code: 'before_last_trade',
+  message: `${DATE_LABEL[field]} cannot be before the last recorded trade (${lastTradeDate})`
+})
+
+const SETTLE_ANOTHER_WAY = 'sell and cover, or cover from the market'
+
+const leapsContractsWord = (count: number): string =>
+  `${count} LEAPS contract${count === 1 ? '' : 's'}`
+
+/** A rule of a field's chain: whether it is broken, and its rule, built only when it is. */
+type PmccChainedRule = readonly [broken: boolean, rule: () => PmccRule]
+
+/** One field's rules in order: the first broken one is that field's only issue. */
+function firstBroken<F extends string>(
+  field: F,
+  rules: readonly PmccChainedRule[]
+): PmccIssue<F>[] {
+  const hit = rules.find(([broken]) => broken)
+  return hit === undefined ? [] : [{ field, ...hit[1]() }]
+}
+
+/** The closing date before the last recorded trade, reported on the closing date's own field. */
+function lastTradeRule(v: PmccAssignmentValues): PmccChainedRule {
+  const field: PmccAssignmentDateField =
+    v.settlement === 'EXERCISE' ? 'assignmentDate' : 'settlementDate'
+  return [pmccClosingDate(v) < v.lastTradeDate, () => beforeLastTrade(field, v.lastTradeDate)]
+}
+
+/** Before the short's sale → in the future → after its expiration → (exercise) before the last
+ *  trade. The future rule leads on purpose: the AC's `2027-08-25` is past both. */
+function assignmentDateIssues(v: PmccAssignmentValues): PmccIssue<PmccAssignmentField>[] {
+  const { assignmentDate, openShort } = v
+  return firstBroken('assignmentDate', [
+    [
+      assignmentDate < openShort.fillDate,
+      () => ({
+        code: 'assignment_before_open',
+        message: `Assignment date cannot be before the short call was sold (${openShort.fillDate})`
+      })
+    ],
+    [assignmentDate > v.today, () => ASSIGNMENT_DATE_IN_FUTURE],
+    [
+      assignmentDate > openShort.expiration,
+      () => ({
+        code: 'assignment_after_expiration',
+        message: `Assignment date cannot be after the expiration (${openShort.expiration})`
+      })
+    ],
+    ...(v.settlement === 'EXERCISE' ? [lastTradeRule(v)] : [])
+  ])
+}
+
+/** Before the assignment → in the future → before the last trade; an exercise has none. */
+function settlementDateIssues(v: PmccAssignmentValues): PmccIssue<PmccAssignmentField>[] {
+  if (!PMCC_ASSIGNMENT_READS[v.settlement].settlementDate) return []
+  return firstBroken('settlementDate', [
+    [
+      v.settlementDate < v.assignmentDate,
+      () => ({
+        code: 'before_assignment',
+        message: 'Settlement date cannot be before the assignment date'
+      })
+    ],
+    [v.settlementDate > v.today, () => SETTLEMENT_DATE_IN_FUTURE],
+    lastTradeRule(v)
+  ])
+}
+
+const notPositive = (price: string | undefined): boolean =>
+  price !== undefined && new Decimal(price).lte(0)
+
+const negative = (fees: string | undefined): boolean =>
+  fees !== undefined && new Decimal(fees).lt(0)
+
+/** Sale price → share price → LEAPS fees → share fees, each read only by the settlements that
+ *  use it. */
+function amountIssues(v: PmccAssignmentValues): PmccIssue<PmccAssignmentField>[] {
+  const reads = PMCC_ASSIGNMENT_READS[v.settlement]
+  return [
+    ...issueIf(
+      reads.salePricePerShare && notPositive(v.salePricePerShare),
+      'salePricePerShare',
+      LEAPS_SALE_PRICE_NOT_POSITIVE
+    ),
+    ...issueIf(
+      reads.sharePricePerShare && notPositive(v.sharePricePerShare),
+      'sharePricePerShare',
+      SHARE_PRICE_NOT_POSITIVE
+    ),
+    ...issueIf(reads.leapsFees && negative(v.leapsFees), 'leapsFees', FEES_NOT_NEGATIVE),
+    ...issueIf(reads.shareFees && negative(v.shareFees), 'shareFees', FEES_NOT_NEGATIVE)
+  ]
+}
+
+/** An exercise delivers exactly the short's shares: fewer LEAPS cannot, more would leave some
+ *  open (partial settlement is out of scope). */
+function exerciseContractIssues({
+  settlement,
+  leapsContracts,
+  openShort: { contracts: shortContracts }
+}: PmccAssignmentValues): PmccIssue<PmccAssignmentField>[] {
+  if (settlement !== 'EXERCISE') return []
+  return firstBroken('settlement', [
+    [
+      leapsContracts < shortContracts,
+      () => ({
+        code: 'leaps_cannot_cover',
+        message: `${leapsContractsWord(leapsContracts)} cannot deliver ${shortContracts * 100} shares — ${SETTLE_ANOTHER_WAY}`
+      })
+    ],
+    [
+      leapsContracts > shortContracts,
+      () => ({
+        code: 'exercise_leaves_leaps_open',
+        message: `Exercising ${shortContracts} of ${leapsContractsWord(leapsContracts)} would leave ${leapsContracts - shortContracts} open — ${SETTLE_ANOTHER_WAY}`
+      })
+    ]
+  ])
+}
+
+/**
+ * Every broken assignment rule, in the order `assignPmccShort` checks them (data-model § 5):
+ * assignment date before the short's sale → in the future → after its expiration; settlement
+ * date before the assignment → in the future; the closing date before the last recorded trade;
+ * sale price; share price; LEAPS fees; share fees; the exercise's contract match. Each date
+ * field reports only its first broken rule; the future rule leads the expiration rule, the
+ * reverse of `pmccShortCloseIssues`. ISO dates compare as strings.
+ */
+export function pmccAssignmentIssues(v: PmccAssignmentValues): PmccIssue<PmccAssignmentField>[] {
+  return [
+    ...assignmentDateIssues(v),
+    ...settlementDateIssues(v),
+    ...amountIssues(v),
+    ...exerciseContractIssues(v)
   ]
 }

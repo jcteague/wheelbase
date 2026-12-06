@@ -12,10 +12,14 @@ export type Fill = ContractRef & { pricePerShare: string }
 /** How a short-call cycle ended. */
 export type PmccShortOutcome = 'EXPIRED' | 'CLOSED' | 'ASSIGNED'
 
+/** [US-111] How a LEAPS left the position: sold to close, or exercised to deliver assigned shares. */
+export type PmccLeapsDisposal = 'SOLD' | 'EXERCISED'
+
 /** How a short call ended: only a close has a buyback price. */
 export type PmccShortEnd =
   | { outcome: 'CLOSED'; pricePerShare: string }
-  | { outcome: 'EXPIRED' | 'ASSIGNED'; pricePerShare: null }
+  | { outcome: 'EXPIRED'; pricePerShare: null }
+  | { outcome: 'ASSIGNED'; pricePerShare: null }
 
 type EventBase = {
   /** The ledger's fill-date-then-createdAt index: the last tie-break. */
@@ -43,8 +47,12 @@ export type PmccTimelineEvent =
       /** The day the replacement was bought. */
       openedOn: string
     })
-  /** The sale that closes the position settles it: no contribution, so the basis stays put. */
-  | (EventBase & Dated & { kind: 'LEAPS_CLOSE'; contract: Fill; fees: string })
+  /**
+   * The sale or exercise that closes the LEAPS settles the position: no contribution, so the
+   * basis stays put. An exercise fills at the LEAPS strike.
+   */
+  | (EventBase &
+      Dated & { kind: 'LEAPS_CLOSE'; contract: Fill; fees: string; disposal: PmccLeapsDisposal })
   | (LedgerEventBase & Dated & { kind: 'SHORT_OPEN'; contract: Fill })
   | (LedgerEventBase & Dated & { kind: 'SHORT_ROLL'; from: Fill; to: Fill })
   | (LedgerEventBase & Dated & { kind: 'SHORT_END'; contract: ContractRef } & PmccShortEnd)
@@ -85,7 +93,14 @@ export type PmccLeapsRow =
       basisAfter: string
       fees: string
     }
-  | { kind: 'CLOSE'; date: string; contract: Fill; total: string; fees: string }
+  | {
+      kind: 'CLOSE'
+      date: string
+      contract: Fill
+      total: string
+      fees: string
+      disposal: PmccLeapsDisposal
+    }
   | { kind: 'UNKNOWN'; date: string; role: string }
 
 export type PmccCycleRow =
@@ -97,8 +112,17 @@ export type PmccCycleRow =
 /** Each way a short call ends, with a gross total that is null exactly when its price is. */
 type WithTotal<End> = End extends PmccShortEnd ? End & { total: End['pricePerShare'] } : never
 
+/**
+ * An assignment's row also says whether shares were bought to deliver at a price off the strike:
+ * its cover, the net of that purchase fees apart, or null when the shares were delivered at the
+ * strike. It sits on the row, not on the `SHORT_END` event (data-model § Type Design put it on
+ * `PmccShortEnd`), because the fold derives it from the event's contribution: storing it on the
+ * event as well would hold the same figure twice.
+ */
+type WithCover<End> = End extends { outcome: 'ASSIGNED' } ? End & { cover: PmccNet | null } : End
+
 /** An end row's cash: a close's buyback price and gross total; none for an expiry or assignment. */
-export type PmccEndCash = WithTotal<PmccShortEnd>
+export type PmccEndCash = WithCover<WithTotal<PmccShortEnd>>
 
 /**
  * A short call whose coverage ran, or will run, past the LEAPS held now: the days from the

@@ -31,6 +31,7 @@ import {
   isSpreadPercentInRange
 } from './core/screening-criteria'
 import type {
+  PmccAssignmentSettlementResult,
   PmccCloseSettlement,
   PmccLedgerResult,
   PmccLedgerWithStrike,
@@ -45,6 +46,8 @@ import { LegAction, LegRole } from './core/types'
 import type {
   InstrumentType,
   PmccClosedPhase,
+  PmccOpenPhase,
+  PmccPhase,
   PmccLegRole,
   PmccSettlementLegRole,
   StrategyPhase,
@@ -124,11 +127,50 @@ export const PmccTriggerEvent = z.enum([
   'PMCC_SHORT_CLOSED',
   'PMCC_SHORT_ROLL',
   'PMCC_LEAPS_ROLL',
-  'PMCC_LEAPS_CLOSED'
+  'PMCC_LEAPS_CLOSED',
+  'PMCC_ASSIGNMENT_CLOSED',
+  'PMCC_SHORT_ASSIGNED'
 ])
 export type PmccTriggerEvent = z.infer<typeof PmccTriggerEvent>
 /** The triggers that close a PMCC, written once as its terminal snapshot. */
-export type PmccTerminalTriggerEvent = Extract<PmccTriggerEvent, 'PMCC_LEAPS_CLOSED'>
+export type PmccTerminalTriggerEvent = Extract<
+  PmccTriggerEvent,
+  'PMCC_LEAPS_CLOSED' | 'PMCC_ASSIGNMENT_CLOSED'
+>
+
+/** [US-111] How the trader settled an assigned PMCC short call. */
+export const PmccAssignmentSettlement = z.enum(['EXERCISE', 'SELL_AND_COVER', 'COVER_AND_KEEP'])
+export type PmccAssignmentSettlement = z.infer<typeof PmccAssignmentSettlement>
+
+/** What a settlement does to the position: the phase, the snapshot trigger and the LEAPS leg. */
+export interface PmccAssignmentOutcome {
+  closes: boolean
+  phase: PmccPhase
+  triggerEvent: Extract<PmccTriggerEvent, 'PMCC_ASSIGNMENT_CLOSED' | 'PMCC_SHORT_ASSIGNED'>
+  leapsRole: Extract<PmccSettlementLegRole, 'LEAPS_CLOSE' | 'LEAPS_EXERCISED'> | null
+}
+
+/** [US-111] The one place a settlement is paired with its outcome. */
+export const PMCC_ASSIGNMENT_SETTLEMENT = {
+  EXERCISE: {
+    closes: true,
+    phase: 'PMCC_CLOSED',
+    triggerEvent: 'PMCC_ASSIGNMENT_CLOSED',
+    leapsRole: 'LEAPS_EXERCISED'
+  },
+  SELL_AND_COVER: {
+    closes: true,
+    phase: 'PMCC_CLOSED',
+    triggerEvent: 'PMCC_ASSIGNMENT_CLOSED',
+    leapsRole: 'LEAPS_CLOSE'
+  },
+  COVER_AND_KEEP: {
+    closes: false,
+    phase: 'PMCC_OPEN',
+    triggerEvent: 'PMCC_SHORT_ASSIGNED',
+    leapsRole: null
+  }
+} as const satisfies Record<PmccAssignmentSettlement, PmccAssignmentOutcome>
 
 type WheelTriggerEvent =
   | 'CSP_OPEN'
@@ -724,6 +766,100 @@ export type ClosePmccPositionResult = {
   settlement: PmccCloseSettlement
   ledger: PmccLedgerResult
 }
+
+// ---------------------------------------------------------------------------
+// Assign PMCC short schemas (US-111)
+// ---------------------------------------------------------------------------
+
+// [US-111] Record how an assigned PMCC short call was settled. A discriminated union on
+// `settlement`, so a sell-and-cover without a sale price fails at the boundary and each member
+// carries only the fields its settlement reads. Money crosses as numbers and is money4'd in the
+// service; every positivity, non-negativity and date rule is the engine's (`pmccAssignmentIssues`).
+const assignPmccShortShared = {
+  positionId: PositionIdSchema,
+  /** Defaults to the earlier of the short's expiration and the service's Eastern `today`. */
+  assignmentDate: IsoDateSchema.optional()
+}
+
+/** Defaults to the assignment date. */
+const settlementDateField = IsoDateSchema.optional()
+
+export const AssignPmccShortPayloadSchema = z.discriminatedUnion('settlement', [
+  z.object({
+    ...assignPmccShortShared,
+    settlement: z.literal('EXERCISE'),
+    /** On the LEAPS_EXERCISED leg; defaults to 0. */
+    leapsFees: z.number().optional()
+  }),
+  z.object({
+    ...assignPmccShortShared,
+    settlement: z.literal('SELL_AND_COVER'),
+    settlementDate: settlementDateField,
+    /** The LEAPS sale's fill price per share. */
+    salePricePerShare: z.number(),
+    /** The share purchase's fill price per share. */
+    sharePricePerShare: z.number(),
+    /** On the LEAPS_CLOSE leg; defaults to 0. */
+    leapsFees: z.number().optional(),
+    /** On the ASSIGNMENT_COVER leg; defaults to 0. */
+    shareFees: z.number().optional()
+  }),
+  z.object({
+    ...assignPmccShortShared,
+    settlement: z.literal('COVER_AND_KEEP'),
+    settlementDate: settlementDateField,
+    /** The share purchase's fill price per share. */
+    sharePricePerShare: z.number(),
+    /** Recorded on the SHORT_CALL_ASSIGNED leg, where it enters the basis; defaults to 0. */
+    shareFees: z.number().optional()
+  })
+])
+
+export type AssignPmccShortPayload = z.infer<typeof AssignPmccShortPayloadSchema>
+
+type PmccClosingSettlement = Exclude<PmccAssignmentSettlement, 'COVER_AND_KEEP'>
+
+/** What every settlement returns: the SHORT_CALL_ASSIGNED leg and the settlement's own legs. */
+interface AssignPmccShortLegs {
+  assignedLeg: LegRecord & { legRole: 'SHORT_CALL_ASSIGNED' }
+  /** EXERCISE: [LEAPS_EXERCISED]; SELL_AND_COVER: [LEAPS_CLOSE, ASSIGNMENT_COVER];
+   *  COVER_AND_KEEP: [ASSIGNMENT_COVER]. */
+  settlementLegs: Array<LegRecord & { legRole: PmccSettlementLegRole }>
+}
+
+/** A closing settlement: the position closed, the terminal snapshot carrying the final P&L, and
+ *  the ledger it settled against (unchanged by the assignment). One member per settlement, so
+ *  narrowing `settlement` narrows `figures` with it. */
+type AssignPmccShortClosedResult = {
+  [S in PmccClosingSettlement]: AssignPmccShortLegs & {
+    settlement: S
+    position: Pick<PositionRecord, 'id' | 'ticker'> & {
+      phase: PmccClosedPhase
+      status: 'CLOSED'
+      closedDate: string
+    }
+    costBasisSnapshot: AppendPmccSnapshotResult<'PMCC_ASSIGNMENT_CLOSED'>['snapshot']
+    figures: Extract<PmccAssignmentSettlementResult, { settlement: S }>
+    ledger: PmccLedgerResult
+  }
+}[PmccClosingSettlement]
+
+/** Cover and keep: the position still open with no short, the snapshot after the cover, and the
+ *  ledger before and after it. */
+type AssignPmccShortKeptResult = AssignPmccShortLegs & {
+  settlement: 'COVER_AND_KEEP'
+  position: Pick<PositionRecord, 'id' | 'ticker'> & {
+    phase: PmccOpenPhase
+    status: 'ACTIVE'
+    closedDate: null
+  }
+  costBasisSnapshot: AppendPmccSnapshotResult<'PMCC_SHORT_ASSIGNED'>['snapshot']
+  figures: Extract<PmccAssignmentSettlementResult, { settlement: 'COVER_AND_KEEP' }>
+  ledgerBefore: PmccLedgerResult
+  ledger: PmccLedgerResult
+}
+
+export type AssignPmccShortPositionResult = AssignPmccShortClosedResult | AssignPmccShortKeptResult
 
 // ---------------------------------------------------------------------------
 // Market data schemas

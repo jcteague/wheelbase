@@ -6,6 +6,7 @@ import {
   WheelPhase,
   isPmccBasisLegRole,
   isPmccLegRole,
+  isPmccSettlementLegRole,
   type PmccBasisLegRole,
   type PmccClosedPhase,
   type PmccLegRole,
@@ -65,7 +66,9 @@ const PMCC_LEG_ROLES = [
   'SHORT_CALL_OPEN',
   'SHORT_CALL_CLOSE',
   'SHORT_CALL_EXPIRED',
-  'SHORT_CALL_ASSIGNED'
+  'SHORT_CALL_ASSIGNED',
+  'LEAPS_EXERCISED',
+  'ASSIGNMENT_COVER'
 ] as const
 
 const WHEEL_LEG_ROLES = [
@@ -82,7 +85,7 @@ const WHEEL_LEG_ROLES = [
 ] as const
 
 describe('LegRole — PMCC roles', () => {
-  it('contains all six PMCC leg roles', () => {
+  it('contains all eight PMCC leg roles', () => {
     expect(LegRole.options).toEqual(expect.arrayContaining([...PMCC_LEG_ROLES]))
   })
 
@@ -104,10 +107,16 @@ describe('isPmccLegRole', () => {
   )
 })
 
+const SETTLEMENT_ROLES = ['LEAPS_CLOSE', 'LEAPS_EXERCISED', 'ASSIGNMENT_COVER'] as const
+
 describe('isPmccBasisLegRole', () => {
-  it('returns false for LEAPS_CLOSE, a PMCC role that settles the position instead', () => {
-    expect(isPmccBasisLegRole('LEAPS_CLOSE')).toBe(false)
-  })
+  it.each(SETTLEMENT_ROLES)(
+    'returns false for %s, a PMCC role that settles the position instead',
+    (role) => {
+      expect(isPmccLegRole(role)).toBe(true)
+      expect(isPmccBasisLegRole(role)).toBe(false)
+    }
+  )
 
   it.each([
     'LEAPS_OPEN',
@@ -119,15 +128,17 @@ describe('isPmccBasisLegRole', () => {
     expect(isPmccBasisLegRole(role)).toBe(true)
   })
 
-  it.each(['CSP_OPEN', 'CC_CLOSE', 'ROLL_FROM', 'ROLL_TO'] as const)(
+  it.each(['CSP_OPEN', 'CC_CLOSE', 'ROLL_FROM', 'ROLL_TO', 'ASSIGN', 'CALLED_AWAY'] as const)(
     'returns false for the wheel role %s',
     (role) => {
       expect(isPmccBasisLegRole(role)).toBe(false)
     }
   )
 
-  it('splits PmccLegRole into the settlement role and the basis roles', () => {
-    expectTypeOf<PmccSettlementLegRole>().toEqualTypeOf<'LEAPS_CLOSE'>()
+  it('splits PmccLegRole into the settlement roles and the basis roles', () => {
+    expectTypeOf<PmccSettlementLegRole>().toEqualTypeOf<
+      'LEAPS_CLOSE' | 'LEAPS_EXERCISED' | 'ASSIGNMENT_COVER'
+    >()
     expectTypeOf<PmccBasisLegRole>().toEqualTypeOf<
       | 'LEAPS_OPEN'
       | 'SHORT_CALL_OPEN'
@@ -136,7 +147,18 @@ describe('isPmccBasisLegRole', () => {
       | 'SHORT_CALL_ASSIGNED'
     >()
     expectTypeOf<'LEAPS_CLOSE'>().not.toExtend<PmccBasisLegRole>()
+    expectTypeOf<'LEAPS_EXERCISED'>().not.toExtend<PmccBasisLegRole>()
+    expectTypeOf<'ASSIGNMENT_COVER'>().not.toExtend<PmccBasisLegRole>()
     expectTypeOf<PmccBasisLegRole | PmccSettlementLegRole>().toEqualTypeOf<PmccLegRole>()
+  })
+})
+
+describe('isPmccSettlementLegRole', () => {
+  it('is true for exactly the three settlement roles', () => {
+    expect(LegRole.options.filter((role) => isPmccSettlementLegRole(role))).toEqual(
+      expect.arrayContaining([...SETTLEMENT_ROLES])
+    )
+    expect(LegRole.options.filter((role) => isPmccSettlementLegRole(role))).toHaveLength(3)
   })
 })
 
