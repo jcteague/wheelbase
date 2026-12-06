@@ -86,16 +86,5 @@ export function computeDteFromInput(
   return Number.isNaN(days) ? null : days
 }
 
-const GROUPED_MONEY = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
-})
-
-/** `fmtMoney` with thousands separators: `2300.0000` → `$2,300.00`, `-5` → `-$5.00`. */
-export function fmtMoneyGrouped(value: string): string {
-  return GROUPED_MONEY.format(
-    new Decimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber()
-  )
-}
+// [US-118] Moved to `src/shared/money-text.ts` so core engines can use it.
+export { fmtMoneyGrouped } from '../../../shared/money-text'

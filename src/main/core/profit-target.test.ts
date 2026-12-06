@@ -1,5 +1,10 @@
+import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PROFIT_TARGET_PERCENT, resolveProfitTarget } from './profit-target'
+import {
+  DEFAULT_PROFIT_TARGET_PERCENT,
+  isProfitTargetReached,
+  resolveProfitTarget
+} from './profit-target'
 
 describe('DEFAULT_PROFIT_TARGET_PERCENT', () => {
   it('is 50', () => {
@@ -30,5 +35,23 @@ describe('resolveProfitTarget', () => {
 
   it('falls back to the hardcoded 50 when no default argument is passed (backward compatibility)', () => {
     expect(resolveProfitTarget(null)).toBe(50)
+  })
+})
+
+// [US-118] One home for the comparison the PROFIT_TARGET alert, the PMCC card and the cockpit share.
+describe('isProfitTargetReached', () => {
+  it.each([
+    ['50', true],
+    ['50.0001', true],
+    ['49.9', false],
+    ['49.9999', false],
+    ['-84.6154', false]
+  ])('%s percent captured against a 50 percent target → %s', (captured, expected) => {
+    expect(isProfitTargetReached(new Decimal(captured), 50)).toBe(expected)
+  })
+
+  it('reads the target it is given, not the default', () => {
+    expect(isProfitTargetReached(new Decimal('89.7436'), 90)).toBe(false)
+    expect(isProfitTargetReached(new Decimal('90'), 90)).toBe(true)
   })
 })

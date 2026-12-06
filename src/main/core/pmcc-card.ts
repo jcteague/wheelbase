@@ -22,6 +22,7 @@ import {
   type EarningsProximityInput,
   type PmccAssignmentRiskInput
 } from './alerts'
+import { computeUnrealizedPnl } from './costbasis'
 import { toFiniteDecimal } from './finite-decimal'
 
 // Stryker disable next-line ObjectLiteral,CallExpression: equivalent — decimal.js defaults to ROUND_HALF_UP and the option-spread import above already sets it
@@ -32,6 +33,48 @@ export const LEAPS_DELTA_FLOOR = 0.6
 
 export function pmccBreakeven(leapsStrike: string, basisPerShare: string): string {
   return new Decimal(leapsStrike).plus(basisPerShare).toFixed(4)
+}
+
+export interface ShortBelowBreakevenInput {
+  shortStrike: string
+  leapsStrike: string
+  basisPerShare: string
+}
+
+/** True when the short strike sits under the breakeven: being called away locks in a loss. */
+export function isShortBelowBreakeven(input: ShortBelowBreakevenInput): boolean {
+  return new Decimal(input.shortStrike).lt(pmccBreakeven(input.leapsStrike, input.basisPerShare))
+}
+
+/** True when the LEAPS delta is a finite number under the 0.60 floor; `null` or junk is not. */
+export function isLeapsDeltaBelowFloor(delta: string | null): boolean {
+  const parsed = toFiniteDecimal(delta)
+  return parsed !== null && parsed.lt(LEAPS_DELTA_FLOOR)
+}
+
+export interface ShortCapturedInput {
+  entryPremium: string
+  mid: string | null
+  contracts: number
+}
+
+/**
+ * The short call's share of its own max profit, as a percent at 4 dp (negative once the mid is
+ * above the entry). `null` — never a throw — when the mid is missing, non-numeric or negative,
+ * the entry is not positive, or the contracts are not a positive integer.
+ */
+export function shortCapturedPercent(input: ShortCapturedInput): Decimal | null {
+  const entry = toFiniteDecimal(input.entryPremium)
+  const mid = toFiniteDecimal(input.mid)
+  if (entry === null || entry.lte(0) || mid === null || mid.lt(0)) return null
+  // Stryker disable next-line EqualityOperator: equivalent — contracts is an integer here, so < 1 and <= 0 agree
+  if (!Number.isInteger(input.contracts) || input.contracts < 1) return null
+  const { pnlPercent } = computeUnrealizedPnl({
+    entryPremium: input.entryPremium,
+    currentMid: mid.toString(),
+    contracts: input.contracts
+  })
+  return new Decimal(pnlPercent)
 }
 
 export interface PmccMaxIfCalledInput {
@@ -275,7 +318,13 @@ interface BelowBreakevenMatch {
 /** Every short whose strike sits under the breakeven, in input order. */
 function belowBreakevenMatch(input: BreakevenInput): BelowBreakevenMatch | null {
   const breakeven = pmccBreakeven(input.leaps.strike, input.basisPerShare)
-  const [first, ...rest] = input.shorts.filter((s) => new Decimal(s.strike).lt(breakeven))
+  const [first, ...rest] = input.shorts.filter((s) =>
+    isShortBelowBreakeven({
+      shortStrike: s.strike,
+      leapsStrike: input.leaps.strike,
+      basisPerShare: input.basisPerShare
+    })
+  )
   return first === undefined ? null : { shorts: [first, ...rest], breakeven }
 }
 
@@ -356,7 +405,8 @@ function earningsBeforeExpiry({
 
 function deltaBelowFloor({ leaps }: LeapsInput): Decimal | null {
   const delta = toFiniteDecimal(leaps.delta)
-  return delta !== null && delta.lt(LEAPS_DELTA_FLOOR) ? delta : null
+  // Stryker disable next-line ConditionalExpression: equivalent — isLeapsDeltaBelowFloor is false without a finite delta; the check narrows the type
+  return delta !== null && isLeapsDeltaBelowFloor(leaps.delta) ? delta : null
 }
 
 function deltaFloorTooltip(delta: Decimal): string {

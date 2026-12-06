@@ -10,7 +10,12 @@ import {
   isNumeric
 } from '../../../main/core/alerts'
 import { computeUnrealizedPnl } from '../../../main/core/costbasis'
-import type { PmccAction, PmccLegRef } from '../../../main/core/pmcc-card'
+import {
+  shortCapturedPercent,
+  type PmccAction,
+  type PmccLegRef
+} from '../../../main/core/pmcc-card'
+import { isProfitTargetReached } from '../../../main/core/profit-target'
 import { occSymbolForLeg } from '../../../shared/option-symbol'
 import { DTE_URGENT_THRESHOLD, isDteUrgent } from './dte'
 import { fmtMoney, fmtPct1 } from './format'
@@ -116,21 +121,26 @@ function shortTone(pnl: string): PnlTone | 'flat' {
   return 'flat'
 }
 
-/** `computeUnrealizedPnl`'s preconditions on the short: it throws otherwise. */
+/** The short's own profit cue; `'unavailable'` when it has no mark or a captured percent. */
 function shortTrailing({ leg, snapshot }: LegQuote, targetPercent: number): ShortTrailing {
-  const fill = leg.fillPerShare
-  if (snapshot === null || !isContractCount(leg.contracts)) return 'unavailable'
-  if (!isNumeric(fill) || new Decimal(fill).lte(0)) return 'unavailable'
+  if (snapshot === null) return 'unavailable'
+  const percent = shortCapturedPercent({
+    entryPremium: leg.fillPerShare,
+    mid: snapshot.mid,
+    contracts: leg.contracts
+  })
+  if (percent === null) return 'unavailable'
   const { pnl, pnlPercent, maxProfit } = computeUnrealizedPnl({
-    entryPremium: fill,
+    entryPremium: leg.fillPerShare,
     currentMid: snapshot.mid,
     contracts: leg.contracts
   })
-  const percent = new Decimal(pnlPercent)
   return {
     percentOfMax: `${percent.lt(0) ? '−' : ''}${fmtPct1(percent.abs().toString())} of max`,
     tone: shortTone(pnl),
-    target: percent.gte(targetPercent) ? { pnlPercent, maxProfit, targetPercent } : null
+    target: isProfitTargetReached(percent, targetPercent)
+      ? { pnlPercent, maxProfit, targetPercent }
+      : null
   }
 }
 

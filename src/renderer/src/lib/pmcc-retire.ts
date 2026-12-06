@@ -3,7 +3,6 @@
 // (plans/us-119/data-model.md § 7); the sheets' lines are in `pmcc-retire-copy.ts`. The cycle
 // arithmetic is the shared fold's (`retireCycle`) and the basis the PMCC ledger's
 // (`pmccBasisAfter`); nothing here computes beyond them.
-import { isAfter, parseISO } from 'date-fns'
 import Decimal from 'decimal.js'
 import {
   sharesFromContracts,
@@ -16,6 +15,7 @@ import {
   type PmccUnendedCycle,
   type RetireCycleInput
 } from '../../../main/core/pmcc-cycle'
+import { pmccShortState } from '../../../main/core/pmcc-actions'
 import { money4 } from '../../../shared/decimal-text'
 import { decidedDate } from '../schemas/common'
 import { parseInputDecimal, parsePositiveInputDecimal } from './decimal-input'
@@ -43,7 +43,7 @@ export interface PmccCloseEarlyPreview {
 
 /** True only once the valuation day is after the expiration: never on the expiration day. */
 export function isShortExpirationPassed(expiration: string, valuationDate: string): boolean {
-  return isAfter(parseISO(valuationDate), parseISO(expiration))
+  return pmccShortState({ expiration }, valuationDate) === 'EXPIRED'
 }
 
 export interface PmccCloseAdvisoryInput {

@@ -3,9 +3,12 @@
 import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest'
 import {
   evaluatePmccSignals,
+  isLeapsDeltaBelowFloor,
+  isShortBelowBreakeven,
   pmccBreakeven,
   pmccMaxIfCalled,
   premiumRecoveredFraction,
+  shortCapturedPercent,
   shortExtrinsic,
   type PmccAction,
   type PmccLegRef,
@@ -698,5 +701,68 @@ describe('evaluatePmccSignals — composition', () => {
     expectTypeOf<Awareness>().not.toHaveProperty('rank')
     expectTypeOf<Awareness>().not.toHaveProperty('legs')
     expectTypeOf<Awareness>().not.toHaveProperty('statusWord')
+  })
+})
+
+// [US-118] The predicates the card's registry and the cockpit lanes share — one home each.
+describe('isShortBelowBreakeven', () => {
+  // LEAPS $80.00 + basis $19.65 → breakeven $99.65.
+  it.each([
+    ['99.0000', true],
+    ['99.6499', true],
+    ['99.6500', false],
+    ['99.6501', false]
+  ])('a %s short against the $99.65 breakeven → %s', (shortStrike, expected) => {
+    expect(
+      isShortBelowBreakeven({ shortStrike, leapsStrike: '80.0000', basisPerShare: '19.6500' })
+    ).toBe(expected)
+  })
+})
+
+describe('isLeapsDeltaBelowFloor', () => {
+  it.each([
+    ['0.59', true],
+    ['0.5999', true],
+    ['0.60', false],
+    ['0.61', false],
+    [null, false],
+    ['abc', false],
+    ['NaN', false]
+  ])('delta %s → %s', (delta, expected) => {
+    expect(isLeapsDeltaBelowFloor(delta)).toBe(expected)
+  })
+})
+
+describe('shortCapturedPercent', () => {
+  const captured = (overrides: Partial<Parameters<typeof shortCapturedPercent>[0]>): string =>
+    String(
+      shortCapturedPercent({ entryPremium: '1.9500', mid: '0.2000', contracts: 1, ...overrides })
+    )
+
+  it('is the share of max profit captured, 4 dp: (1.95 − 0.20) / 1.95', () => {
+    expect(captured({})).toBe('89.7436')
+  })
+
+  it('is negative when the mid is above the entry: (1.95 − 3.60) / 1.95', () => {
+    expect(captured({ mid: '3.6000' })).toBe('-84.6154')
+  })
+
+  it('is the same share at any contract count', () => {
+    expect(captured({ contracts: 3 })).toBe('89.7436')
+  })
+
+  it.each([
+    ['no mid', { mid: null }],
+    ['a non-numeric mid', { mid: 'abc' }],
+    ['a negative mid', { mid: '-0.0100' }],
+    ['a zero entry', { entryPremium: '0' }],
+    ['a negative entry', { entryPremium: '-1.9500' }],
+    ['a non-numeric entry', { entryPremium: 'abc' }],
+    ['zero contracts', { contracts: 0 }],
+    ['fractional contracts', { contracts: 1.5 }]
+  ])('is null, without throwing, for %s', (_label, overrides) => {
+    expect(
+      shortCapturedPercent({ entryPremium: '1.9500', mid: '0.2000', contracts: 1, ...overrides })
+    ).toBeNull()
   })
 })

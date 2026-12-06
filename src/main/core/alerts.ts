@@ -5,7 +5,11 @@
 import Decimal from 'decimal.js'
 import { computeUnrealizedPnl } from './costbasis'
 import { toFiniteDecimal } from './finite-decimal'
-import { DEFAULT_PROFIT_TARGET_PERCENT, resolveProfitTarget } from './profit-target'
+import {
+  DEFAULT_PROFIT_TARGET_PERCENT,
+  isProfitTargetReached,
+  resolveProfitTarget
+} from './profit-target'
 import type { WheelPhase } from './types'
 
 export type AlertUrgency = 'high' | 'medium' | 'low'
@@ -371,7 +375,8 @@ const RULES: RuleDefinition[] = [
       }
       return hasComputableProfit(input) ? null : INVALID_PROFIT_TARGET_INPUT
     },
-    test: (input, resolved) => capturedPercent(input).gte(resolved.profitTargetPercent),
+    test: (input, resolved) =>
+      isProfitTargetReached(capturedPercent(input), resolved.profitTargetPercent),
     summary: profitTargetSummary
   },
   {
