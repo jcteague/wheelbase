@@ -2,7 +2,7 @@
 
 Each ADR captures one architectural choice that emerged from a plan/story. Decisions are grouped below by theme; many ADRs are referenced by multiple feature pages.
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-12,us-12-refactor,us-31,us-32,us-33,us-34,us-35,us-37,us-44,us-50,us-51,us-53-54-55,us-57-58,us-97,us-98,us-99,us-101,us-121,us-103,us-106,us-107,us-18,missing-ac,us-120 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-12,us-12-refactor,us-31,us-32,us-33,us-34,us-35,us-37,us-44,us-50,us-51,us-53-54-55,us-57-58,us-97,us-98,us-99,us-101,us-121,us-103,us-106,us-107,us-18,missing-ac,us-120,us-118 -->
 
 ## Engine & architecture
 
@@ -20,6 +20,7 @@ Each ADR captures one architectural choice that emerged from a plan/story. Decis
 - [verdict-pure-compute](./verdict-pure-compute.md) — Verdict routing as a pure function in `src/renderer/src/lib/verdict.ts`.
 - [verdict-precedence-chain](./verdict-precedence-chain.md) — Six-rule first-match-wins precedence chain.
 - [dte-aware-delta-severity](./dte-aware-delta-severity.md) — Delta-severity thresholds drop by 0.05 when DTE ≤ 7; gauge appends `· TIGHT`.
+- [pmcc-cockpit-two-lane-registries](./pmcc-cockpit-two-lane-registries.md) — A PMCC's detail hero is two ordered, first-match lane registries (SHORT CALL, LEAPS) in pure `pmcc-cockpit.ts`; every threshold imported from its owner, `isLeapsBroken` the only new predicate; EXPIRING ≤ 5; an expired short read from the stock; hero tint = worse lane (US-118).
 - [shared-pure-pmcc-opening-debit](./shared-pure-pmcc-opening-debit.md) — One pure `calculatePmccOpeningDebit` in `costbasis.ts` feeds the service, list, detail and form preview; list/detail recompute the debit from the legs, never from the rounded basis (US-101).
 - [pmcc-validation-pure-engine-mirrored-by-form-schema](./pmcc-validation-pure-engine-mirrored-by-form-schema.md) — `openPmcc` owns the entry rules with dotted `PmccField` paths and a typed `__pair__` slot; the renderer schema mirrors them in the same order; four rules are boundary-only; `handleIpcCall` joins Zod paths with `.` (US-101).
 - [pure-pmcc-ledger-engine](./pure-pmcc-ledger-engine.md) — One pure `calculatePmccLedger` folds signed per-share contributions (positive = cash out) in dollars and divides once; it never sees legs, roles or strike deltas (US-103).
@@ -66,7 +67,8 @@ Each ADR captures one architectural choice that emerged from a plan/story. Decis
 - [vendor-scoped-query-keys](./vendor-scoped-query-keys.md) — Broker and market queries use distinct prefixes so settings invalidation stays vendor-scoped.
 - [client-side-pnl-preview](./client-side-pnl-preview.md) — Form previews compute locally with `decimal.js`; no IPC round-trip.
 - [pct-of-max-formula](./pct-of-max-formula.md) — `(openPremium − closePrice) / openPremium × 100` ("% of max captured") for CC close.
-- [action-buttons-phase-gated](./action-buttons-phase-gated.md) — UI hides mutation buttons when phase (and DTE) don't permit the action.
+- [action-buttons-phase-gated](./action-buttons-phase-gated.md) — UI hides mutation buttons when phase (and DTE) don't permit the action; a PMCC's come from `pmccActionsFor` (US-118).
+- [pmcc-header-action-map](./pmcc-header-action-map.md) — `pmccActionsFor({ phase, short })` filters one global action order by the short's state (`NONE` / `OPEN` / `EXPIRED`); `[]` outside `PMCC_OPEN`; buttons bound by a partial handler map that keeps every testid (US-118).
 - [soft-client-side-warnings](./soft-client-side-warnings.md) — Future-date / zero-premium / cost-basis-guardrail warnings are non-blocking; backend doesn't reject.
 - [wouter-hash-routing-query-prefill](./wouter-hash-routing-query-prefill.md) — `wouter` with `useHashLocation` for Electron; query string for cross-page pre-fill.
 - [positions-list-active-closed-grouping](./positions-list-active-closed-grouping.md) — Active and Closed sections on the list page; opacity for closed.
@@ -76,7 +78,7 @@ Each ADR captures one architectural choice that emerged from a plan/story. Decis
 - [shadcn-collapsible-drawers](./shadcn-collapsible-drawers.md) — Cockpit drawers wrap the shadcn `Collapsible` primitive.
 - [leg-history-in-cost-basis-drawer](./leg-history-in-cost-basis-drawer.md) — Leg-history table lives inside the cockpit's cost-basis drawer.
 - [no-active-leg-cockpit-branch](./no-active-leg-cockpit-branch.md) — No-active-leg branch renders verdict + cost-basis drawer only.
-- [cockpit-component-decomposition](./cockpit-component-decomposition.md) — Eight files under `position-cockpit/`; one per cockpit part.
+- [cockpit-component-decomposition](./cockpit-component-decomposition.md) — Eight files under `position-cockpit/`; one per cockpit part; the PMCC cockpit adds `PmccCockpit` / `PmccHero` / `PmccLane` / `PmccGuardrails` (US-118).
 - [settings-market-data-action-placement](./settings-market-data-action-placement.md) — "Refresh IVR now" extends the Settings page Market Data section with inline feedback instead of a new page/panel.
 - [new-route-is-list-with-sheet-open](./new-route-is-list-with-sheet-open.md) — `#/new` renders the positions list with the New position sheet open via one RegExp route; no remount, refetch on close; `NewWheelPage` deleted (US-101).
 - [standard-mode-is-new-wheel-form](./standard-mode-is-new-wheel-form.md) — Standard mode is the shipped `NewWheelForm`, with its success card and redirect kept; `onCancel` adds a sheet-mode footer (US-101).

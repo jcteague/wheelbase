@@ -18,16 +18,16 @@ Plan: `plans/us-118/plan.md`; the area numbers below match it. Story: Linear
 
 Shared files to watch when areas run in parallel:
 
-| File | Areas |
-| --- | --- |
-| `src/main/core/pmcc-card.ts`, `pmcc-card.test.ts`, `pmcc-card.property.test.ts` | 2 only (Layer 1). Area 3 imports them. |
-| `src/renderer/src/lib/pmcc-card-legs.ts` | 2 (`shortTrailing`) |
-| `src/renderer/src/lib/pmcc-card-display.ts` | 5 (extract `derivePnl`) |
-| `src/renderer/src/lib/format.ts`, `money-format.ts` | 1 (re-exports). Areas 5, 7 and 9 import from them unchanged. |
-| `src/renderer/src/components/PositionDetailActions.tsx` | 8. Rebase onto US-111 if it landed first, and fold its button into the map. |
-| `src/renderer/src/components/position-cockpit/PositionCockpit.tsx` | 9 |
-| `src/renderer/src/pages/PositionDetailPage.tsx` | 10 |
-| `e2e/pmcc-timeline-helpers.ts` | E2E only (`expire` export, `VARIANTS.c9Expired`) |
+| File                                                                            | Areas                                                                       |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `src/main/core/pmcc-card.ts`, `pmcc-card.test.ts`, `pmcc-card.property.test.ts` | 2 only (Layer 1). Area 3 imports them.                                      |
+| `src/renderer/src/lib/pmcc-card-legs.ts`                                        | 2 (`shortTrailing`)                                                         |
+| `src/renderer/src/lib/pmcc-card-display.ts`                                     | 5 (extract `derivePnl`)                                                     |
+| `src/renderer/src/lib/format.ts`, `money-format.ts`                             | 1 (re-exports). Areas 5, 7 and 9 import from them unchanged.                |
+| `src/renderer/src/components/PositionDetailActions.tsx`                         | 8. Rebase onto US-111 if it landed first, and fold its button into the map. |
+| `src/renderer/src/components/position-cockpit/PositionCockpit.tsx`              | 9                                                                           |
+| `src/renderer/src/pages/PositionDetailPage.tsx`                                 | 10                                                                          |
+| `e2e/pmcc-timeline-helpers.ts`                                                  | E2E only (`expire` export, `VARIANTS.c9Expired`)                            |
 
 ---
 
@@ -338,7 +338,7 @@ Shared files to watch when areas run in parallel:
 - [x] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
   - A failure means an earlier area is incomplete. Fix it there, not in the spec.
   - Run `pnpm test:e2e`. All tests must pass, including `pmcc-cost-basis`, `pmcc-leg-timeline`, `pmcc-short-call-roll`, `pmcc-leaps-roll`, `pmcc-retire-short-call`, `pmcc-sell-short`, `pmcc-close-position`, `pmcc-position-card`, `position-cockpit` and `open-pmcc-position`.
-- [ ] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_. Done by hand; the `/refactor` skill was unavailable.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Keep the variants as patches over US-109's Background literal.
 
@@ -346,18 +346,18 @@ Shared files to watch when areas run in parallel:
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for the right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason:
+- [x] All Red tasks complete (tests written and failing for the right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason:
   - Areas 2, 3 and 4: properties named in `plan.md`;
   - Area 1: moved code;
   - Areas 5–10: renderer composition or presentation.
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint and typecheck clean)
-- [ ] No reproducible, non-equivalent surviving mutant in `pmcc-cockpit.ts`, `pmcc-actions.ts` or the Area 2 exports
-- [ ] E2E tests cover every AC: 17 of 17. The US-111 "Record Assignment →" clauses (scenarios 3, 11 and 14) are named `it.todo`s.
-- [ ] US-120's two `it.todo`s are converted and pass
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint and typecheck clean). Done by hand; the `/refactor` skill was unavailable.
+- [x] No reproducible, non-equivalent surviving mutant in `pmcc-cockpit.ts`, `pmcc-actions.ts` or the Area 2 exports
+- [x] E2E tests cover every AC: 17 of 17. The US-111 "Record Assignment →" clauses (scenarios 3, 11 and 14) are named `it.todo`s. As built: US-111 merged first, so those clauses are asserted, not `it.todo`s; the spec runs 17/17 green (plus one closed-by-assignment Final P&L test).
+- [x] US-120's two `it.todo`s are converted and pass
 - [ ] `pnpm test && pnpm lint && pnpm typecheck && pnpm format`, all clean
-- [ ] `/update-spec us-118` run before the plan directory is removed. It must cover:
+- [x] `/update-spec us-118` run before the plan directory is removed. It must cover:
   - the lane vocabulary and precedence;
   - `pmccActionsFor` as the PMCC header owner;
   - EXPIRING ≤5;

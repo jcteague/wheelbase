@@ -1,6 +1,6 @@
 # Wheel Lifecycle
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
 
 ## Overview
 
@@ -105,7 +105,7 @@ closing settlement it also closes the `positions` row and makes the snapshot ter
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
 
 ## Phases
 
@@ -186,7 +186,7 @@ A cover-and-keep assignment leaves the row alone.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
 
 ## Transitions
 
@@ -820,8 +820,8 @@ open short" is the engine's rule, then in one `db.transaction()` writes the
 `fees '0.0000'`) and calls US-103's `appendPmccSnapshot` with
 `'PMCC_SHORT_ROLL'` — it computes no basis of its own (see
 [Cost Basis](cost-basis.md)). The position row is untouched. Exposed on
-`positions:roll-pmcc-short`; the renderer shows `Roll Short Call →` only for
-a PMCC with an open short. See
+`positions:roll-pmcc-short`; the renderer shows `Roll Short Call →` only while
+a PMCC's short is open through its expiration day (us-118's action map). See
 [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md).
 **us-105** moved the open-legs guard, the load, the rejection log and the
 transaction body into the shared `requirePmccOpenLegs` / `loadPmccRollContext` /
@@ -900,8 +900,8 @@ open legs via `loadPmccRollContext` (`not_found`; a wheel → `__phase__` /
 `fees '0.0000'`) and calls `appendPmccSnapshot` with `'PMCC_LEAPS_ROLL'` in
 one transaction. The `ROLL_TO` becomes the open LEAPS in `currentLeapsLeg`'s
 replay. The position row and any open short are untouched. Exposed on
-`positions:roll-pmcc-leaps`; the renderer shows `Roll LEAPS →` for any PMCC
-with an open LEAPS. See
+`positions:roll-pmcc-leaps`; the renderer shows `Roll LEAPS →` for any
+`PMCC_OPEN` PMCC (us-118's action map). See
 [us-105 — Roll the PMCC LEAPS](../features/us-105-roll-pmcc-leaps.md).
 
 ### `expirePmccShort` — `PMCC_OPEN → PMCC_OPEN` (us-119)
@@ -973,10 +973,11 @@ Notable behaviours:
   `must_not_be_negative` did not ship).
 - **A losing cycle is legal.** A cost above the cycle's credit is accepted; the
   sheet shows the loss and a note, and confirm stays enabled.
-- **Available after the expiration too.** `Close Short Early →` stays offered
-  while the ledger holds an open short, even past its expiration, so a
-  forgotten buyback can be back-filled; rule 6 caps its fill date at the
-  expiration.
+- **The engine accepts a back-filled buyback.** A close early filed after the
+  short's expiration is still valid; rule 6 caps its fill date at the
+  expiration. The header, though, offers `Close Short Early →` only while the
+  short is open through its expiration day (us-118's action map); an expired
+  short offers `Record Expiration →` and `Record Assignment →` instead.
 - **Generic over `S`.** Both engines return the caller's own short leg
   non-null, so the service needs no `!` or cast.
 
@@ -995,9 +996,10 @@ cycle from the pre-write timeline (see [Cost Basis](cost-basis.md)); and
 `appendPmccSnapshot` in one `db.transaction()`. The `positions` row is never
 written. Exposed on `positions:expire-pmcc-short` and
 `positions:close-pmcc-short`. The renderer shows `Close Short Early →`
-(`close-pmcc-short-early-btn`) for a PMCC with an open short, and
-`Record Expiration →` (`record-pmcc-expiration-btn`) once that short's
-expiration has passed. See
+(`close-pmcc-short-early-btn`) while the short is open through its expiration
+day, and `Record Expiration →` (`record-pmcc-expiration-btn`) once that
+expiration has passed; `pmccActionsFor` decides both (see
+[PMCC header action map](#pmcc-header-action-map-us-118)). See
 [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md).
 
 ### `sellPmccShort` — `PMCC_OPEN → PMCC_OPEN` (us-115)
@@ -1171,9 +1173,9 @@ Notable behaviours:
   each settlement with `closes`, `phase`, the snapshot `triggerEvent` and the LEAPS leg's role.
   `pmccClosingDate` gives the date the snapshot is written for: the assignment date for an
   exercise, the settlement date otherwise.
-- **An expired, unrecorded short can be assigned.** The header shows `Record Assignment →`
-  (`record-pmcc-assignment-btn`) inside `openPmcc && hasOpenShortCall`, beside `Record
-Expiration →` once the short has expired.
+- **An expired, unrecorded short can be assigned.** `pmccActionsFor` offers `Record Assignment →`
+  (`record-pmcc-assignment-btn`) while the short is open and once it has expired, where it sits
+  beside `Record Expiration →`.
 
 **Service.** `assignPmccShortPosition(db, positionId, payload, { today, now? })`
 (`src/main/services/assign-pmcc-short-position.ts`) runs in this order:
@@ -1195,7 +1197,7 @@ It is exposed on `positions:assign-pmcc-short`. See
 
 <!-- /generated -->
 
-<!-- generated:from us-17,us-104,us-105,us-115,us-119,us-120 -->
+<!-- generated:from us-17,us-104,us-105,us-115,us-119,us-120,us-118 -->
 
 ## Roll phase-rejection matrix
 
@@ -1227,34 +1229,32 @@ and US-14 (CC roll) behaviour with parameterised tests across the full
 rejects every phase except `PMCC_OPEN` with `__phase__` / `invalid_phase` /
 `"Position is not in PMCC_OPEN phase"`, and `lifecycle.property.test.ts` adds
 it to the phase-guard properties. The renderer layer differs: `Roll Short Call →`
-is shown only when `strategyType === 'PMCC'` **and** the derived open legs
-include a short call — a LEAPS-only PMCC shows no roll action, and a direct
-IPC call gets the engine's `no_open_short_call`. Conversely, a `CC_OPEN` wheel
+is shown only while the PMCC's short call is open through its expiration day —
+a LEAPS-only PMCC or an expired short shows no roll action, and a direct IPC
+call on a LEAPS-only PMCC gets the engine's `no_open_short_call`. Conversely, a `CC_OPEN` wheel
 never shows `Roll Short Call →`, and its `Roll CC →` sheet is unchanged.
 
 **PMCC LEAPS roll (us-105).** `rollPmccLeaps` joins the matrix the same way:
 every phase but `PMCC_OPEN` throws `__phase__` / `invalid_phase`, and it is
-in the phase-guard property table. `Roll LEAPS →` is shown whenever
-`strategyType === 'PMCC'` and the derived open legs include a LEAPS (with or
-without a short); a `CC_OPEN` wheel never shows it.
+in the phase-guard property table. `Roll LEAPS →` is shown in every short-call
+state of an open PMCC (none, open or expired); a `CC_OPEN` wheel never shows it.
 
 **PMCC subsequent short (us-115).** `sellPmccShort` joins the matrix too:
 every phase but `PMCC_OPEN` throws `__phase__` / `invalid_phase` (a closed
 PMCC included), and `lifecycle.property.test.ts` covers the phase guard and
-the open-short guard. The renderer gate is `phase === 'PMCC_OPEN'` **and** an
-open LEAPS **and** no open short. The phase check is required, not
-belt-and-braces: US-120 keeps `pmccOpenLegs` non-null on a closed PMCC, so the
-legs alone would still offer the action. `Sell Short Call →` and
-`Roll Short Call →` are therefore mutually exclusive; a wheel never shows the
-sell-short action.
+the open-short guard. The header offers `Sell Short Call →` only in
+`PMCC_OPEN` with no open short. The phase check matters: US-120 keeps
+`pmccOpenLegs` non-null on a closed PMCC, so the legs alone would still offer
+the action. `Sell Short Call →` and `Roll Short Call →` are therefore mutually
+exclusive; a wheel never shows the sell-short action.
 
 **PMCC short retirement (us-119).** `expirePmccShort` and `closePmccShortEarly`
 join the matrix: every phase but `PMCC_OPEN` throws `__phase__` /
 `invalid_phase` (a wheel position included), and a LEAPS-only PMCC gets
 `no_open_short_call` (`This PMCC has no open short call to retire.`), with the
-leg and snapshot counts unchanged. The renderer offers `Close Short Early →`
-next to `Roll Short Call →` while a short is open, and `Record Expiration →`
-only once that short's expiration has passed. After either action the header
+leg and snapshot counts unchanged. The header offers `Close Short Early →`
+next to `Roll Short Call →` while a short is open through its expiration day,
+and `Record Expiration →` only once that expiration has passed. After either action the header
 shows `Sell Short Call →` and neither retire action. A `CC_OPEN` wheel keeps
 US-8's `Close CC Early →` and US-9's `Record Expiration →`
 (`close-cc-early-btn`, `record-cc-expiration-btn`) and never shows the PMCC
@@ -1263,12 +1263,32 @@ buttons.
 **PMCC close (us-120).** `closePmccLeaps` joins the matrix: every phase but
 `PMCC_OPEN` throws `__phase__` / `invalid_phase`, **`PMCC_CLOSED` included**
 (closing twice), and a PMCC with an open short gets `short_call_open`; the
-property tests cover both guards. Since us-120 every PMCC header button in
-`PositionDetailActions` sits inside one `phase === 'PMCC_OPEN'` fragment, so a
-closed PMCC (whose `pmccOpenLegs` still returns the sold LEAPS) shows only its
-`PMCC Closed` badge — no `Roll LEAPS →`, `Roll Short Call →` or
-`Close Position →`. `Close Position →` and `Sell Short Call →` share the
-LEAPS-only gate; no wheel phase shows either.
+property tests cover both guards. `pmccActionsFor` returns no actions outside
+`PMCC_OPEN`, so a closed PMCC (whose `pmccOpenLegs` still returns the sold
+LEAPS) shows only its `PMCC Closed` badge — no `Roll LEAPS →`,
+`Roll Short Call →` or `Close Position →`. `Close Position →` and
+`Sell Short Call →` share the LEAPS-only state; no wheel phase shows either.
+
+### PMCC header action map (us-118)
+
+Every PMCC header button comes from one pure function,
+`pmccActionsFor({ phase, short })` in `src/main/core/pmcc-actions.ts`. It
+filters one global order, `PMCC_ACTION_ORDER`, by the short call's state from
+`pmccShortState(short, valuationDate)`, and returns `[]` outside `PMCC_OPEN`:
+
+| Short state                         | Actions, in header order                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| `NONE` (LEAPS only)                 | `Sell Short Call →`, `Roll LEAPS →`, `Close Position →`                           |
+| `OPEN` (through its expiration day) | `Roll Short Call →`, `Close Short Early →`, `Record Assignment →`, `Roll LEAPS →` |
+| `EXPIRED` (after its expiration)    | `Record Expiration →`, `Record Assignment →`, `Roll LEAPS →`                      |
+
+The renderer binds the ids to buttons with `PMCC_ACTION_BUTTONS` and
+`pmccButtons` (`src/renderer/src/lib/pmcc-action-buttons.ts`) over a partial
+handler map, so each button keeps its sibling story's testid and an action
+with no handler is skipped. The engine guards above stay in force for direct
+IPC callers. See
+[pmcc-header-action-map](../architecture/02-adrs/pmcc-header-action-map.md)
+and [us-118 — PMCC detail cockpit](../features/us-118-pmcc-detail-cockpit.md).
 
 <!-- /generated -->
 
@@ -1512,7 +1532,7 @@ the new `cost_basis_snapshots` row commit or roll back together.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
 
 ## Driven by
 
