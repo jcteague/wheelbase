@@ -312,7 +312,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 11 — E2E Tests
 
-- [ ] **[Red]** Write `e2e/pmcc-cockpit.spec.ts` and `e2e/pmcc-cockpit-helpers.ts`. In `e2e/pmcc-timeline-helpers.ts`, export `expire` and add `VARIANTS.c9Expired`. Convert US-120's two `it.todo`s in `e2e/pmcc-close-position.spec.ts` _(depends on: Area 10 Green ✓)_.
+- [x] **[Red]** Write `e2e/pmcc-cockpit.spec.ts` and `e2e/pmcc-cockpit-helpers.ts`. In `e2e/pmcc-timeline-helpers.ts`, export `expire` and add `VARIANTS.c9Expired`. Convert US-120's two `it.todo`s in `e2e/pmcc-close-position.spec.ts` _(depends on: Area 10 Green ✓)_.
   - One `it()` per scenario (assertions in `plan.md` Area 11):
     - AC-1: The hero shows two lanes with their own status, never one verdict → `it('The hero shows two lanes with their own status, never one verdict')`
     - AC-2: The guardrails strip carries the three PMCC-only numbers plus the cycle count → `it('The guardrails strip carries the three PMCC-only numbers plus the cycle count')`. Includes the `NO_QUOTES` relaunch.
@@ -335,7 +335,7 @@ Shared files to watch when areas run in parallel:
     - the BROKEN lane in the losing close;
     - CLOSED lanes and `8 · 8 closed · 0 open` in the closed render.
   - Run `pnpm test:e2e e2e/pmcc-cockpit.spec.ts e2e/pmcc-close-position.spec.ts`. Every new test must fail for the right reason. Because Layers 1–5 are complete, a test that already passes must be shown falsifiable: break its fixture or expected literal once and confirm it fails.
-- [ ] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
+- [x] **[Green]** Make the e2e tests pass _(depends on: E2E Red ✓)_.
   - A failure means an earlier area is incomplete. Fix it there, not in the spec.
   - Run `pnpm test:e2e`. All tests must pass, including `pmcc-cost-basis`, `pmcc-leg-timeline`, `pmcc-short-call-roll`, `pmcc-leaps-roll`, `pmcc-retire-short-call`, `pmcc-sell-short`, `pmcc-close-position`, `pmcc-position-card`, `position-cockpit` and `open-pmcc-position`.
 - [ ] **[Refactor]** Run `/refactor` on the e2e tests _(depends on: E2E Green ✓)_.
