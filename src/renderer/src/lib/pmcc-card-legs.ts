@@ -17,8 +17,9 @@ import {
 } from '../../../main/core/pmcc-card'
 import { isProfitTargetReached } from '../../../main/core/profit-target'
 import { occSymbolForLeg } from '../../../shared/option-symbol'
+import { minusPct1 } from '../../../shared/percent-text'
 import { DTE_URGENT_THRESHOLD, isDteUrgent } from './dte'
-import { fmtMoney, fmtPct1 } from './format'
+import { fmtMoney } from './format'
 import { optionMark, usableSnapshot, type OptionMark } from './option-mark'
 import type { PnlTone, ProfitTargetHit } from './wheel-card-display'
 
@@ -136,7 +137,7 @@ function shortTrailing({ leg, snapshot }: LegQuote, targetPercent: number): Shor
     contracts: leg.contracts
   })
   return {
-    percentOfMax: `${percent.lt(0) ? '−' : ''}${fmtPct1(percent.abs().toString())} of max`,
+    percentOfMax: `${minusPct1(percent)} of max`,
     tone: shortTone(pnl),
     target: isProfitTargetReached(percent, targetPercent)
       ? { pnlPercent, maxProfit, targetPercent }

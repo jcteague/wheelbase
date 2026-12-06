@@ -40,6 +40,7 @@ import {
   typeFees,
   typeSale
 } from './pmcc-close-helpers'
+import { guardrail, lane, laneStatus } from './pmcc-cockpit-helpers'
 import { cell } from './pmcc-ledger-helpers'
 import { footerCell } from './pmcc-card-readers'
 import { describedError } from './pmcc-retire-helpers'
@@ -203,8 +204,17 @@ describe('US-120 — Close a PMCC by selling the LEAPS', () => {
     expect(dbRows(dbPath, id).snapshots.at(-1)?.final_pnl).toBe('-210.0000')
   })
 
-  // US-118 owns the PMCC lanes; until it lands there is no LEAPS lane to read BROKEN.
-  it.todo('A losing close is allowed and shown as one — the LEAPS lane reads BROKEN (US-118)')
+  it('A losing close is allowed and shown as one — the LEAPS lane reads BROKEN', async () => {
+    const { page } = await xyzDetail(VARIANTS.withoutCycle9, { quotes: XYZ_BROKEN })
+
+    await expect.poll(() => laneStatus(page, 'LEAPS lane'), { timeout: 15_000 }).toBe('BROKEN')
+    expect(await lane(page, 'LEAPS lane')).toMatchObject({
+      tone: 'red',
+      reason: 'stock $1.90 below the $85.00 strike · the LEAPS is all extrinsic'
+    })
+    // The lane is read before the sale is typed: the close is still on offer.
+    expect(await textOf(closeButton(page))).toBe('Close Position →')
+  })
 
   it('Proceeds scale with contracts, per-share figures do not', async () => {
     const detail = await xyzDetail({ ...VARIANTS.withoutCycle9, contracts: 3 })
@@ -421,10 +431,20 @@ describe('US-120 — Close a PMCC by selling the LEAPS', () => {
     expect(await footerCell(card, 'Cost basis at close')).toEqual(['$850.00', '$8.50 / share'])
   })
 
-  // US-118 owns the PMCC lanes and the `0 open` cycle count (research Open Question 6).
-  it.todo(
-    'The closed position renders from the terminal snapshot — both lanes read CLOSED and Cycles reads 0 open (US-118)'
-  )
+  it('The closed position renders from the terminal snapshot — both lanes read CLOSED and Cycles reads 0 open', async () => {
+    const { page, id } = await closeSheetAt()
+    await confirmClosePosition(page)
+    await sheetButton(page, 'Back to positions').click()
+    await page.waitForFunction(() => location.hash === '#/')
+    await openDetail(page, id)
+
+    for (const name of ['Short call lane', 'LEAPS lane'] as const) {
+      expect(await lane(page, name)).toMatchObject({ status: 'CLOSED', tone: 'muted' })
+    }
+    expect((await guardrail(page, 'CYCLES')).value).toBe('8 · 8 closed · 0 open')
+    // The US-109 drawer keeps its own count, unchanged.
+    expect(await summaryStat(page, 'Cycles')).toBe('8 · 8 closed')
+  })
 
   it('The wheel is unchanged', async () => {
     // The wheel's open and close services take today from main's `localToday()` (the wall

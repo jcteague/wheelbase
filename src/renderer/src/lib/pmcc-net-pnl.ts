@@ -11,6 +11,9 @@ import { isWideSpread } from './option-display'
 import { isContractCount } from './pmcc-card-legs'
 import type { PnlTone } from './wheel-card-display'
 
+/** What the card and the cockpit say in place of a Net P&L when an open leg has no mark. */
+export const PNL_NO_MARK = 'unavailable — a leg has no mark'
+
 /** One open leg: its contract count and its usable snapshot, or `null` when it has no mark. */
 export type PmccNetPnlLeg = { contracts: number; snapshot: OptionSnapshot | null }
 

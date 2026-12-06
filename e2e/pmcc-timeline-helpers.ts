@@ -74,7 +74,8 @@ function sell(strike: string, expiration: string, price: string, fillDate: strin
   return leg('SHORT_CALL_OPEN', 'SELL', strike, expiration, price, fillDate)
 }
 
-function expire(strike: string, expiration: string): SeedLeg {
+/** A short call recorded as expired worthless on its expiration day. */
+export function expire(strike: string, expiration: string): SeedLeg {
   return leg('SHORT_CALL_EXPIRED', 'EXPIRE', strike, expiration, '0.0000', expiration)
 }
 
@@ -152,6 +153,8 @@ export const VARIANTS = {
   /** Cycle 2 sold the day cycle 1 expired. */
   backToBack: { patch: { c2Sell: { fillDate: '2026-10-16' } } },
   assigned: { append: [C9_ASSIGNED] },
+  /** [US-118] Cycle 9's $118 short recorded as expired on 2027-08-20: LEAPS-only again. */
+  c9Expired: { append: [expire('118.0000', '2027-08-20')] },
   closedAssigned: { append: [C9_ASSIGNED], closedDate: '2027-08-20' },
   threeContracts: { contracts: 3 },
   /** A wheel-role leg recorded inside cycle 9. */

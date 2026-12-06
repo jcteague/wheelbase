@@ -498,6 +498,25 @@ describe('derivePmccCockpit — thresholds', () => {
     expect(model.short.verdict.status).toBe('MANAGEMENT WINDOW')
   })
 
+  it('falls back to the default management window when the position has none: 25 DTE inside 30', () => {
+    // A 2027-09-07 short is 25 DTE on 2027-08-13; 23.1% captured stays short of the 50% target.
+    // The built-in 21-day window would read HOLD.
+    const model = openModel({
+      ...background,
+      openLegs: { long: LEAPS_85, short: { ...SHORT_118, expiration: '2027-09-07' } },
+      snapshots: { ...BACKGROUND_SNAPSHOTS, short: optionSnapshot('1.45', '1.55', '1.50') },
+      thresholds: {
+        ...NO_OVERRIDES,
+        defaults: { profitTargetPercent: 50, managementWindowDte: 30 }
+      }
+    })
+    expect(model.short.verdict).toEqual({
+      status: 'MANAGEMENT WINDOW',
+      tone: 'gold',
+      reason: '25d left · inside the 30-day management window'
+    })
+  })
+
   it('reaches the engine with a per-position management window', () => {
     // 7 DTE sits outside a 6-day window and short of a 90% target: HOLD
     const model = openModel({
@@ -644,11 +663,11 @@ describe('derivePmccCockpit — a phase this build does not know', () => {
     ])
   })
 
-  it('is neutral, every cell dashed, for a PMCC with no LEAPS leg to read', () => {
+  it('is neutral, every cell dashed, for a PMCC with no LEAPS leg to read, its phase named', () => {
     const model = derivePmccCockpit({ ...background, ledger: null, openLegs: null, timeline: null })
     expect(model).toEqual({
       kind: 'neutral',
-      phaseLabel: 'PMCC_OPEN',
+      phaseLabel: 'LEAPS + short call open',
       guardrails: [
         { label: 'EFFECTIVE SHARE COST', value: '—', sub: 'no live comparison', tone: 'muted' },
         { label: 'COVERAGE', value: '—', sub: 'no live comparison', tone: 'muted' },
@@ -656,6 +675,19 @@ describe('derivePmccCockpit — a phase this build does not know', () => {
         { label: 'CYCLES', value: '—', sub: '—', tone: 'muted' }
       ]
     })
+  })
+  it.each([
+    ['PMCC_CLOSED', 'PMCC Closed'],
+    ['PMCC_ASSIGNED', 'PMCC_ASSIGNED']
+  ])('names %s as %s when there is no LEAPS leg to read', (phase, label) => {
+    const model = derivePmccCockpit({
+      ...background,
+      phase,
+      ledger: null,
+      openLegs: null,
+      timeline: null
+    })
+    expect(model).toMatchObject({ kind: 'neutral', phaseLabel: label })
   })
 })
 

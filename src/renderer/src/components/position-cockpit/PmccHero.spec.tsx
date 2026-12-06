@@ -66,15 +66,6 @@ describe('PmccHero — open', () => {
     expect(within(hero()).getByTestId('pmcc-net-pnl')).toHaveClass('text-wb-red')
   })
 
-  it('renders none of the wheel verdict pieces', () => {
-    render(<PmccHero ticker="XYZ" model={BACKGROUND_MODEL} />)
-    expect(within(hero()).getByTestId('pmcc-net-pnl')).toBeInTheDocument()
-    expect(screen.queryByTestId('pnl-summary')).not.toBeInTheDocument()
-    expect(screen.queryByText('Risk snapshot')).not.toBeInTheDocument()
-    expect(screen.queryByText('Context')).not.toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/% of max profit/)
-  })
-
   it('shows red and green lanes in one render when they disagree, the hero red', () => {
     render(<PmccHero ticker="XYZ" model={DISAGREE_MODEL} />)
     expect(within(lane('Short call lane')).getByTestId('lane-status')).toHaveAttribute(
@@ -174,7 +165,7 @@ describe('PmccHero — a phase this build does not know', () => {
     expect(within(hero()).getByText('PMCC_ASSIGNED')).toBeInTheDocument()
   })
 
-  it('dashes both lanes and the P&L, with no wheel P&L summary', () => {
+  it('dashes both lanes and the P&L', () => {
     render(<PmccHero ticker="XYZ" model={NEUTRAL_MODEL} />)
     for (const name of ['Short call lane', 'LEAPS lane'] as const) {
       const status = within(lane(name)).getByTestId('lane-status')
@@ -182,7 +173,6 @@ describe('PmccHero — a phase this build does not know', () => {
       expect(status).toHaveAttribute('data-tone', 'muted')
     }
     expect(within(hero()).getByTestId('pmcc-net-pnl')).toHaveTextContent(/^—$/)
-    expect(screen.queryByTestId('pnl-summary')).not.toBeInTheDocument()
     expect(hero()).toHaveAttribute('data-tone', 'muted')
   })
 

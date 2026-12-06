@@ -23,6 +23,7 @@ import type { PmccTimeline } from '../../../main/core/pmcc-timeline'
 import { resolveProfitTarget } from '../../../main/core/profit-target'
 import { isKnownPmccPhase } from '../../../main/pmcc-phase'
 import { fmtMoneyGrouped, minusMoneyGrouped, signedMoneyGrouped } from '../../../shared/money-text'
+import { PHASE_LABEL } from './phase'
 import { formatDelta, leapsDelta } from './pmcc-card-legs'
 import {
   pmccGuardrails,
@@ -31,7 +32,7 @@ import {
   type GuardrailCell,
   type GuardrailFigures
 } from './pmcc-guardrails'
-import { derivePmccNetPnl } from './pmcc-net-pnl'
+import { PNL_NO_MARK, derivePmccNetPnl } from './pmcc-net-pnl'
 import type { PnlTone } from './wheel-card-display'
 
 export type { CockpitLedger, CockpitLeg, GuardrailCell } from './pmcc-guardrails'
@@ -62,11 +63,10 @@ export type LaneView = {
 }
 
 const DASH = '—'
-const NO_MARK = 'unavailable — a leg has no mark'
 
 export type NetPnlView =
   | { kind: 'valued'; amount: string; tone: PnlTone; percentLine: string; wide: boolean }
-  | { kind: 'unavailable'; amount: typeof DASH; percentLine: typeof NO_MARK }
+  | { kind: 'unavailable'; amount: typeof DASH; percentLine: typeof PNL_NO_MARK }
   /** `amount` is `—` (and `tone` null) only when the terminal snapshot carries no final P&L. */
   | { kind: 'final'; label: 'Final P&L'; amount: string; tone: PnlTone | null }
 
@@ -157,7 +157,8 @@ function netPnl({ long, short, snapshots, ledger }: OpenContext): NetPnlView {
     shorts: short === null ? [] : [{ contracts: short.contracts, snapshot: snapshots.short }],
     basisTotal: ledger.basisTotal
   })
-  if (pnl.kind === 'unavailable') return { kind: 'unavailable', amount: DASH, percentLine: NO_MARK }
+  if (pnl.kind === 'unavailable')
+    return { kind: 'unavailable', amount: DASH, percentLine: PNL_NO_MARK }
   return {
     ...pnl,
     percentLine: `${pnl.percentLine} · cost basis ${minusMoneyGrouped(ledger.basisPerShare)} / share`
@@ -205,10 +206,11 @@ function closedCockpit(
   }
 }
 
+/** A known phase reads its app label; a phase this build does not know keeps its raw string. */
 function neutralCockpit(phase: string, figures: GuardrailFigures | null): PmccCockpitModel {
   return {
     kind: 'neutral',
-    phaseLabel: phase,
+    phaseLabel: isKnownPmccPhase(phase) ? PHASE_LABEL[phase] : phase,
     guardrails: pmccGuardrails(figures, { kind: 'neutral' })
   }
 }

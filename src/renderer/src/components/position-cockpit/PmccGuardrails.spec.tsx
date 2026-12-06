@@ -84,12 +84,39 @@ describe('PmccGuardrails', () => {
     render(<PmccGuardrails cells={BACKGROUND_GUARDRAILS} />)
     const meter = within(strip()).getByRole('meter', { name: 'Premium recovered' })
     expect(meter).toHaveAttribute('aria-valuenow', '70.9')
+    expect(meter).toHaveAttribute('aria-valuetext', '70.9%')
     expect(meter).toHaveAttribute('aria-valuemin', '0')
     expect(meter).toHaveAttribute('aria-valuemax', '100')
     expect(meter).toHaveAttribute('data-tone', 'green')
   })
 
-  it('turns the meter gold once the LEAPS is paid for', () => {
+  it.each([
+    // 70.85 → 70.9 half up; the fraction 0.7085 is what premiumRecoveredFraction('70.8500') gives
+    ['70.9%', 0.7085, '70.9'],
+    // 70.55 → 70.6 half up, though (0.7055 × 100).toFixed(1) reads 70.5 in float
+    ['70.6%', 0.7055, '70.6']
+  ])(
+    'reads the cell value %s as the meter value, not its float fraction',
+    (value, fraction, now) => {
+      render(
+        <PmccGuardrails
+          cells={withPremium({
+            label: 'PREMIUM RECOVERED',
+            value,
+            sub: '$15.94 of $22.50',
+            tone: 'default',
+            meter: { fraction, tone: 'green' }
+          })}
+        />
+      )
+      const meter = within(strip()).getByRole('meter', { name: 'Premium recovered' })
+      expect(meter).toHaveAttribute('aria-valuenow', now)
+      expect(meter).toHaveAttribute('aria-valuetext', value)
+    }
+  )
+
+  it('turns the meter gold once the LEAPS is paid for, reading 112.0% past its full bar', () => {
+    // premiumRecoveredFraction clamps 112.0 to a full bar: 1
     render(
       <PmccGuardrails
         cells={withPremium({
@@ -97,13 +124,14 @@ describe('PmccGuardrails', () => {
           value: '112.0%',
           sub: '$25.20 of $22.50',
           tone: 'gold',
-          meter: { fraction: 1.12, tone: 'gold' }
+          meter: { fraction: 1, tone: 'gold' }
         })}
       />
     )
     const meter = within(strip()).getByRole('meter', { name: 'Premium recovered' })
     expect(meter).toHaveAttribute('aria-valuenow', '112')
     expect(meter).toHaveAttribute('aria-valuemax', '112')
+    expect(meter).toHaveAttribute('aria-valuetext', '112.0%')
     expect(meter).toHaveAttribute('data-tone', 'gold')
   })
 

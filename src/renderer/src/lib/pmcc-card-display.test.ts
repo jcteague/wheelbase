@@ -245,6 +245,15 @@ describe('derivePmccCardDisplay — the short call keeps its own profit cue', ()
     expect(short.trailing).toEqual({ percentOfMax: '0.0% of max', tone: 'flat', target: null })
   })
 
+  it('reads a short marked a hair above its fill as 0.0% of max, never −0.0%, in the loss tone', () => {
+    // (1.80 − 1.8007) / 1.80 = −0.0389%; the P&L is −$0.07, so the tone stays loss
+    const short = background({
+      'xyz-leaps': XYZ_LEAPS_SNAPSHOT,
+      'xyz-short': optionSnapshot('1.75', '1.85', '1.8007')
+    }).legs[1]
+    expect(short.trailing).toEqual({ percentOfMax: '0.0% of max', tone: 'loss', target: null })
+  })
+
   it('does not reach the target one cent short of it (49.4%)', () => {
     const short = background({
       'xyz-leaps': XYZ_LEAPS_SNAPSHOT,

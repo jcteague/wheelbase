@@ -6,6 +6,7 @@
 
 import Decimal from 'decimal.js'
 import { fmtMoneyGrouped, signedMoneyGrouped } from '../../shared/money-text'
+import { minusPct1 } from '../../shared/percent-text'
 import {
   isExpirationImminent,
   isInLeapsRollWindow,
@@ -165,12 +166,6 @@ const red = (): LaneTone => 'red'
 const gold = (): LaneTone => 'gold'
 const green = (): LaneTone => 'green'
 
-/** A percent at 1 dp, half up, with the app's U+2212 minus: `89.7%`, `−84.6%`. */
-function pct1(value: Decimal): string {
-  const rounded = value.toDecimalPlaces(1, Decimal.ROUND_HALF_UP)
-  return `${rounded.lt(0) ? '−' : ''}${rounded.abs().toFixed(1)}%`
-}
-
 /** The clauses that are present, joined by ` · `. */
 function clauses(...parts: (string | null)[]): string {
   return parts.filter((part): part is string => part !== null).join(' · ')
@@ -229,11 +224,11 @@ function belowStrikeOf(input: ShortWithPrice): Decimal | null {
 }
 
 function capturedClause(captured: Decimal | null): string | null {
-  return captured === null ? null : `${pct1(captured)} of max captured`
+  return captured === null ? null : `${minusPct1(captured)} of max captured`
 }
 
 function belowStrikeClause(below: Decimal | null): string | null {
-  return below === null ? null : `${pct1(below)} below strike`
+  return below === null ? null : `${minusPct1(below)} below strike`
 }
 
 interface NoShortMatch {
@@ -324,7 +319,7 @@ function throughStrikeReason({ strike, price, captured }: ThroughStrikeMatch): s
     itm.isZero()
       ? `at the ${fmtMoneyGrouped(strike)} strike`
       : `in the money by ${fmtMoneyGrouped(itm.toString())}`,
-    captured === null ? null : `${pct1(captured)} of max`,
+    captured === null ? null : `${minusPct1(captured)} of max`,
     'LEAPS would have to cover'
   )
 }
@@ -582,7 +577,7 @@ function healthyMatch({ strike, delta, price }: LeapsLaneInput): HealthyMatch {
 function healthyReason({ tracking, above }: HealthyMatch): string {
   const reason = clauses(
     tracking ? 'tracking as synthetic stock' : null,
-    above === null ? null : `${pct1(above)} above strike`
+    above === null ? null : `${minusPct1(above)} above strike`
   )
   return reason === '' ? 'no quote this poll' : reason
 }

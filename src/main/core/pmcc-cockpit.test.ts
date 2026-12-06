@@ -322,6 +322,27 @@ describe('shortLaneStatus — HOLD copy', () => {
     )
   })
 
+  it('rounds a captured 12.25% half up to 12.3% (entry $4.00, mid $3.51)', () => {
+    // (4.00 − 3.51) / 4.00 = 12.25%
+    expect(
+      shortLaneStatus(open({ short: { entryPremium: '4.0000', mid: '3.5100', dte: 30 } })).reason
+    ).toBe('12.3% of max captured · 11.7% below strike · let theta work')
+  })
+
+  it('rounds a captured −12.25% half up to −12.3%, with the U+2212 minus (mid $4.49)', () => {
+    // (4.00 − 4.49) / 4.00 = −12.25%
+    expect(
+      shortLaneStatus(open({ short: { entryPremium: '4.0000', mid: '4.4900', dte: 30 } })).reason
+    ).toBe('−12.3% of max captured · 11.7% below strike · let theta work')
+  })
+
+  it('reads a captured −0.04% as 0.0%, never −0.0% (mid $4.0016)', () => {
+    // (4.00 − 4.0016) / 4.00 = −0.04%
+    expect(
+      shortLaneStatus(open({ short: { entryPremium: '4.0000', mid: '4.0016', dte: 30 } })).reason
+    ).toBe('0.0% of max captured · 11.7% below strike · let theta work')
+  })
+
   it('a non-positive entry has no captured clause and never throws', () => {
     expect(shortLaneStatus(open({ short: { entryPremium: '0', dte: 30 } })).reason).toBe(
       '11.7% below strike · let theta work'
@@ -463,6 +484,19 @@ describe('the lane registries', () => {
       'EXPIRING',
       'MANAGEMENT WINDOW',
       'HOLD'
+    ])
+  })
+
+  it('fire only NO SHORT CALL on a lane with no short: no open-short rule reads it', () => {
+    const none: ShortLaneInput = { kind: 'NONE', uncoveredDays: 3 }
+    expect(
+      SHORT_LANE_RULES.map((rule) => rule.evaluate(none)).filter((verdict) => verdict !== null)
+    ).toEqual([
+      {
+        status: 'NO SHORT CALL',
+        tone: 'gold',
+        reason: '3 days uncovered · sell one to resume income'
+      }
     ])
   })
 

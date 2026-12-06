@@ -26,7 +26,12 @@ import {
   type OpenLeg
 } from './pmcc-card-legs'
 import { minusMoneyGrouped } from './money-format'
-import { derivePmccNetPnl, type PmccNetPnlLeg, type ValuedPmccPnl } from './pmcc-net-pnl'
+import {
+  PNL_NO_MARK,
+  derivePmccNetPnl,
+  type PmccNetPnlLeg,
+  type ValuedPmccPnl
+} from './pmcc-net-pnl'
 import { pmccTier2Cells, type Tier2Cell } from './pmcc-card-tier2'
 import { pmccCoverageLabel } from './pmcc-coverage'
 
@@ -82,7 +87,7 @@ export type OpenPmccDisplay = {
   state: string
   coverage: string
   legs: OpenLeg[]
-  pnl: ValuedPmccPnl | 'unavailable — a leg has no mark'
+  pnl: ValuedPmccPnl | typeof PNL_NO_MARK
   basis: PmccBasis
   credits: PmccCredits
   signals: PmccSignals
@@ -100,7 +105,6 @@ export interface PmccCardDisplayOptions {
 }
 
 const DASH = '—'
-const NO_MARK = 'unavailable — a leg has no mark'
 
 /** The share count the LEAPS controls; partial coverage is stated on the state line. */
 function coverage(legs: readonly PmccLegSummary[]): string {
@@ -151,7 +155,7 @@ function derivePnl(
     shorts: shorts.map(netPnlLeg),
     basisTotal: pmcc.basisTotal
   })
-  if (pnl.kind === 'unavailable') return NO_MARK
+  if (pnl.kind === 'unavailable') return PNL_NO_MARK
   const { amount, tone, percentLine, wide } = pnl
   return { amount, tone, percentLine, wide }
 }
