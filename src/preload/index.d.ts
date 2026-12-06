@@ -3,6 +3,7 @@ import { ElectronAPI } from '@electron-toolkit/preload'
 // with the matching schema and returns its service result as-is.
 import type {
   AssignCspPayload,
+  AssignPmccShortPayload,
   CloseCcPayload,
   ClosePmccPayload,
   ClosePmccShortPayload,
@@ -24,6 +25,7 @@ import type {
   TestPmccLegEventPayloadInput,
   TestPmccSeedPositionPayloadInput,
   AssignCspPositionResult,
+  AssignPmccShortPositionResult,
   CloseCcPositionResult,
   CloseCspPositionResult,
   ClosePmccPositionResult,
@@ -88,6 +90,8 @@ type IpcExpirePmccShortResult = IpcResult<ExpirePmccShortResult>
 type IpcClosePmccShortResult = IpcResult<ClosePmccShortResult>
 
 type IpcClosePmccResult = IpcResult<ClosePmccPositionResult>
+
+type IpcAssignPmccShortResult = IpcResult<AssignPmccShortPositionResult>
 
 type IpcCreatePmccPositionResult = IpcResult<CreatePmccPositionResult>
 
@@ -557,6 +561,7 @@ declare global {
       expirePmccShort: (payload: ExpirePmccShortPayload) => Promise<IpcExpirePmccShortResult>
       closePmccShortEarly: (payload: ClosePmccShortPayload) => Promise<IpcClosePmccShortResult>
       closePmcc: (payload: ClosePmccPayload) => Promise<IpcClosePmccResult>
+      assignPmccShort: (payload: AssignPmccShortPayload) => Promise<IpcAssignPmccShortResult>
       saveAlertOverrides: (
         payload: SaveAlertOverridesPayload
       ) => Promise<IpcSaveAlertOverridesResult>

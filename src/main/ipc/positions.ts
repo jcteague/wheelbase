@@ -4,6 +4,7 @@ import { type ZodType } from 'zod'
 import { handleIpcCall } from './utils'
 import {
   AssignCspPayloadSchema,
+  AssignPmccShortPayloadSchema,
   CloseCcPayloadSchema,
   ClosePmccPayloadSchema,
   ClosePmccShortPayloadSchema,
@@ -33,6 +34,7 @@ import {
   listPositions,
   openCoveredCallPosition
 } from '../services/positions'
+import { assignPmccShortPosition } from '../services/assign-pmcc-short-position'
 import { closeCoveredCallPosition } from '../services/close-covered-call-position'
 import { closePmccPosition } from '../services/close-pmcc-position'
 import { closePmccShortEarlyPosition } from '../services/close-pmcc-short-early-position'
@@ -216,6 +218,15 @@ export function registerPositionsHandlers(
     ClosePmccShortPayloadSchema,
     (db, positionId, payload) =>
       closePmccShortEarlyPosition(db, positionId, payload, { today: easternToday() })
+  )
+
+  registerParsedPositionHandler(
+    db,
+    'positions:assign-pmcc-short',
+    'positions_assign_pmcc_short_unhandled_error',
+    AssignPmccShortPayloadSchema,
+    (db, positionId, payload) =>
+      assignPmccShortPosition(db, positionId, payload, { today: easternToday() })
   )
 
   registerParsedPositionHandler(
