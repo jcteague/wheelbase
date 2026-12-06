@@ -25,14 +25,17 @@ import { usePosition } from '../hooks/usePosition'
 import { useOptionSnapshots, type ActiveLegSummary } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
 import { buildOccSymbol } from '../../../shared/option-symbol'
+import { pmccShortState } from '../../../main/core/pmcc-actions'
 import { latestFillDate } from '../../../main/core/pmcc-rules'
 import { isOptionInstrument } from '../../../main/core/types'
 import { computeDte, fmtDate } from '../lib/format'
+import type { PmccActionHandlers } from '../lib/pmcc-action-buttons'
+import { pmccSnapshotLegs } from '../lib/pmcc-detail-snapshots'
 import { isShortExpirationPassed } from '../lib/pmcc-retire'
 import { pmccLeapsLedger } from '../lib/pmcc-roll'
 import { lastEndedCycle } from '../lib/pmcc-sell-short'
 import { PositionDetailContent } from './PositionDetailContent'
-import { pmccRetireContext } from './usePmccSheets'
+import { usePmccCockpit } from './usePmccCockpit'
 import { usePositionDetailSheets } from './usePositionDetailSheets'
 
 const SNAPSHOT_STALE_THRESHOLD_MS = 5 * 60 * 1000
@@ -62,12 +65,18 @@ export function PositionDetailPage(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const { isLoading, isError, data } = usePosition(id)
 
-  const legSummaries = useMemo(() => activeLegToSummary(data), [data])
+  // A PMCC quotes each open leg (US-118); a wheel its one active leg.
+  const legSummaries = useMemo(
+    () =>
+      data?.position.strategyType === 'PMCC' ? pmccSnapshotLegs(data) : activeLegToSummary(data),
+    [data]
+  )
   const optionSnapshotsQuery = useOptionSnapshots(legSummaries)
   const stockQuotesQuery = useStockQuotes(data ? [data.position.ticker] : [])
   const underlyingPrice = data
     ? (stockQuotesQuery.data?.[data.position.ticker]?.price ?? null)
     : null
+  const pmccCockpit = usePmccCockpit(data, optionSnapshotsQuery.data, underlyingPrice)
 
   const activeSnapshot = useMemo(() => {
     if (!data?.activeLeg) return undefined
@@ -167,10 +176,19 @@ export function PositionDetailPage(): React.JSX.Element {
     pmccOpenLegs !== null &&
     pmccLedger !== null &&
     (pmccOpenLegs.short === null || pmccSellShortRecorded)
-  const liveRetireCtx = pmccRetireContext(data)
-  const pmccShortExpired =
-    liveRetireCtx !== null &&
-    isShortExpirationPassed(liveRetireCtx.openShort.expiration, liveRetireCtx.today)
+  // A PMCC's timeline carries its valuation date; a wheel, or a PMCC with no LEAPS, has none.
+  const pmccShort = data.pmccTimeline
+    ? pmccShortState(pmccOpenLegs?.short ?? null, data.pmccTimeline.valuationDate)
+    : 'NONE'
+  const pmccHandlers: PmccActionHandlers = {
+    sellShort: handleSellPmccShort,
+    recordExpiration: handleRecordPmccExpiration,
+    rollShort: handleRollPmccShort,
+    closeShortEarly: handleClosePmccShortEarly,
+    recordAssignment: handleRecordPmccAssignment,
+    rollLeaps: handleRollPmccLeaps,
+    closePosition: handleClosePmcc
+  }
 
   return (
     <PageLayout
@@ -191,7 +209,8 @@ export function PositionDetailPage(): React.JSX.Element {
               }
               hasCostBasis={Boolean(costBasisSnapshot)}
               ccExpired={ccExpired}
-              pmccShortExpired={pmccShortExpired}
+              pmccShort={pmccShort}
+              pmccHandlers={pmccHandlers}
               onOpenCc={handleOpenCc}
               onRecordAssignment={handleRecordAssignment}
               onRecordExpiration={handleRecordExpiration}
@@ -200,13 +219,6 @@ export function PositionDetailPage(): React.JSX.Element {
               onRecordCcExpiration={handleRecordCcExpiration}
               onRollCsp={handleRollCsp}
               onRollCc={handleRollCc}
-              onRollPmccShort={handleRollPmccShort}
-              onRollPmccLeaps={handleRollPmccLeaps}
-              onSellPmccShort={handleSellPmccShort}
-              onClosePmccShortEarly={handleClosePmccShortEarly}
-              onRecordPmccExpiration={handleRecordPmccExpiration}
-              onClosePmcc={handleClosePmcc}
-              onRecordPmccAssignment={handleRecordPmccAssignment}
             />
           }
         />
@@ -223,6 +235,7 @@ export function PositionDetailPage(): React.JSX.Element {
         snapshot={activeSnapshot}
         underlyingPrice={underlyingPrice}
         pnlStale={isSnapshotStale(activeSnapshot?.timestamp)}
+        pmccCockpit={pmccCockpit}
       />
       {expirationCtx?.activeLeg && expirationCtx.snapshot && (
         <ExpirationSheet

@@ -22,6 +22,18 @@ describe('SectionCard', () => {
     expect(screen.getByText('Open Leg')).toBeInTheDocument()
   })
 
+  it('names the section as a region when given an aria-label', () => {
+    render(
+      <SectionCard aria-label="PMCC guardrails">
+        <div>Body content</div>
+      </SectionCard>
+    )
+
+    expect(screen.getByRole('region', { name: 'PMCC guardrails' })).toHaveTextContent(
+      'Body content'
+    )
+  })
+
   it('omits the header wrapper when header is absent', () => {
     const { container } = render(
       <SectionCard>

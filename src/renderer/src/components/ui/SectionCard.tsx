@@ -6,6 +6,8 @@ type SectionCardProps = {
   headerVariant?: 'default' | 'emphasized'
   children: ReactNode
   className?: string
+  /** Names the card as a landmark region. */
+  'aria-label'?: string
 }
 
 const cardStyle: CSSProperties = {
@@ -33,10 +35,11 @@ export function SectionCard({
   header,
   headerVariant,
   children,
-  className
+  className,
+  'aria-label': ariaLabel
 }: SectionCardProps): React.JSX.Element {
   return (
-    <section style={cardStyle} className={className}>
+    <section style={cardStyle} className={className} aria-label={ariaLabel}>
       {header ? <div style={headerStyle(headerVariant)}>{header}</div> : null}
       {children}
     </section>

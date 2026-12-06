@@ -1,9 +1,11 @@
-import { render, screen, type RenderResult } from '@testing-library/react'
+import { render, screen, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, vi } from 'vitest'
 import { usePosition } from '../hooks/usePosition'
 import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
+import { useAlertDefaults } from '../hooks/useSettings'
+import { occSymbolForLeg } from '../../../shared/option-symbol'
 import { PositionDetail } from '../api/positions'
 import type { OptionSnapshotsBySymbol, StockQuotesByTicker } from '../api/market-data'
 import {
@@ -12,6 +14,7 @@ import {
 } from '../components/position-cockpit/PmccLegTimeline.fixture'
 import { OPEN_LEAPS, OPEN_LEGS, OPEN_SHORT } from '../test-fixtures/pmcc-roll'
 import { XYZ_CLOSE_RESPONSE } from '../test-fixtures/pmcc-close'
+import { optionSnapshot } from '../test-fixtures/wheel-cards'
 import {
   SELL_PMCC_ID,
   SOLD_RESPONSE,
@@ -24,6 +27,7 @@ import { PositionDetailPage } from './PositionDetailPage'
 vi.mock('../hooks/usePosition')
 vi.mock('../hooks/useOptionSnapshots')
 vi.mock('../hooks/useStockQuotes')
+vi.mock('../hooks/useSettings')
 
 // Mock CloseCspForm to avoid testing it in isolation here
 vi.mock('../components/CloseCspForm', () => ({
@@ -348,6 +352,14 @@ vi.mock('wouter', () => ({
 const mockUsePosition = vi.mocked(usePosition)
 const mockUseOptionSnapshots = vi.mocked(useOptionSnapshots)
 const mockUseStockQuotes = vi.mocked(useStockQuotes)
+const mockUseAlertDefaults = vi.mocked(useAlertDefaults)
+
+/** The app's alert defaults: `undefined` while they load. */
+function mockAlertDefaults(
+  data: { profitTargetPercent: number; managementWindowDte: number } | undefined
+): void {
+  mockUseAlertDefaults.mockReturnValue({ data } as unknown as ReturnType<typeof useAlertDefaults>)
+}
 
 function mockSnapshots(snapshots: OptionSnapshotsBySymbol | undefined): void {
   mockUseOptionSnapshots.mockReturnValue({
@@ -376,6 +388,7 @@ function mockStockQuotes(data: StockQuotesByTicker | undefined): void {
 beforeEach(() => {
   mockSnapshots(undefined)
   mockStockQuotes(undefined)
+  mockAlertDefaults(undefined)
 })
 
 const CSP_OPEN_DETAIL = {
@@ -1371,7 +1384,8 @@ const PMCC_DETAIL: PositionDetail = {
   pmccLedger: PMCC_LEDGER,
   pmccOpenLegs: OPEN_LEGS,
   pmccShortRetiredOn: null,
-  pmccTimeline: null
+  // [US-118] An open PMCC has a timeline; valued before OPEN_SHORT's 2026-11-20 expiration.
+  pmccTimeline: { ...XYZ_TIMELINE, valuationDate: '2026-11-13' }
 }
 
 function mockPmccDetail(detail: PositionDetail): void {
@@ -1713,16 +1727,18 @@ const closeEarlySheet = (): HTMLElement | null =>
   screen.queryByRole('dialog', { name: 'Close Short Early' })
 
 describe('PositionDetailPage — retire the short call', () => {
+  // [US-118] Once the expiration has passed, Record Expiration replaces Close Short Early.
   it.each([
     ['2027-08-19', false],
     ['2027-08-20', false],
     ['2027-08-21', true]
   ])(
     'valued %s against the 2027-08-20 expiration, Record Expiration shown: %s',
-    (valuationDate, shown) => {
+    (valuationDate, expired) => {
       renderPmcc(shortOpenOn(valuationDate))
-      expect(screen.getByRole('button', { name: 'Close Short Early →' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Record Expiration →' }) !== null).toBe(shown)
+      expect(screen.getByRole('button', { name: 'Roll LEAPS →' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Record Expiration →' }) !== null).toBe(expired)
+      expect(screen.queryByRole('button', { name: 'Close Short Early →' }) !== null).toBe(!expired)
     }
   )
 
@@ -1755,11 +1771,11 @@ describe('PositionDetailPage — retire the short call', () => {
   })
 
   it.each([
-    ['close expiration sheet', 'Record Expiration →', expirationSheet],
-    ['close close-early sheet', 'Close Short Early →', closeEarlySheet]
-  ])('"%s" closes the sheet', async (closeLabel, openLabel, sheet) => {
+    ['close expiration sheet', 'Record Expiration →', expirationSheet, SHORT_EXPIRED_DETAIL],
+    ['close close-early sheet', 'Close Short Early →', closeEarlySheet, shortOpenOn('2027-08-13')]
+  ])('"%s" closes the sheet', async (closeLabel, openLabel, sheet, detail) => {
     const user = userEvent.setup()
-    renderPmcc(SHORT_EXPIRED_DETAIL)
+    renderPmcc(detail)
     await user.click(screen.getByRole('button', { name: openLabel }))
     expect(sheet()).toBeInTheDocument()
 
@@ -1768,32 +1784,54 @@ describe('PositionDetailPage — retire the short call', () => {
     expect(sheet()).not.toBeInTheDocument()
   })
 
-  it('opening one sheet closes any other: one retire or roll sheet at a time', async () => {
+  // [US-118] No one state offers all three retire and roll actions: an open short rolls or
+  // closes early, an expired one records its expiration.
+  it("opening one sheet closes any other: an open short's retire and roll sheets", async () => {
     const user = userEvent.setup()
-    renderPmcc(SHORT_EXPIRED_DETAIL)
+    renderPmcc(shortOpenOn('2027-08-13'))
 
-    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
     await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
-    expect(closeEarlySheet()).toBeInTheDocument()
-    expect(expirationSheet()).not.toBeInTheDocument()
-
     await user.click(screen.getByRole('button', { name: 'Roll Short Call →' }))
     expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
     expect(closeEarlySheet()).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
-    expect(expirationSheet()).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close Short Early →' }))
+    expect(closeEarlySheet()).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Roll Short Call' })).not.toBeInTheDocument()
   })
 
+  it("opening one sheet closes any other: an expired short's expiration and Roll LEAPS sheets", async () => {
+    const user = userEvent.setup()
+    renderPmcc(SHORT_EXPIRED_DETAIL)
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    await user.click(screen.getByRole('button', { name: 'Roll LEAPS →' }))
+    expect(screen.getByRole('dialog', { name: 'Roll LEAPS' })).toBeInTheDocument()
+    expect(expirationSheet()).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Record Expiration →' }))
+    expect(expirationSheet()).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Roll LEAPS' })).not.toBeInTheDocument()
+  })
+
   it.each([
-    ['Record Expiration →', 'sell next short from expiration', expirationSheet],
-    ['Close Short Early →', 'sell next short from close', closeEarlySheet]
+    [
+      'Record Expiration →',
+      'sell next short from expiration',
+      expirationSheet,
+      SHORT_EXPIRED_DETAIL
+    ],
+    [
+      'Close Short Early →',
+      'sell next short from close',
+      closeEarlySheet,
+      shortOpenOn('2027-08-13')
+    ]
   ])(
     'the %s sheet outlives its retired short, and Sell the next short call opens Sell Short Call',
-    async (openLabel, sellLabel, sheet) => {
+    async (openLabel, sellLabel, sheet, detail) => {
       const user = userEvent.setup()
-      const { rerender } = renderPmcc(SHORT_EXPIRED_DETAIL)
+      const { rerender } = renderPmcc(detail)
       await user.click(screen.getByRole('button', { name: openLabel }))
 
       // The recorded retirement refetches the position: the short is gone.
@@ -2003,9 +2041,10 @@ describe('PositionDetailPage — Record Assignment', () => {
     expect(detail).not.toHaveStyle({ filter: 'blur(1.5px)' })
   })
 
+  // [US-118] Rolling needs the short still open: valued on its expiration day, not after.
   it('opening it closes an open Roll Short Call sheet', async () => {
     const user = userEvent.setup()
-    renderPmcc(TO_ASSIGN_DETAIL)
+    renderPmcc(shortOpenOn('2027-08-20'))
     await user.click(screen.getByTestId('roll-pmcc-short-btn'))
     expect(screen.getByRole('dialog', { name: 'Roll Short Call' })).toBeInTheDocument()
 
@@ -2120,6 +2159,131 @@ describe('PositionDetailPage — sheet wiring', () => {
 
     await user.click(screen.getByTestId('record-cc-expiration-btn'))
     expect(screen.getByTestId('cc-expiration-sheet')).toHaveAttribute('data-shares-held', '0')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// [US-118] The PMCC cockpit — per-leg snapshots, thresholds and the terminal Final P&L
+// ---------------------------------------------------------------------------
+
+/** The Background on 2027-08-13: cycle 9's $118 short against the $85 LEAPS, basis $6.55. */
+const BACKGROUND_DETAIL: PositionDetail = {
+  ...shortOpenOn('2027-08-13'),
+  pmccLedger: SOLD_RESPONSE.ledger
+}
+
+/** XYZ 104.20; LEAPS 24.20 × 24.80 Δ 0.82; short 0.15 × 0.25 (data-model.md § 6). */
+const BACKGROUND_QUOTES: OptionSnapshotsBySymbol = {
+  XYZ280121C00085000: optionSnapshot('24.20', '24.80', '24.50', '0.8200'),
+  XYZ270820C00118000: optionSnapshot('0.15', '0.25', '0.20')
+}
+
+const XYZ_104_20: StockQuotesByTicker = {
+  XYZ: {
+    price: '104.20',
+    bid: '104.15',
+    ask: '104.25',
+    prevClose: '103.90',
+    volume: 0,
+    timestamp: '2027-08-13T15:59:00.000Z'
+  }
+}
+
+/** The OCC symbols the page last asked useOptionSnapshots for. */
+function requestedSymbols(): (string | null)[] {
+  const legs = mockUseOptionSnapshots.mock.lastCall?.[0] ?? []
+  return legs.map((leg) => occSymbolForLeg(leg))
+}
+
+const pmccStatus = (): HTMLElement => screen.getByRole('region', { name: 'PMCC status' })
+const shortLaneStatus = (): HTMLElement =>
+  within(within(pmccStatus()).getByRole('region', { name: 'Short call lane' })).getByTestId(
+    'lane-status'
+  )
+
+describe('PositionDetailPage — PMCC cockpit', () => {
+  it('asks for one CALL snapshot per open PMCC leg: the LEAPS, then the short', () => {
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(requestedSymbols()).toEqual(['XYZ280121C00085000', 'XYZ270820C00118000'])
+  })
+
+  it('asks a wheel for its one active leg, as before', () => {
+    renderDetail(CSP_OPEN_DETAIL)
+    expect(requestedSymbols()).toEqual(['AAPL260417P00180000'])
+  })
+
+  it('asks a closed PMCC for no snapshot', () => {
+    renderPmcc(CLOSED_PMCC_DETAIL)
+    expect(screen.getByRole('region', { name: 'PMCC status' })).toBeInTheDocument()
+    expect(requestedSymbols()).toEqual([])
+  })
+
+  it("renders the lanes, the Net P&L and the guardrails from the legs' snapshots and the quote", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(shortLaneStatus()).toHaveTextContent(/^TAKE PROFIT$/)
+    expect(
+      within(within(pmccStatus()).getByRole('region', { name: 'LEAPS lane' })).getByTestId(
+        'lane-status'
+      )
+    ).toHaveTextContent(/^HEALTHY$/)
+    expect(within(pmccStatus()).getByTestId('pmcc-net-pnl')).toHaveTextContent(/^\+\$1,775\.00$/)
+    expect(
+      within(screen.getByRole('region', { name: 'PMCC guardrails' })).getByTestId(
+        'guardrail-effective-share-cost'
+      )
+    ).toHaveTextContent('$91.55')
+  })
+
+  it('renders neither PMCC status nor PMCC guardrails for a wheel', () => {
+    renderDetail(CSP_OPEN_DETAIL)
+    expect(screen.getByTestId('position-detail')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC status' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC guardrails' })).not.toBeInTheDocument()
+  })
+
+  it("reads the position's own profit target: 90% turns TAKE PROFIT into MANAGEMENT WINDOW", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    renderPmcc({
+      ...BACKGROUND_DETAIL,
+      position: { ...BACKGROUND_DETAIL.position, profitTargetPercent: 90 }
+    })
+    expect(shortLaneStatus()).toHaveTextContent(/^MANAGEMENT WINDOW$/)
+  })
+
+  it("reads the app's default profit target once it loads", () => {
+    mockSnapshots(BACKGROUND_QUOTES)
+    mockStockQuotes(XYZ_104_20)
+    mockAlertDefaults({ profitTargetPercent: 90, managementWindowDte: 21 })
+    renderPmcc(BACKGROUND_DETAIL)
+    expect(shortLaneStatus()).toHaveTextContent(/^MANAGEMENT WINDOW$/)
+  })
+
+  // [US-111] Record Assignment has its handler, so the open short offers it.
+  it('Record Assignment → is offered on an open short and opens the assignment sheet', async () => {
+    const user = userEvent.setup()
+    renderPmcc(BACKGROUND_DETAIL)
+    await user.click(screen.getByRole('button', { name: 'Record Assignment →' }))
+    expect(assignmentSheet()).toBeInTheDocument()
+  })
+
+  // US-126: a backdated snapshot can leave costBasisSnapshot on a later, non-terminal row.
+  it("a closed PMCC's Final P&L is the terminal snapshot's, not the latest cost-basis row's", () => {
+    const later = {
+      ...XYZ_CLOSE_RESPONSE.costBasisSnapshot,
+      id: 'snap-later',
+      finalPnl: null,
+      snapshotAt: '2027-07-20T00:00:00.000Z'
+    }
+    renderPmcc({
+      ...CLOSED_PMCC_DETAIL,
+      costBasisSnapshot: later,
+      allSnapshots: [XYZ_CLOSE_RESPONSE.costBasisSnapshot, later]
+    })
+    expect(within(pmccStatus()).getByText('Final P&L')).toBeInTheDocument()
+    expect(within(pmccStatus()).getByTestId('pmcc-net-pnl')).toHaveTextContent(/^\+\$1,560\.00$/)
   })
 })
 

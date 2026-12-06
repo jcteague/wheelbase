@@ -17,6 +17,15 @@ type PnlFigureProps = {
   testId: string
 }
 
+/** The ⚠ after a P&L the LEAPS spread makes unreliable (PMCC card and detail hero). */
+export function WidePnlMark(): React.JSX.Element {
+  return (
+    <span title={WIDE_PNL_TOOLTIP} className="ml-1 cursor-help text-[13px] text-wb-gold">
+      ⚠
+    </span>
+  )
+}
+
 /** A card's headline P&L over its percent line — shared by both cards. */
 export function PnlFigure({ pnl, testId }: PnlFigureProps): React.JSX.Element {
   const blank = typeof pnl === 'string'
@@ -25,11 +34,7 @@ export function PnlFigure({ pnl, testId }: PnlFigureProps): React.JSX.Element {
     <div data-testid={testId}>
       <div className={`${HEADLINE_FIGURE} ${tone}`}>
         {blank ? '—' : pnl.amount}
-        {!blank && pnl.wide && (
-          <span title={WIDE_PNL_TOOLTIP} className="ml-1 cursor-help text-[13px] text-wb-gold">
-            ⚠
-          </span>
-        )}
+        {!blank && pnl.wide && <WidePnlMark />}
       </div>
       <div className={`font-wb-mono text-[10.5px] ${tone}`}>{blank ? pnl : pnl.percentLine}</div>
     </div>

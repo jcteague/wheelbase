@@ -581,10 +581,9 @@ describe('US-111 — Record a PMCC short call assignment', () => {
 
     const expired = await xyzDetail()
     await assignmentButton(expired.page).waitFor()
+    // [US-118] An expired short offers no Roll Short Call or Close Short Early.
     expect(await actionRow(expired.page)).toEqual([
       'record-pmcc-expiration-btn',
-      'roll-pmcc-short-btn',
-      'close-pmcc-short-early-btn',
       'record-pmcc-assignment-btn',
       'roll-pmcc-leaps-btn'
     ])

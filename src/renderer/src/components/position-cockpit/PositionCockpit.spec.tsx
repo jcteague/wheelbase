@@ -4,6 +4,7 @@ import type { PositionDetail, LegDetail, PmccOpenLegs, SnapshotDetail } from '..
 import type { OptionSnapshot } from '../../api/market-data'
 import { SHARES_VERDICT } from '../../lib/verdict'
 import { XYZ_TIMELINE } from './PmccLegTimeline.fixture'
+import { BACKGROUND_MODEL } from './PmccCockpit.fixture'
 
 function daysFromToday(n: number): string {
   const d = new Date()
@@ -512,6 +513,65 @@ describe('PMCC position', () => {
       expect(screen.queryByRole('button', { name: /Timeline summary/ })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /Leg timeline/ })).not.toBeInTheDocument()
     })
+  })
+  // [US-118] The cockpit sits above the drawers; it replaces the wheel's verdict pieces.
+  describe('cockpit', () => {
+    const cockpitDetail: PositionDetail = { ...pmccLedgerDetail, pmccTimeline: XYZ_TIMELINE }
+    const hero = (): HTMLElement => screen.getByRole('region', { name: 'PMCC status' })
+
+    it('renders PMCC status and PMCC guardrails before the leg reference', () => {
+      render(<PositionCockpit detail={cockpitDetail} pmccCockpit={BACKGROUND_MODEL} />)
+      const guardrails = screen.getByRole('region', { name: 'PMCC guardrails' })
+      const legReference = screen.getByText('Buy LEAPS call')
+      expect(
+        hero().compareDocumentPosition(guardrails) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(
+        guardrails.compareDocumentPosition(legReference) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(within(hero()).getByText('XYZ')).toBeInTheDocument()
+    })
+
+    it('renders none of the wheel verdict pieces, even with an option snapshot', () => {
+      render(
+        <PositionCockpit
+          detail={cockpitDetail}
+          pmccCockpit={BACKGROUND_MODEL}
+          snapshot={baseOptionSnapshot}
+          underlyingPrice="104.20"
+        />
+      )
+      expect(within(hero()).getByTestId('pmcc-net-pnl')).toHaveTextContent('+$1,775.00')
+      expect(screen.queryByTestId('pnl-summary')).not.toBeInTheDocument()
+      expect(screen.queryByText('Risk snapshot')).not.toBeInTheDocument()
+      expect(screen.queryByText('Context')).not.toBeInTheDocument()
+      expect(document.body.textContent).not.toMatch(/% of max profit/)
+    })
+
+    it('renders no cockpit without a model, and keeps the drawers', () => {
+      render(<PositionCockpit detail={cockpitDetail} />)
+      expect(screen.getByText('Buy LEAPS call')).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'PMCC status' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'PMCC guardrails' })).not.toBeInTheDocument()
+    })
+  })
+})
+
+describe('wheel position never renders the PMCC cockpit', () => {
+  it('keeps the VerdictBlock, Risk snapshot and Context with no PMCC status or guardrails', () => {
+    render(
+      <PositionCockpit
+        detail={baseDetail}
+        snapshot={baseOptionSnapshot}
+        underlyingPrice="185.00"
+        pmccCockpit={BACKGROUND_MODEL}
+      />
+    )
+    expect(screen.getByTestId('pnl-summary')).toBeInTheDocument()
+    expect(screen.getByText('Risk snapshot')).toBeInTheDocument()
+    expect(screen.getByText('Context')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC status' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'PMCC guardrails' })).not.toBeInTheDocument()
   })
 })
 

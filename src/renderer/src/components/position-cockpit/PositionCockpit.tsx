@@ -1,5 +1,6 @@
 import type { OptionGreeks, OptionSnapshot } from '../../api/market-data'
 import type { LegDetail, PositionDetail, SnapshotDetail } from '../../api/positions'
+import type { PmccCockpitModel } from '../../lib/pmcc-cockpit-display'
 import type { LegHistoryEntry } from '../../lib/rollGroups'
 import { isOptionInstrument } from '../../../../main/core/types'
 import { PHASE_COLOR, PHASE_LABEL } from '../../lib/phase'
@@ -17,6 +18,7 @@ import { VerdictBlock } from './VerdictBlock'
 import { RiskSnapshot } from './RiskSnapshot'
 import { ContextStrip } from './ContextStrip'
 import { CollapsedDrawer } from './CollapsedDrawer'
+import { PmccCockpit } from './PmccCockpit'
 import { PmccLegReference } from './PmccLegReference'
 import { PmccCostBasis } from './PmccCostBasis'
 import { PmccTimelineSummary } from './PmccTimelineSummary'
@@ -32,6 +34,8 @@ type PositionCockpitProps = {
   ivRank?: number | null
   /** Dim the P&L panel when the option snapshot is older than the staleness threshold. */
   pnlStale?: boolean
+  /** [US-118] A PMCC's cockpit, derived by the page; a wheel ignores it. */
+  pmccCockpit?: PmccCockpitModel
 }
 
 export function PositionCockpit({
@@ -39,7 +43,8 @@ export function PositionCockpit({
   snapshot,
   underlyingPrice,
   ivRank,
-  pnlStale
+  pnlStale,
+  pmccCockpit
 }: PositionCockpitProps): React.JSX.Element {
   const {
     position,
@@ -55,6 +60,7 @@ export function PositionCockpit({
   if (position.strategyType === 'PMCC') {
     return (
       <div className="flex flex-col gap-3">
+        {pmccCockpit ? <PmccCockpit ticker={position.ticker} model={pmccCockpit} /> : null}
         {pmccOpenLegs ? (
           <PmccLegReference openLegs={pmccOpenLegs} initialNetDebit={initialNetDebit} />
         ) : null}

@@ -1,16 +1,20 @@
+import { pmccActionsFor, type PmccShortState } from '../../../main/core/pmcc-actions'
 import type { StrategyType, WheelPhase } from '../../../main/core/types'
+import { pmccButtons, type PmccActionHandlers } from '../lib/pmcc-action-buttons'
 import { pmccCoverageLabel, type PmccCoverageCounts } from '../lib/pmcc-coverage'
 import { PhaseBadge } from './PhaseBadge'
 
 type PositionDetailActionsProps = {
   strategyType: StrategyType
   phase: WheelPhase
-  /** The PMCC's open legs; `null` with no open LEAPS. The badge and every PMCC action read it. */
+  /** The PMCC's open legs; `null` with no open LEAPS, which offers no PMCC action. */
   pmccCoverage: PmccCoverageCounts | null
   hasCostBasis: boolean
   ccExpired: boolean
-  /** The open PMCC short's expiration date has passed (`isShortExpirationPassed`). */
-  pmccShortExpired: boolean
+  /** The PMCC's open short call: none, open, or past its expiration (`pmccShortState`). */
+  pmccShort: PmccShortState
+  /** [US-118] One handler per PMCC header action; an action with none has no button. */
+  pmccHandlers: PmccActionHandlers
   onOpenCc: () => void
   onRollCc: () => void
   onCloseCcEarly: () => void
@@ -19,15 +23,6 @@ type PositionDetailActionsProps = {
   onRollCsp: () => void
   onRecordAssignment: () => void
   onRecordExpiration: () => void
-  onRollPmccShort: () => void
-  onRollPmccLeaps: () => void
-  onSellPmccShort: () => void
-  onClosePmccShortEarly: () => void
-  onRecordPmccExpiration: () => void
-  /** [US-120] `Close Position →`: sell the LEAPS and end the PMCC. */
-  onClosePmcc: () => void
-  /** [US-111] `Record Assignment →`: the open short call was assigned. */
-  onRecordPmccAssignment: () => void
 }
 
 type ActionButtonProps = {
@@ -54,7 +49,8 @@ export function PositionDetailActions({
   pmccCoverage,
   hasCostBasis,
   ccExpired,
-  pmccShortExpired,
+  pmccShort,
+  pmccHandlers,
   onOpenCc,
   onRollCc,
   onCloseCcEarly,
@@ -62,20 +58,14 @@ export function PositionDetailActions({
   onRecordCcExpiration,
   onRollCsp,
   onRecordAssignment,
-  onRecordExpiration,
-  onRollPmccShort,
-  onRollPmccLeaps,
-  onSellPmccShort,
-  onClosePmccShortEarly,
-  onRecordPmccExpiration,
-  onClosePmcc,
-  onRecordPmccAssignment
+  onRecordExpiration
 }: PositionDetailActionsProps): React.JSX.Element {
   const openPmcc = strategyType === 'PMCC' && phase === 'PMCC_OPEN'
-  const hasOpenLeaps = pmccCoverage !== null
-  const hasOpenShortCall = (pmccCoverage?.shortContracts.length ?? 0) > 0
-  // Only the LEAPS is held: a short call can be sold, or the position closed by selling it.
-  const leapsOnly = hasOpenLeaps && !hasOpenShortCall
+  // `pmccActionsFor` decides which actions a PMCC offers; a PMCC with no open LEAPS offers none.
+  const pmccActions =
+    strategyType === 'PMCC' && pmccCoverage !== null
+      ? pmccButtons(pmccActionsFor({ phase, short: pmccShort }), pmccHandlers)
+      : []
   // An open PMCC's badge reads its coverage from the open legs; every other phase keeps
   // PHASE_LABEL (the positions list still reads PHASE_LABEL.PMCC_OPEN).
   const coverageLabel = openPmcc && pmccCoverage ? pmccCoverageLabel(pmccCoverage) : undefined
@@ -83,55 +73,9 @@ export function PositionDetailActions({
     <div className="flex items-center gap-2.5">
       <PhaseBadge phase={phase} label={coverageLabel} />
       <div className="w-px h-4 bg-wb-border mx-1" />
-      {/* Every PMCC action needs an open PMCC: a closed one keeps its legs set [US-120]. */}
-      {openPmcc && (
-        <>
-          {leapsOnly && (
-            <ActionButton
-              testId="sell-pmcc-short-btn"
-              label="Sell Short Call →"
-              onClick={onSellPmccShort}
-            />
-          )}
-          {hasOpenShortCall && pmccShortExpired && (
-            <ActionButton
-              testId="record-pmcc-expiration-btn"
-              label="Record Expiration →"
-              onClick={onRecordPmccExpiration}
-            />
-          )}
-          {hasOpenShortCall && (
-            <>
-              <ActionButton
-                testId="roll-pmcc-short-btn"
-                label="Roll Short Call →"
-                onClick={onRollPmccShort}
-              />
-              <ActionButton
-                testId="close-pmcc-short-early-btn"
-                label="Close Short Early →"
-                onClick={onClosePmccShortEarly}
-              />
-              {/* [US-111] Until US-118 lands; its `pmccActionsFor` absorbs this button. */}
-              <ActionButton
-                testId="record-pmcc-assignment-btn"
-                label="Record Assignment →"
-                onClick={onRecordPmccAssignment}
-              />
-            </>
-          )}
-          {hasOpenLeaps && (
-            <ActionButton
-              testId="roll-pmcc-leaps-btn"
-              label="Roll LEAPS →"
-              onClick={onRollPmccLeaps}
-            />
-          )}
-          {leapsOnly && (
-            <ActionButton testId="close-pmcc-btn" label="Close Position →" onClick={onClosePmcc} />
-          )}
-        </>
-      )}
+      {pmccActions.map(({ id, testId, label, onClick }) => (
+        <ActionButton key={id} testId={testId} label={label} onClick={onClick} />
+      ))}
       {phase === 'CC_OPEN' && (
         <>
           <ActionButton testId="roll-cc-btn" label="Roll CC →" onClick={onRollCc} />
