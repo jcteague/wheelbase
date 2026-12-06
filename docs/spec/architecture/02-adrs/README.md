@@ -182,3 +182,7 @@ Each ADR captures one architectural choice that emerged from a plan/story. Decis
 - [ivr-assessment-three-state-result](./ivr-assessment-three-state-result.md) — `assessIvRank` returns assessed/expired/unreadable so a corrupt row is logged rather than rendering as an ordinary absent reading.
 
 <!-- /generated -->
+
+## Hand-written
+
+- [eastern-civil-dates](./eastern-civil-dates.md) — Business dates are `YYYY-MM-DD` civil dates on the New York calendar; "today" is the Eastern date of an injected clock, never the host's local date; within a day the only order is recording order.
