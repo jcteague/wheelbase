@@ -176,7 +176,8 @@ function clauses(...parts: (string | null)[]): string {
   return parts.filter((part): part is string => part !== null).join(' · ')
 }
 
-function dayCount(n: number): string {
+/** A whole number of days, `1 day` in the singular: `3 days`, `0 days`. */
+export function dayCount(n: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'}`
 }
 

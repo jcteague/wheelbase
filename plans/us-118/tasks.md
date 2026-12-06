@@ -37,7 +37,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 1 — Shared money text
 
-- [ ] **[Red]** Write failing tests in `src/shared/money-text.test.ts`.
+- [x] **[Red]** Write failing tests in `src/shared/money-text.test.ts`.
   - Test cases (full list in `plan.md` Area 1 Red):
     - `fmtMoneyGrouped('2645.0000')` → `'$2,645.00'`;
     - `signedMoneyGrouped('-65.0000')` → `'−$65.00'` and `signedMoneyGrouped('0')` → `'+$0.00'`;
@@ -45,16 +45,16 @@ Shared files to watch when areas run in parallel:
     - the renderer re-exports are the same functions (`toBe`).
   - Property cases: none. The code is moved verbatim (stated in `plan.md` Area 1).
   - Run `pnpm test src/shared/money-text.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement in `src/shared/money-text.ts`; re-export from `lib/format.ts` and `lib/money-format.ts` _(depends on: Area 1 Red ✓)_.
+- [x] **[Green]** Implement in `src/shared/money-text.ts`; re-export from `lib/format.ts` and `lib/money-format.ts` _(depends on: Area 1 Red ✓)_.
   - Move the three functions and `GROUPED_MONEY`. No renderer import changes.
   - Run `pnpm test src/shared src/renderer/src/lib/format.test.ts src/renderer/src/lib/money-format.test.ts`; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 1 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 2 — Exported predicates
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-card.test.ts`, `pmcc-card.property.test.ts` and `profit-target.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-card.test.ts`, `pmcc-card.property.test.ts` and `profit-target.test.ts`.
   - Test cases (full list in `plan.md` Area 2 Red):
     - `isShortBelowBreakeven`: `99 / 80 / 19.65` → `true`; strike `99.6500` → `false`; strike `99.6499` → `true`.
     - `isLeapsDeltaBelowFloor`: `'0.59'` → `true`; `'0.60'`, `null`, `'abc'` → `false`.
@@ -69,10 +69,10 @@ Shared files to watch when areas run in parallel:
     - `isProfitTargetReached` is monotonic;
     - `shortCapturedPercent` is null exactly when the mid is non-numeric or the entry is ≤ 0, and never throws.
   - Run `pnpm test src/main/core/pmcc-card.test.ts src/main/core/pmcc-card.property.test.ts src/main/core/profit-target.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement the exports in `pmcc-card.ts` and `profit-target.ts`. Switch `belowBreakevenMatch`, `deltaBelowFloor`, the `alerts.ts` `PROFIT_TARGET` rule and `lib/pmcc-card-legs.ts` `shortTrailing` to them _(depends on: Area 2 Red ✓)_.
+- [x] **[Green]** Implement the exports in `pmcc-card.ts` and `profit-target.ts`. Switch `belowBreakevenMatch`, `deltaBelowFloor`, the `alerts.ts` `PROFIT_TARGET` rule and `lib/pmcc-card-legs.ts` `shortTrailing` to them _(depends on: Area 2 Red ✓)_.
   - Lift the bodies; leave each private helper as a thin caller.
   - Run `pnpm test src/main/core src/renderer/src/lib/pmcc-card-legs.test.ts src/renderer/src/lib/pmcc-card-display.test.ts`; all must pass, and the existing ones must pass unchanged.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 2 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 2 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: drop `alerts.ts`'s private comparison.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -80,7 +80,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 4 — Core engine: header action map `pmcc-actions.ts`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-actions.test.ts` and `pmcc-actions.property.test.ts`.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-actions.test.ts` and `pmcc-actions.property.test.ts`.
   - Test cases (full list in `plan.md` Area 4 Red):
     - `PMCC_OPEN`:
       - `OPEN` → `rollShort, closeShortEarly, recordAssignment, rollLeaps`;
@@ -94,11 +94,11 @@ Shared files to watch when areas run in parallel:
     - `expectTypeOf<PmccActionId>()` is the seven literals.
   - Property cases: the contract's invariants (`contracts/pmcc-actions-for.md` § Behaviour), and `EXPIRED` ⇔ `daysBetween < 0`.
   - Run `pnpm test src/main/core/pmcc-actions.test.ts src/main/core/pmcc-actions.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/main/core/pmcc-actions.ts` _(depends on: Area 4 Red ✓)_.
+- [x] **[Green]** Implement `src/main/core/pmcc-actions.ts` _(depends on: Area 4 Red ✓)_.
   - `PMCC_ACTION_ORDER` filtered through `Record<PmccShortState, ReadonlySet<PmccActionId>>`; `pmccShortState` via `daysBetween`.
   - No I/O and no logging.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 4 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 4 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: `isShortExpirationPassed` (`lib/pmcc-retire.ts`) delegates to `pmccShortState`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -106,7 +106,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 5 — Renderer: Net P&L extraction
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-net-pnl.test.ts`.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-net-pnl.test.ts`.
   - Test cases (full list in `plan.md` Area 5 Red):
     - Background → `+$1,775.00`, `+271.0% of basis`;
     - Disagree → `+$2,705.00`;
@@ -116,15 +116,15 @@ Shared files to watch when areas run in parallel:
     - `23.00 × 26.00` → `wide: true`.
   - Property cases: none. This is a pure extraction (stated in `plan.md` Area 5).
   - Run `pnpm test src/renderer/src/lib/pmcc-net-pnl.test.ts`. Every new test must fail.
-- [ ] **[Green]** Move `derivePnl` into `lib/pmcc-net-pnl.ts` as `derivePmccNetPnl`, and call it from `pmcc-card-display.ts` _(depends on: Area 5 Red ✓)_.
+- [x] **[Green]** Move `derivePnl` into `lib/pmcc-net-pnl.ts` as `derivePmccNetPnl`, and call it from `pmcc-card-display.ts` _(depends on: Area 5 Red ✓)_.
   - Run `pnpm test src/renderer/src/lib/pmcc-net-pnl.test.ts src/renderer/src/lib/pmcc-card-display.test.ts`; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 5 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
 
 ### Area 6 — Renderer: per-leg snapshots for the detail page
 
-- [ ] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-detail-snapshots.test.ts`.
+- [x] **[Red]** Write failing tests in `src/renderer/src/lib/pmcc-detail-snapshots.test.ts`.
   - Test cases (full list in `plan.md` Area 6 Red):
     - Background → `XYZ280121C00085000`, `XYZ270820C00118000`;
     - LEAPS only → one leg;
@@ -133,10 +133,10 @@ Shared files to watch when areas run in parallel:
     - a leg whose symbol fails to build → `null`, with no throw.
   - Property cases: none. This is a mapping with no arithmetic (stated in `plan.md` Area 6).
   - Run `pnpm test src/renderer/src/lib/pmcc-detail-snapshots.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `pmccSnapshotLegs` and `pmccLegSnapshots` _(depends on: Area 6 Red ✓)_.
+- [x] **[Green]** Implement `pmccSnapshotLegs` and `pmccLegSnapshots` _(depends on: Area 6 Red ✓)_.
   - Use `occSymbolForLeg` and `usableSnapshot`.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 6 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 6 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: share the per-leg mapper with `snapshot-legs.ts`.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.
@@ -149,7 +149,7 @@ Shared files to watch when areas run in parallel:
 
 ### Area 3 — Core engine: lane registries `pmcc-cockpit.ts`
 
-- [ ] **[Red]** Write failing tests in `src/main/core/pmcc-cockpit.test.ts` and `pmcc-cockpit.property.test.ts` _(depends on: Area 1 Green ✓, Area 2 Green ✓)_.
+- [x] **[Red]** Write failing tests in `src/main/core/pmcc-cockpit.test.ts` and `pmcc-cockpit.property.test.ts` _(depends on: Area 1 Green ✓, Area 2 Green ✓)_.
   - Test cases (full list in `plan.md` Area 3 Red):
     - Short lane AC rows:
       - TAKE PROFIT `89.7% of max captured · 11.7% below strike`;
@@ -185,13 +185,13 @@ Shared files to watch when areas run in parallel:
     - `worseTone` is commutative, associative and idempotent, with red absorbing;
     - the verdict is the first matching rule in registry order.
   - Run `pnpm test src/main/core/pmcc-cockpit.test.ts src/main/core/pmcc-cockpit.property.test.ts`. Every new test must fail.
-- [ ] **[Green]** Implement `src/main/core/pmcc-cockpit.ts` _(depends on: Area 3 Red ✓)_.
+- [x] **[Green]** Implement `src/main/core/pmcc-cockpit.ts` _(depends on: Area 3 Red ✓)_.
   - Use `defineLaneRule` registries, as `data-model.md` § 3 gives them.
   - Import every predicate and threshold: Area 2's exports, `isPmccAssignmentRisk`, `priceDirection`, `percentBelowStrike`, `isExpirationImminent`, `isInManagementWindow`, `isInLeapsRollWindow`, `pmccBreakeven`, `pmccMaxIfCalled`, and `src/shared/money-text.ts`.
   - `isLeapsBroken` is the only new predicate.
   - No I/O and no logging.
   - Run the same tests; all must pass.
-- [ ] **[Refactor]** Run `/refactor` _(depends on: Area 3 Green ✓)_.
+- [x] **[Refactor]** Run `/refactor` _(depends on: Area 3 Green ✓)_.
   - **Invoke the `/refactor` skill.** Do not skip it or treat it as a visual review.
   - Consider: minimal `Pick<>` match inputs, and copy helpers named by status.
   - Run `pnpm test && pnpm lint && pnpm typecheck`.

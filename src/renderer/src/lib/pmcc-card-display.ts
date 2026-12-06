@@ -5,8 +5,6 @@
 import Decimal from 'decimal.js'
 import type { OptionSnapshotsBySymbol, StockQuote } from '../api/market-data'
 import type { PmccLegSummary, PmccListItem, PmccListSummary } from '../api/positions'
-import { isNumeric } from '../../../main/core/alerts'
-import { computePmccUnrealizedPnl } from '../../../main/core/costbasis'
 import { computeDte } from '../../../main/core/dte'
 import {
   evaluatePmccSignals,
@@ -17,10 +15,8 @@ import { pmccNextDecisionDte } from '../../../main/core/position-order'
 import { isKnownPmccPhase } from '../../../main/pmcc-phase'
 import { resolveProfitTarget } from '../../../main/core/profit-target'
 import { fmtMoney, fmtMoneyGrouped, fmtPct1 } from './format'
-import { isWideSpread } from './option-display'
 import {
   dashedLeg,
-  isContractCount,
   leapsDelta,
   openLeg,
   quoteLeg,
@@ -29,10 +25,10 @@ import {
   type LegQuote,
   type OpenLeg
 } from './pmcc-card-legs'
-import { minusMoneyGrouped, signedMoneyGrouped } from './money-format'
+import { minusMoneyGrouped } from './money-format'
+import { derivePmccNetPnl, type PmccNetPnlLeg, type ValuedPmccPnl } from './pmcc-net-pnl'
 import { pmccTier2Cells, type Tier2Cell } from './pmcc-card-tier2'
 import { pmccCoverageLabel } from './pmcc-coverage'
-import type { PnlTone } from './wheel-card-display'
 
 export type {
   DashedLeg,
@@ -43,9 +39,7 @@ export type {
   ShortTrailing
 } from './pmcc-card-legs'
 export type { Tier2Cell } from './pmcc-card-tier2'
-
-/** `wide`: the LEAPS spread is wide, so the figure carries the ⚠. Only a valued P&L has one. */
-export type ValuedPmccPnl = { amount: string; tone: PnlTone; percentLine: string; wide: boolean }
+export type { ValuedPmccPnl } from './pmcc-net-pnl'
 
 export type PmccBasis = { total: string; sub: string; paidFor: boolean }
 
@@ -143,34 +137,23 @@ function deriveCredits({
   }
 }
 
-/** Signed by the P&L's tone, not the rounded figure, so a tiny loss reads `−0.0%`, never `+0.0%`. */
-function signedPercent(percent: string, tone: PnlTone): string {
-  return `${tone === 'loss' ? '−' : '+'}${fmtPct1(new Decimal(percent).abs().toString())}`
+function netPnlLeg({ leg, snapshot }: LegQuote): PmccNetPnlLeg {
+  return { contracts: leg.contracts, snapshot }
 }
 
-/** `computePmccUnrealizedPnl` throws on a bad mid, count or basis, so every leg is checked first. */
+/** The card's P&L field: the shared fold's figures, or the no-mark line. */
 function derivePnl(
   pmcc: PmccListSummary,
-  quotes: readonly [LegQuote, ...LegQuote[]]
+  [leaps, ...shorts]: readonly [LegQuote, ...LegQuote[]]
 ): OpenPmccDisplay['pnl'] {
-  const legs = quotes.flatMap(({ leg, snapshot }) =>
-    snapshot === null || !isContractCount(leg.contracts)
-      ? []
-      : [{ side: leg.side, mid: snapshot.mid, contracts: leg.contracts }]
-  )
-  if (legs.length < quotes.length || !isNumeric(pmcc.basisTotal)) return NO_MARK
-  const { pnl, pnlPercentOfBasis } = computePmccUnrealizedPnl({ legs, basisTotal: pmcc.basisTotal })
-  const tone: PnlTone = new Decimal(pnl).gte(0) ? 'gain' : 'loss'
-  const leaps = quotes[0].snapshot
-  return {
-    amount: signedMoneyGrouped(pnl),
-    tone,
-    percentLine:
-      pnlPercentOfBasis === null
-        ? 'basis not positive'
-        : `${signedPercent(pnlPercentOfBasis, tone)} of basis`,
-    wide: leaps !== null && isWideSpread(leaps)
-  }
+  const pnl = derivePmccNetPnl({
+    leaps: netPnlLeg(leaps),
+    shorts: shorts.map(netPnlLeg),
+    basisTotal: pmcc.basisTotal
+  })
+  if (pnl.kind === 'unavailable') return NO_MARK
+  const { amount, tone, percentLine, wide } = pnl
+  return { amount, tone, percentLine, wide }
 }
 
 function deriveOpen(
