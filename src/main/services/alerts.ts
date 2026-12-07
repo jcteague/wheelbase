@@ -132,7 +132,10 @@ export function upsertOpenAlert(
     now,
     now
   )
-  logger.debug({ positionId, ruleCode: match.ruleCode, alertId: id }, 'alert_inserted')
+  logger.info(
+    { positionId, ruleCode: match.ruleCode, urgency: match.urgency, alertId: id },
+    'alert_opened'
+  )
   return 'inserted'
 }
 
@@ -176,7 +179,13 @@ function resolveStaleRows({
   const update = db.prepare(
     `UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?`
   )
-  toResolve.forEach((row) => update.run(now, now, row.id))
+  toResolve.forEach((row) => {
+    update.run(now, now, row.id)
+    logger.info(
+      { alertId: row.id, positionId: row.position_id, ruleCode: row.rule_code, from: fromStatus },
+      'alert_resolved'
+    )
+  })
 
   logger.debug({ count: toResolve.length }, logEvent)
   return toResolve.length
@@ -288,9 +297,11 @@ function mapQueueRow(row: QueueRow): ManagementQueueItem {
 }
 
 /**
- * Returns every open alert, with its rule code, enriched with its position's
- * ticker and phase, sorted by urgency tier (high → medium → low) then
- * `triggered_at` ascending, for the dashboard management queue.
+ * Returns every open alert of an active position, with its rule code, enriched
+ * with its position's ticker and phase, sorted by urgency tier (high → medium →
+ * low) then `triggered_at` ascending, for the dashboard management queue. A
+ * closed position's alert leaves the queue at once, before the next evaluation
+ * resolves it [US-123].
  */
 export function listManagementQueue(db: Database.Database): ManagementQueueItem[] {
   const rows = db
@@ -307,7 +318,7 @@ export function listManagementQueue(db: Database.Database): ManagementQueueItem[
          a.triggered_at AS triggered_at
        FROM alerts a
        JOIN positions p ON p.id = a.position_id
-       WHERE a.status = 'open'
+       WHERE a.status = 'open' AND p.status = 'ACTIVE'
        ORDER BY
          CASE a.urgency WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
          a.triggered_at ASC`

@@ -73,7 +73,24 @@ describe('ManagementQueue', () => {
     render(<ManagementQueue />)
 
     expect(screen.getByText('No positions need attention right now')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'All active positions are outside the management window and below their alert thresholds.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/All active wheels/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Review position' })).not.toBeInTheDocument()
+  })
+
+  it('renders the empty state while the queue has not loaded yet', () => {
+    mockUseManagementQueue.mockReturnValue(
+      queueResult(undefined as unknown as ManagementQueueItem[])
+    )
+
+    render(<ManagementQueue />)
+
+    expect(screen.getByText('All clear')).toBeInTheDocument()
+    expect(screen.getByText('No positions need attention right now')).toBeInTheDocument()
   })
 
   it("shows the Confirm Dismissal panel with the generic condition-clears copy when a row's Dismiss is clicked", async () => {
