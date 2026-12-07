@@ -1,8 +1,29 @@
-# US-128 — Research: the Eastern date is "today" everywhere
+# US-128 — Research: one clock for "today" and DTE
 
 Source: Linear [OPT-33](https://linear.app/optionswheel/issue/OPT-33) (`US-128`), written by John on
 2026-12-05 after a full e2e run failed at 23:12 Central. Linear is the source; there is no story file.
-Everything below was checked against `main` at `3ab99e2` (US-111 merged) on 2026-12-06.
+Everything below was checked against `main` at `3ab99e2` (US-111 merged) on 2026-12-06. The plan was
+then rebased onto `ff3be8a`, where US-118 and the dates spec page are also merged.
+
+## Scope change (2026-12-06)
+
+OPT-33 was trimmed after an options-expert review of the first plan. The bug is that clocks disagree,
+not which time zone the app uses. For a single user in Central time, the Eastern and local dates differ
+only from 23:00 to midnight. The UTC arithmetic in the renderer's DTE, however, is wrong from 18:00
+Central until midnight, every evening.
+
+- **Kept:** one injected clock, Eastern as the zone, DTE computed from two civil dates, the renderer
+  reading main's clock, a pinned e2e suite and the lint guard.
+- **Dropped:** the Los Angeles and UTC scenarios, multi-zone e2e runs (`test:e2e:zones`), and per-layer
+  timezone test files. Two `America/Chicago` timezone tests remain, one in main and one in the
+  renderer.
+- **Out of scope:**
+  - defaulting a fill date to the most recent session. The review found that "Eastern today" is the
+    right upper limit but a poor overnight default for an evening journal. It only bites west of
+    Central, though.
+  - making the wheel and PMCC expiration-day rules consistent.
+
+The story now has five scenarios (data-model.md § 5.2 holds their instants).
 
 ## Story facts, checked against the code
 
@@ -16,20 +37,25 @@ Everything below was checked against `main` at `3ab99e2` (US-111 merged) on 2026
 | `pmcc-leaps-roll.spec.ts` failed on `dteOf` counting from the local day | True. `dteOf` in `e2e/pmcc-roll-helpers.ts:51` is `differenceInCalendarDays(…, parseISO(localToday()))`; `RollPmccLeapsSheet` counts from `newYorkToday()`. At 23:12 Central on Saturday 2026-12-05 it was already Sunday in New York. |
 | `bail: 1` stopped the other 46 files | True (`vitest.e2e.config.ts`). |
 | `WHEELBASE_FAKE_NOW` reaches only handlers that take `getCurrentDate` | True: positions:get, the PMCC actions, watchlist, screener, the IV collector and on-demand path, and `evaluateAlerts` (`index.ts:308`). Not the wheel services, not `positions:list`, not the renderer. |
-| The rule is written up in `docs/spec/domain/dates-and-time.md` and the `eastern-civil-dates` ADR | **Neither exists**, on `main` or on any branch (checked every branch on 2026-12-06). This plan writes both (tasks.md, Docs). |
+| The rule is written up in `docs/spec/domain/dates-and-time.md` and the `eastern-civil-dates` ADR | Both merged to `main` on 2026-12-06 (#39, `ff3be8a`). The page's "Current state" section lists the three departures this story removes; the build updates it (tasks.md, Docs). |
 
-Every AC figure checks out. TSLA's put expires 2027-07-23: from Eastern 2027-07-17 that is 6 days, from
-Eastern 2027-07-16 it is 7. 22:30 PDT on 2027-07-16 is 05:30Z on the 17th, 01:30 EDT on the 17th. 01:00Z on
-2027-07-17 is 21:00 EDT on the 16th.
+Every AC figure checks out. TSLA's put expires 2027-07-23:
+
+- From Eastern 2027-07-14 it is 9 days, from 07-16 it is 7, and from 07-17 it is 6.
+- 19:30 CDT on 2027-07-16 is 00:30Z on the 17th and 20:30 EDT on the 16th. The renderer's UTC DTE reads
+  6 there; the card reads 7.
+- 23:30 CDT on 2027-07-16 is 04:30Z on the 17th and 00:30 EDT on the 17th.
 
 ## What the story leaves out, found in the survey
 
-The Technical Notes list the main-process callers well. The renderer has more places that read the
-computer's day, and two of them would break the e2e suite once its clock is pinned:
+The first version of the story listed only the main-process callers. The survey found more renderer
+places that read the computer's day; two of them would break the e2e suite once its clock is pinned. The
+trimmed story now names them in its Technical Notes:
 
 1. **The renderer's own `computeDte` counts in UTC.** `src/renderer/src/lib/format.ts:57` compares
-   `Date.UTC(expiration)` with today's UTC date. A Chicago trader after 18:00 local (19:00 EDT) is
-   already on tomorrow's UTC date, so the cockpit reads one DTE too few every evening. It feeds the
+   `Date.UTC(expiration)` with today's UTC date. After 19:00 local (20:00 EDT; 18:00 while Chicago is
+   on standard time), a Chicago trader is already on tomorrow's UTC date, so the cockpit reads one DTE
+   too few every evening. This is now the story's first scenario. It feeds the
    cockpit (`RiskSnapshot`, `ContextStrip`, `VerdictBlock`), `lib/verdict.ts`, the CSP and CC roll forms
    and their success screens, and `PositionDetailPage`'s "CC expired" check. A dashboard card (server
    DTE) and the cockpit next to it can already disagree by a day.
@@ -44,7 +70,7 @@ computer's day, and two of them would break the e2e suite once its clock is pinn
 6. **The date picker** (`components/ui/date-picker.tsx`) lets react-day-picker pick its own "today",
    which highlights the computer's day.
 
-The plan brings all six onto the same clock (open question 1).
+The plan brings all six onto the same clock.
 
 Out of scope and left alone, each checked:
 
@@ -120,21 +146,26 @@ Out of scope and left alone, each checked:
 ### ADR: The e2e suite runs on one pinned instant by default
 
 - **Decision:** `e2e/setup.ts` sets `process.env.WHEELBASE_FAKE_NOW ??= E2E_NOW`
-  (`2027-07-16T16:00:00.000Z`, noon EDT on a Friday). Every launch already spreads `process.env`, so
+  (`2027-07-14T16:00:00.000Z`, noon EDT on Wednesday, two days before the July monthly expiration). Every launch already spreads `process.env`, so
   every app starts pinned; a spec that needs another instant overrides it. `e2e/dates.ts` replaces
-  `localToday` / `localDate` / `nyToday` with the literal `E2E_TODAY = '2027-07-16'` and
+  `localToday` / `localDate` / `nyToday` with the literal `E2E_TODAY = '2027-07-14'` and
   `e2eDate(offsetDays)`, an offset from that literal. The launch helpers' `fakeNow: null` ("leave the
   real clock") option goes away. `trading-day-fixtures.ts` anchors on `E2E_TODAY`.
-- **Why:** Noon Eastern is the same calendar day in Los Angeles, Chicago, New York and UTC, so the default
-  instant never exercises a zone gap by accident; the dedicated spec does that on purpose. An offset from
+- **Why:** Noon Eastern is the same calendar day in every US zone and in UTC, so the default instant
+  never exercises a zone gap by accident; the dedicated spec does that on purpose. A mid-cycle weekday
+  keeps expiration-day rules off the default path. On 2027-07-16, the third Friday, every short that
+  expires that day would sit at DTE 0, between "expiring" and "expired". That boundary is what broke the
+  US-126 buyback tests during the US-118 merge (`6d4da76`). An offset from
   a literal is deterministic: it changes neither by day nor by zone, which is what the AC asks. It also
   keeps the 46-file migration to a rename at most call sites. `trading-day-fixtures.ts` was derived from
   the real clock only because position creation judged expirations by the real clock; once it takes
   Eastern today from the fake clock, the anchor can be pinned.
-- **Alternatives considered:** Rewrite every date in 46 files as a literal (same determinism, far more
-  churn, and harder to review). Pin per spec only (46 launch sites to touch; one forgotten spec reads
-  the real clock again). A pinned default at a cross-midnight instant (a gap in two of the four zones
-  at most, and it would put the default in a closed overnight session).
+- **Alternatives considered:**
+  - Rewrite every date in 46 files as a literal: the same determinism, but far more churn and harder to
+    review.
+  - Pin per spec only: 46 launch sites to touch, and one forgotten spec reads the real clock again.
+  - Pin 2027-07-16 noon (Friday): that is an expiration day (see Why).
+  - Pin a cross-midnight instant: the default would then sit in a closed overnight session.
 
 ### ADR: The e2e folder may not read the real clock, by lint
 
@@ -148,15 +179,22 @@ Out of scope and left alone, each checked:
 - **Alternatives considered:** A vitest test that greps `e2e/` (works, but lint is where the repo already
   enforces code rules and it reports the line). Code review only (how we got here).
 
-### ADR: Host-zone tests set `TZ` per file
+### ADR: Host-zone tests set `TZ=America/Chicago` per file
 
-- **Decision:** Tests that prove host-zone independence live in `*.timezone.test.ts` files that set
-  `process.env.TZ` before any import, as `earnings-dates.timezone.test.ts` already does (US-98). Each pins
-  an instant with `vi.setSystemTime` and asserts the Eastern literal. E2e passes `TZ` in the launch env.
+- **Decision:** Two `*.timezone.test.ts` files prove the host zone is never read:
+  - `src/main/ipc/positions.timezone.test.ts`, for the handler's `easternToday()`;
+  - `src/renderer/src/lib/app-clock.timezone.test.ts`, for `marketToday()` and the renderer's DTE.
+
+  Each sets `process.env.TZ` before any import, as `earnings-dates.timezone.test.ts` already does
+  (US-98), pins an instant and asserts the Eastern literal. Services and engines take `today` as a
+  string, so they have no host-zone path left to test. `e2e/one-clock.spec.ts` passes
+  `TZ=America/Chicago` in the launch env.
 - **Why:** Node and Chromium both honour `TZ`, and a per-file setting keeps one zone per worker, so no
   test leaks a zone into another.
-- **Alternatives considered:** Flipping `process.env.TZ` in `beforeEach` (works in Node, but ICU caches
-  can make it order-dependent across tests in one file).
+- **Alternatives considered:**
+  - Flipping `process.env.TZ` in `beforeEach`: works in Node, but ICU caches can make it
+    order-dependent across tests in one file.
+  - Testing Los Angeles and UTC as well: dropped with the story's trim (single US user).
 
 ### ADR: Unit-test dates anchor on a literal `TEST_TODAY`
 
@@ -172,35 +210,40 @@ Out of scope and left alone, each checked:
 
 ## Domain note
 
-The options-expert persona was not consulted for this plan; the domain rule is the story's own and is
-not in dispute. The trading day is the exchange's day, `America/New_York`: OCC expirations, broker DTE
-and the exchange calendar all count Eastern days. An evening entry west of Eastern is journaling a fill
-dated on, at latest, the Eastern date, so "not after the Eastern date" is the right future-date rule.
+Reviewed with the options-expert persona on 2026-12-06:
+
+- **The trading day is the exchange's day** (`America/New_York`). OCC expirations, broker DTE and the
+  exchange calendar all count Eastern days, so "not after the Eastern date" is the right future-date
+  rule.
+- **As a default fill date, "Eastern today" is imperfect overnight.** Between midnight Eastern and the
+  next open, no session for that date has opened. For a Central-time user that window starts at 23:00
+  local and costs one overwritten default, so the story leaves it out of scope.
+- **The evening DTE mismatch matters to traders.** A cockpit one DTE behind the card moves the 21- and
+  5-DTE decision points during the hours positions are reviewed.
 
 ## Overlap with open work
 
-- **US-118** (PRs 33–36, open): changes `src/renderer/src/lib/format.ts`, `e2e/pmcc-assignment.spec.ts`,
-  `e2e/pmcc-close-position.spec.ts`, `e2e/pmcc-timeline-helpers.ts`, and adds `e2e/pmcc-cockpit.spec.ts`,
-  which imports `localDate` with the same "wheel services read the wall clock" comment. Build US-128
-  after US-118 merges and migrate that spec too.
+- **US-118** (merged, `f55d2a4`) added `e2e/pmcc-cockpit.spec.ts`, which imports `localDate` with the
+  same "wheel services read the wall clock" comment; Area 7 migrates it. During the merge, two buyback
+  tests in `e2e/backdated-leg-cost-basis.spec.ts` were pinned to 2027-07-16 (`6d4da76`); they keep
+  that pin.
+- **US-129** (in progress, uncommitted on 2026-12-06) changes `PmccEntryForm.tsx`, `PmccLegSection.tsx`,
+  `CallContractPicker.tsx`, `lib/pmcc-entry.ts` and `e2e/pmcc-helpers.ts`. Area 6 touches the first
+  four, so whichever story lands second rebases onto the other.
 - **US-127** (OPT-32, backlog): adds a covered-call roll date rule. Whichever lands second compares
   against the same `{ today }` that `rollCcPosition` receives.
 
-## Open Questions
+## Resolved Questions
 
-Each has a default the plan follows; none blocks the build.
+Settled on 2026-12-06 with the story's trim.
 
-1. **Scope beyond the Technical Notes.** Default: include the six renderer items above (UTC `computeDte`,
-   `computeDteFromInput`, `useToday`/`CalendarPage`, call-chain window and picker labels, list-item and
-   card-display DTE, date picker "today"). The AC says DTE and defaults everywhere, and items 3 and 4
-   would break the pinned e2e suite.
-2. **E2e dates as offsets from a literal, not literals everywhere.** Default: `e2eDate(n)` from
-   `E2E_TODAY` in migrated files; the new spec writes every date as a literal.
-3. **How often to run the suite in four zones.** Default: the normal run, plus the new spec's
-   per-zone launches; `pnpm test:e2e:zones` runs the whole suite under the four `TZ` values on demand
-   (four times the runtime), not on every change.
-4. **The cited spec page and ADR do not exist.** Default: write
-   `docs/spec/domain/dates-and-time.md` and `docs/spec/architecture/02-adrs/eastern-civil-dates.md` from
-   this research as part of the build's `/update-spec`.
-5. **A default e2e date in 2027.** Default: yes. It matches the story's world and is far from any real
-   date, so a spec that still reads the real clock fails loudly instead of passing by coincidence.
+1. **Scope beyond the first Technical Notes.** In scope: the six renderer items above. OPT-33 now names
+   them, and items 3 and 4 would break the pinned e2e suite.
+2. **E2e dates as offsets from a literal, not literals everywhere.** `e2eDate(n)` from `E2E_TODAY` in
+   migrated files; the new spec writes every date as a literal.
+3. **Running the suite in several zones.** Dropped. The suite runs once, on its pinned clock, and the
+   new spec launches under `America/Chicago`.
+4. **The cited spec page and ADR.** Both exist on `main` (#39). The build updates the page's "Current
+   state" section instead of writing new pages.
+5. **The default e2e instant.** `2027-07-14T16:00Z`, noon Eastern on a Wednesday: far from any real date,
+   so a spec that still reads the real clock fails loudly, and not an expiration day.

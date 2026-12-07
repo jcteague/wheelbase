@@ -1,4 +1,4 @@
-# US-128 — Use the Eastern date for "today" everywhere — Tasks
+# US-128 — One clock for "today" and DTE — Tasks
 
 ## How to Use
 
@@ -16,10 +16,10 @@
 
 ### Core DTE on civil dates (plan Area 1)
 
-- [ ] **[Red]** Write failing tests — `src/main/core/dte.test.ts`, `src/main/core/dte.property.test.ts`, `src/main/core/screener.test.ts`, `src/main/core/pmcc-screener.test.ts`, `src/main/core/screener.timezone.test.ts` (new)
+- [ ] **[Red]** Write failing tests — `src/main/core/dte.test.ts`, `src/main/core/dte.property.test.ts`, `src/main/core/screener.test.ts`, `src/main/core/pmcc-screener.test.ts`
   - Test cases: `computeDte('2027-07-23', '2027-07-17')` → `6`; `'2027-07-16'` → `7`; same day → `0`; one day past → `-1`; `null`, `''`, `'2027-13-40'` → `null`
   - Property cases: inverse `computeDte(addDays(t, n), t) === n` for n in −800..800; oracle `computeDte(e, t) === daysBetween(t, e)`; guard non-ISO → `null` — `src/main/core/dte.property.test.ts`
-  - `screener.timezone.test.ts` (`process.env.TZ = 'America/Los_Angeles'` first line): CSP and PMCC screeners report a `2027-07-23` expiration at DTE `6` at `WEST_EVENING`, `7` at `UTC_AHEAD`
+  - CSP and PMCC screeners report a `2027-07-23` expiration at DTE `6` at `CHICAGO_LATE` and `7` at `CHICAGO_EVENING`
   - Run `pnpm test src/main/core` — all new tests must fail
 - [ ] **[Green]** Implement — `src/main/core/dte.ts`, `src/main/core/screener.ts`, `src/main/core/pmcc-screener.ts` _(depends on: Core DTE Red ✓)_
   - `computeDte(expiration: string | null, today: string): number | null` = null guard + `daysBetween(today, expiration)`; no default
@@ -33,11 +33,10 @@
 
 ### Services take `{ today }` (plan Area 2)
 
-- [ ] **[Red]** Write failing tests — each service's `*.test.ts`, `src/main/services/wheel-today.timezone.test.ts` (new)
+- [ ] **[Red]** Write failing tests — each service's `*.test.ts`
   - Test cases: accept/reject pair (`{ today: '2027-07-17' }` accepts fill `2027-07-17`; `{ today: '2027-07-16' }` throws `fillDate` / `cannot_be_future` / `Fill date cannot be in the future`) for `createPosition`, `closeCspPosition`, `rollCspPosition`, `openCoveredCallPosition`, `closeCoveredCallPosition`, `rollCcPosition`, `createPmccPosition`
   - Blank fill date takes `today` (`2027-07-17`) in every fill-date service and in `rollPmccShortCallPosition`, `rollPmccLeapsPosition`
   - `expireCspPosition` / `expireCcPosition`: a `2027-07-16` expiration expires with `{ today: '2027-07-16' }`, is refused with `{ today: '2027-07-15' }`
-  - `wheel-today.timezone.test.ts` (`TZ = 'America/Los_Angeles'`, `vi.setSystemTime(WEST_EVENING)`): `openCoveredCallPosition` with `{ today: '2027-07-17' }` accepts `2027-07-17`
   - Run `pnpm test src/main/services` — all new tests must fail
 - [ ] **[Green]** Implement — `src/main/dates.ts`, the eleven services in `data-model.md` § 2.2, `src/main/test-utils.ts`, `src/main/services/test-fixtures/wheel-chain.ts`, `src/main/services/test-fixtures/pmcc-legs.ts` _(depends on: Services Red ✓)_
   - `TodayOption` in `src/main/dates.ts`; delete `localToday`, `localDate`
@@ -53,9 +52,9 @@
 ### Renderer app clock (plan Area 5)
 
 - [ ] **[Red]** Write failing tests — `src/renderer/src/lib/app-clock.test.ts` (new), `src/renderer/src/lib/app-clock.timezone.test.ts` (new), `src/renderer/src/lib/dates.test.ts`, `src/renderer/src/hooks/useMarketToday.test.ts` (renamed from `useToday.test.ts`)
-  - Test cases: `testClockNow` → `'2027-07-17T05:30:00.000Z'` gives `appNow()` that instant and `marketToday()` `'2027-07-17'`; `testClockNow` → `null` with `vi.setSystemTime(UTC_AHEAD)` gives `'2027-07-16'`
-  - `app-clock.timezone.test.ts` (`TZ = 'America/Los_Angeles'`, `WEST_EVENING`, stub `null`): `marketToday()` is `'2027-07-17'`
-  - `useMarketToday`: `'2027-07-16'` at `2027-07-17T03:59:00Z`, `'2027-07-17'` two minutes later; no change across Pacific midnight
+  - Test cases: `testClockNow` → `'2027-07-17T04:30:00.000Z'` gives `appNow()` that instant and `marketToday()` `'2027-07-17'`; `testClockNow` → `null` with `vi.setSystemTime(CHICAGO_EVENING)` gives `'2027-07-16'`
+  - `app-clock.timezone.test.ts` (`TZ = 'America/Chicago'`, stub `null`): `marketToday()` is `'2027-07-16'` at `CHICAGO_EVENING` (UTC is already the 17th) and `'2027-07-17'` at `CHICAGO_LATE` (Chicago is still the 16th)
+  - `useMarketToday`: `'2027-07-16'` at `2027-07-17T03:59:00Z`, `'2027-07-17'` two minutes later
   - Run `pnpm test src/renderer/src/lib/app-clock src/renderer/src/hooks` — all new tests must fail
 - [ ] **[Green]** Implement — `src/preload/index.ts`, `src/preload/index.d.ts`, `src/renderer/src/lib/app-clock.ts` (new), `src/renderer/src/lib/dates.ts`, `src/renderer/src/hooks/useMarketToday.ts`, `src/renderer/src/test-setup.ts` _(depends on: App clock Red ✓)_
   - `testClockNow(): string | null` — `null` with no IPC unless `WHEELBASE_FAKE_NOW` is set, then `ipcRenderer.sendSync('_test:clock-now')` (`contracts/test-clock-now.md`)
@@ -78,11 +77,10 @@
 
 **Requires:** Core DTE Green ✓, Services Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/services/list-positions.test.ts`, `src/main/services/evaluate-alerts.test.ts`, `src/main/services/evaluate-alerts-pmcc.test.ts`, `src/main/services/dte-reads.timezone.test.ts` (new) _(depends on: Core DTE Green ✓, Services Green ✓)_
+- [ ] **[Red]** Write failing tests — `src/main/services/list-positions.test.ts`, `src/main/services/evaluate-alerts.test.ts`, `src/main/services/evaluate-alerts-pmcc.test.ts` _(depends on: Core DTE Green ✓, Services Green ✓)_
   - Test cases: wheel CSP `2027-07-23` lists `dte: 6` with `{ today: '2027-07-17' }`, `7` with `'2027-07-16'`
   - PMCC list: LEAPS `2028-01-21` → `188`, short `2027-08-20` → `34` with `{ today: '2027-07-17' }`
-  - `evaluateAlerts`: CC `2027-07-23` evaluated at `7` with `now = UTC_AHEAD`, `6` with `now = WEST_EVENING` (observe through the expiration-imminent threshold)
-  - `dte-reads.timezone.test.ts` (`TZ = 'UTC'`): `evaluateAlerts({ now: UTC_AHEAD })` counts `7`
+  - `evaluateAlerts`: CC `2027-07-23` evaluated at `7` with `now = CHICAGO_EVENING`, `6` with `now = CHICAGO_LATE` (observe through the expiration-imminent threshold)
   - Run `pnpm test src/main/services` — all new tests must fail
 - [ ] **[Green]** Implement — `src/main/services/list-positions.ts`, `src/main/services/list-positions-pmcc.ts`, `src/main/services/create-pmcc-position.ts`, `src/main/services/evaluate-alerts.ts` _(depends on: List reads Red ✓)_
   - `listPositions(db, { today })`, `readPmccListItem(db, id, { today })`, `toListItems(db, rows, today)`, `toLegSummary(leg, side, today)`
@@ -96,12 +94,12 @@
 
 **Requires:** Core DTE Green ✓, App clock Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/lib/format.test.ts`, `src/renderer/src/components/eastern-defaults.timezone.spec.tsx` (new), `OpenCoveredCallSheet.test.tsx`, `CloseCcEarlySheet.test.tsx`, `AssignmentSheet.test.tsx`, `PmccEntryForm.test.tsx`, `pages/CalendarPage.test.tsx`, `lib/position-list-items.test.ts`, `lib/pmcc-card-display.test.ts`, the cockpit DTE spec, the call-chain/picker test _(depends on: Core DTE Green ✓, App clock Green ✓)_
-  - Test cases: `computeDte('2027-07-23', '2027-07-17')` → `6`; no second argument at `UTC_AHEAD` → `7`; `computeDteFromInput('2027-07-23', '2027-07-17')` → `6`, `'2027-07-2'` → `null`
-  - Host Los Angeles at `WEST_EVENING`: covered-call fill date reads `2027-07-17`; close-CC-early submits `2027-07-17` when blank; assignment warns for `2027-07-18` only; PMCC entry dates default to `2027-07-17`
-  - Cockpit reads `6d` for `2027-07-23` at `WEST_EVENING`
-  - Calendar opens on July 2027 with the 16th as today at `E2E_NOW`
-  - `toWheelListItem(res, '2027-07-17')` → `dte: 6`; card days-to-earnings for `2027-07-20` → `3`
+- [ ] **[Red]** Write failing tests — `src/renderer/src/lib/format.test.ts`, `OpenCoveredCallSheet.test.tsx`, `CloseCcEarlySheet.test.tsx`, `AssignmentSheet.test.tsx`, `PmccEntryForm.test.tsx`, `pages/CalendarPage.test.tsx`, `lib/position-list-items.test.ts`, `lib/pmcc-card-display.test.ts`, the cockpit DTE spec, the call-chain/picker test _(depends on: Core DTE Green ✓, App clock Green ✓)_
+  - Test cases: `computeDte('2027-07-23', '2027-07-16')` → `7`; no second argument with `testClockNow` at `CHICAGO_EVENING` → `7` (the UTC arithmetic gave `6`); `computeDteFromInput('2027-07-23', '2027-07-17')` → `6`, `'2027-07-2'` → `null`
+  - Cockpit reads `7` DTE for `2027-07-23` with `testClockNow` at `CHICAGO_EVENING`
+  - `testClockNow` at `E2E_NOW`: covered-call fill date reads `2027-07-14`; close-CC-early submits `2027-07-14` when blank; assignment warns for `2027-07-15` only; PMCC entry dates default to `2027-07-14`
+  - Calendar opens on July 2027 with the 14th as today at `E2E_NOW`
+  - `toWheelListItem(res, '2027-07-14')` → `dte: 9`; card days-to-earnings for `2027-07-20` → `6`
   - Chain window starts from `appNow()`
   - Drop the local `localDate` helpers in `PmccLegReference.spec.tsx` and `NewWheelDerivedRow.test.tsx` for literals
   - Run `pnpm test src/renderer` — all new tests must fail
@@ -122,11 +120,12 @@
 
 **Requires:** Services Green ✓, List reads Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/ipc/positions.test.ts`, `src/main/ipc/test-clock.test.ts` (new) _(depends on: Services Green ✓, List reads Green ✓)_
-  - Test cases at `getCurrentDate = WEST_EVENING`: `positions:open-cc` with fill `2027-07-17` → `{ ok: true }`, leg fill `2027-07-17`; at `UTC_AHEAD` → `{ ok: false }`, `fillDate` / `cannot_be_future`
-  - `positions:list`: TSLA `2027-07-23` → `dte: 6` at `WEST_EVENING`, `7` at `UTC_AHEAD`
-  - `positions:open-cc` and `positions:roll-pmcc-short`, blank dates, at `WEST_EVENING` → both `2027-07-17`
-  - `positions:create`, `positions:create-pmcc` accept a `2027-07-17` fill at `WEST_EVENING`
+- [ ] **[Red]** Write failing tests — `src/main/ipc/positions.test.ts`, `src/main/ipc/positions.timezone.test.ts` (new), `src/main/ipc/test-clock.test.ts` (new) _(depends on: Services Green ✓, List reads Green ✓)_
+  - Test cases at `getCurrentDate = CHICAGO_LATE`: `positions:open-cc` with fill `2027-07-17` → `{ ok: true }`, leg fill `2027-07-17`; at `CHICAGO_EVENING` → `{ ok: false }`, `fillDate` / `cannot_be_future`
+  - `positions:list`: TSLA `2027-07-23` → `dte: 6` at `CHICAGO_LATE`, `7` at `CHICAGO_EVENING`
+  - `positions:open-cc` and `positions:roll-pmcc-short`, blank dates, at `CHICAGO_LATE` → both `2027-07-17`
+  - `positions:create`, `positions:create-pmcc` accept a `2027-07-17` fill at `CHICAGO_LATE`
+  - `positions.timezone.test.ts` (`TZ = 'America/Chicago'` first line, `CHICAGO_LATE`): blank-dated `positions:open-cc` records `2027-07-17`, not the host's `2027-07-16`
   - `_test:clock-now` returns the clock's ISO instant and follows `setFakeNow`
   - Run `pnpm test src/main/ipc` — all new tests must fail
 - [ ] **[Green]** Implement — `src/main/ipc/positions.ts`, `src/main/ipc/test-clock.ts` (new), `src/main/index.ts` _(depends on: IPC Red ✓)_
@@ -149,14 +148,13 @@
 - [ ] **[Red]** Add the guard and see it fail — `eslint.config.mjs`, `e2e/setup.ts` _(depends on: IPC Green ✓, Renderer DTE Green ✓)_
   - ESLint override for `e2e/**/*.ts`: `no-restricted-syntax` on `new Date()` (no args) and `Date.now()`
   - `pnpm lint` — reports every real-clock read in `e2e/`; record the list
-  - Set `process.env.WHEELBASE_FAKE_NOW ??= E2E_NOW` in `e2e/setup.ts`; `TZ=America/Los_Angeles pnpm test:e2e` — record the failing specs (fixtures still built from the real clock)
-- [ ] **[Green]** Migrate — `e2e/dates.ts`, `e2e/quote-clock.ts` (new), the 46 files importing `./dates`, `e2e/pmcc-cockpit.spec.ts`, `e2e/pmcc-roll-helpers.ts`, `e2e/trading-day-fixtures.ts`, `e2e/calendar-helpers.ts`, `e2e/helpers.ts`, the launch helpers, `package.json` _(depends on: E2e infra Red ✓)_
+  - Set `process.env.WHEELBASE_FAKE_NOW ??= E2E_NOW` (`2027-07-14T16:00:00.000Z`) in `e2e/setup.ts`; `pnpm test:e2e` — record the failing specs (fixtures still built from the real clock)
+- [ ] **[Green]** Migrate — `e2e/dates.ts`, `e2e/quote-clock.ts` (new), the 46 files importing `./dates`, `e2e/pmcc-cockpit.spec.ts`, `e2e/pmcc-roll-helpers.ts`, `e2e/trading-day-fixtures.ts`, `e2e/calendar-helpers.ts`, `e2e/helpers.ts`, the launch helpers _(depends on: E2e infra Red ✓)_
   - `E2E_NOW`, `E2E_TODAY`, `e2eDate(n)`; `localToday()` → `E2E_TODAY`, `localDate(n)` → `e2eDate(n)`, `nyToday()` → `E2E_TODAY`
   - Delete the "wheel services take today from the wall clock" workarounds (`backdated-leg-cost-basis`, `pmcc-assignment`, `pmcc-close-position`, `pmcc-cockpit`)
-  - `dteOf` from `E2E_TODAY`; trading-day fixtures anchored on `E2E_TODAY`; launch helpers take `fakeNow: string = E2E_NOW`
+  - `dteOf` from `E2E_TODAY`; trading-day fixtures anchored on `E2E_TODAY`; launch helpers take `fakeNow: string = E2E_NOW` (helpers that pin their own instant, e.g. `JUL_19`, keep it)
   - Quote and `now` stamps via `freshQuoteTimestamp()` (the one lint-disabled line)
-  - `"test:e2e:zones"` script over `America/Los_Angeles`, `America/Chicago`, `America/New_York`, `UTC`
-  - Run `pnpm lint && pnpm test:e2e` — clean and green; then `pnpm test:e2e:zones` — green in all four
+  - Run `pnpm lint && pnpm test:e2e` — clean and green
 - [ ] **[Refactor]** `/refactor` e2e helpers _(depends on: E2e infra Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Fold identical launch functions onto one helper
@@ -170,19 +168,17 @@
 
 ### E2E Tests (plan Area 8)
 
-- [ ] **[Red]** Write failing e2e tests — `e2e/eastern-today.spec.ts`, `e2e/eastern-today-helpers.ts` _(depends on: all Green tasks ✓)_
-  - One `it()` per AC bullet; every date a literal; each test launches with its own `TZ` and `WHEELBASE_FAKE_NOW`
+- [ ] **[Red]** Write failing e2e tests — `e2e/one-clock.spec.ts`, `e2e/one-clock-helpers.ts` _(depends on: all Green tasks ✓)_
+  - One `it()` per AC bullet; every date a literal; each test launches with `TZ=America/Chicago` and its own `WHEELBASE_FAKE_NOW`
   - AC coverage:
-    - AC-1: West of Eastern, a trade dated on the market's day is accepted → `it('west of Eastern, a trade dated on the market\'s day is accepted')` (LA, `WEST_EVENING`, CC fill `2027-07-17` recorded)
-    - AC-2: West of Eastern, a blank fill date defaults to the market's day → `it('west of Eastern, a blank fill date defaults to the market\'s day')` (field reads `2027-07-17`)
-    - AC-3: West of Eastern, DTE counts from the market's day → `it('west of Eastern, DTE counts from the market\'s day')` (TSLA card `6d`)
-    - AC-4: A UTC computer does not run a day ahead → `it('a UTC computer does not run a day ahead')` (UTC, `UTC_AHEAD`, rejected with `Fill date cannot be in the future`, TSLA `7d`)
-    - AC-5: Wheel and PMCC actions agree on today → `it('wheel and PMCC actions agree on today')` (CC and PMCC short roll, both blank, both `2027-07-17`)
-    - AC-6: The e2e suite passes at any hour in any time zone → `it('the e2e suite passes at any hour in any time zone')` (renderer default equals `valuationDate` `2027-07-17` across a New York midnight; suite-wide half is the lint rule and `test:e2e:zones`)
-    - AC-7: A computer in Eastern time behaves exactly as before → `it('a computer in Eastern time behaves exactly as before')` (New York, `E2E_NOW`, fill default `2027-07-16`, TSLA `7d`)
-  - Run the spec — with Areas 1–7 done these should pass on first run; to see each fail for the right reason, run it once against `main` with only Area 7's fixtures applied, or revert one area at a time
+    - AC-1: The cockpit and the card agree on DTE in the evening → `it('the cockpit and the card agree on DTE in the evening')` (`CHICAGO_EVENING`; TSLA card `7d`, cockpit `7` DTE)
+    - AC-2: Wheel and PMCC actions agree on today → `it('wheel and PMCC actions agree on today')` (`CHICAGO_LATE`; CC and PMCC short roll, both blank, both `2027-07-17`)
+    - AC-3: The app's clock reaches every reader of today → `it('the app\'s clock reaches every reader of today')` (`E2E_NOW`; covered-call and new-wheel defaults `2027-07-14`, equal to `valuationDate`; TSLA card `9d`)
+    - AC-4: The e2e suite does not depend on when it runs → `it('the e2e suite does not depend on when it runs')` (`CHICAGO_LATE`; renderer default equals `valuationDate` `2027-07-17` across a New York midnight; suite-wide half is the lint rule and the pinned default)
+    - AC-5: Daytime behaviour is unchanged → `it('daytime behaviour is unchanged')` (`E2E_NOW`; blank CC dated `2027-07-14`, TSLA `9d` card and `9` cockpit)
+  - Run the spec. With Areas 1–7 done, these should pass on the first run. To see each one fail for the right reason, run it against `main` with only Area 7's fixtures applied, or revert one area at a time.
 - [ ] **[Green]** Make e2e tests pass _(depends on: E2E Red ✓)_
-  - Run `pnpm test:e2e` and `pnpm test:e2e:zones` — all tests must pass
+  - Run `pnpm test:e2e` — all tests must pass
 - [ ] **[Refactor]** `/refactor` e2e tests _(depends on: E2E Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
 
@@ -190,7 +186,7 @@
 
 ## Docs (after Layer 5)
 
-- [ ] `/update-spec us-128` — create `docs/spec/domain/dates-and-time.md` and `docs/spec/architecture/02-adrs/eastern-civil-dates.md` from `research.md`'s ADRs (OPT-33 cites both; neither exists yet); update `docs/spec/contracts/ipc-handlers.md` for `_test:clock-now` and the services' `{ today }`
+- [ ] `/update-spec us-128` — update `docs/spec/domain/dates-and-time.md` (on `main` since #39): drop the "Current state" departures this story removes (host-local today, host-calendar DTE; `snapshot_at` stays) and add the renderer's `marketToday()`; update `docs/spec/contracts/ipc-handlers.md` for `_test:clock-now` and the services' `{ today }`
 - [ ] CLAUDE.md § Date Handling: one line — "today" is `etDateOf` of the injected clock (`marketToday()` in the renderer), never the host's local date
 
 ---
@@ -204,4 +200,4 @@
 - [ ] E2E tests cover every AC
 - [ ] `grep -rn "localToday\|localDate" src e2e` returns nothing
 - [ ] `pnpm test && pnpm lint && pnpm typecheck` — all clean
-- [ ] `pnpm test:e2e:zones` — green in all four zones
+- [ ] `pnpm test:e2e` — green on the pinned clock

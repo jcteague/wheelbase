@@ -15,7 +15,7 @@ comes from the same clock as the services' (`WHEELBASE_FAKE_NOW`, moved by `_tes
 ## Response (success)
 
 ```typescript
-// event.returnValue: string — fakeClock.now().toISOString(), e.g. '2027-07-16T16:00:00.000Z'
+// event.returnValue: string — fakeClock.now().toISOString(), e.g. '2027-07-14T16:00:00.000Z'
 // Not wrapped in the { ok } envelope: a synchronous test channel, like the clock it reads,
 // cannot fail once registered. The preload exposes it to the renderer as:
 //   window.api.testClockNow(): string | null   // null in production, with no IPC

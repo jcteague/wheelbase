@@ -141,29 +141,32 @@ export const TEST_NOW = new Date('2026-06-15T16:00:00.000Z') // noon EDT on TEST
 export function isoDate(offsetDays: number): string          // addDays(TEST_TODAY, offsetDays)
 ```
 
-### 5.2 Zone-gap instants (unit and e2e)
+### 5.2 Test instants (unit and e2e)
 
-| Name | Instant (UTC) | Eastern | Los Angeles | Chicago | UTC |
-| --- | --- | --- | --- | --- | --- |
-| `WEST_EVENING` | `2027-07-17T05:30:00.000Z` | 07-17 01:30 | **07-16** 22:30 | **07-17** 00:30 | 07-17 05:30 |
-| `UTC_AHEAD` | `2027-07-17T01:00:00.000Z` | 07-16 21:00 | 07-16 18:00 | 07-16 20:00 | **07-17** 01:00 |
-| `CHICAGO_LATE` | `2027-07-17T04:30:00.000Z` | 07-17 00:30 | 07-16 21:30 | **07-16** 23:30 | 07-17 04:30 |
-| `EASTERN_NOON` (= `E2E_NOW`) | `2027-07-16T16:00:00.000Z` | 07-16 12:00 | 07-16 09:00 | 07-16 11:00 | 07-16 16:00 |
+The host zone in every `*.timezone.test.ts` and in `e2e/one-clock.spec.ts` is `America/Chicago`.
+
+| Name | Instant (UTC) | Eastern | Chicago | UTC date |
+| --- | --- | --- | --- | --- |
+| `CHICAGO_EVENING` | `2027-07-17T00:30:00.000Z` | 07-16 20:30 | 07-16 19:30 | **07-17** |
+| `CHICAGO_LATE` | `2027-07-17T04:30:00.000Z` | **07-17** 00:30 | 07-16 23:30 | 07-17 |
+| `E2E_NOW` | `2027-07-14T16:00:00.000Z` | 07-14 12:00 (Wed) | 07-14 11:00 | 07-14 |
+
+- `CHICAGO_EVENING` is the cockpit bug: the UTC date has rolled over, Eastern and Chicago have not.
+- `CHICAGO_LATE` is the wheel/PMCC disagreement: Eastern has rolled over, Chicago has not.
 
 Expected literals (story background: TSLA $240 put expiring 2027-07-23; AAPL holding 100 shares):
 
-| Instant | Eastern today | TSLA DTE | CC fill date 2027-07-17 | Blank fill date reads |
-| --- | --- | --- | --- | --- |
-| `WEST_EVENING` | `2027-07-17` | `6` | accepted | `2027-07-17` |
-| `UTC_AHEAD` | `2027-07-16` | `7` | rejected: `fillDate` / `cannot_be_future` / `Fill date cannot be in the future` | `2027-07-16` |
-| `CHICAGO_LATE` | `2027-07-17` | `6` | accepted | `2027-07-17` |
-| `EASTERN_NOON` | `2027-07-16` | `7` | rejected (same error) | `2027-07-16` |
+| Instant | Eastern today | TSLA DTE (card and cockpit) | Pre-US-128 cockpit | CC fill date 2027-07-17 | Blank fill date reads |
+| --- | --- | --- | --- | --- | --- |
+| `CHICAGO_EVENING` | `2027-07-16` | `7` | `6` (UTC) | rejected: `fillDate` / `cannot_be_future` / `Fill date cannot be in the future` | `2027-07-16` |
+| `CHICAGO_LATE` | `2027-07-17` | `6` | `6` | accepted | `2027-07-17` (pre-US-128 wheel: `2027-07-16`) |
+| `E2E_NOW` | `2027-07-14` | `9` | `9` | rejected (same error) | `2027-07-14` |
 
 ### 5.3 E2e (`e2e/dates.ts`)
 
 ```ts
-export const E2E_NOW = '2027-07-16T16:00:00.000Z'  // noon EDT, Friday
-export const E2E_TODAY = '2027-07-16'
+export const E2E_NOW = '2027-07-14T16:00:00.000Z'  // noon EDT, Wednesday; not an expiration day
+export const E2E_TODAY = '2027-07-14'
 export function e2eDate(offsetDays: number): string  // addDays(parseISO(E2E_TODAY), offsetDays)
 ```
 
