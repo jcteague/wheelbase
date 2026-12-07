@@ -178,6 +178,7 @@ describe('US-107: PMCC LEAPS roll-window alert', () => {
     expect(rowsFor(h.dbPath, positionId, 'EXPIRATION_IMMINENT')).toEqual([
       expect.objectContaining({ id: imminent.id, status: 'resolved' })
     ])
+    // [US-123] The open XYZ rows are the LEAPS window and NO_SHORT_OPEN, both on the LEAPS leg.
     const openXyz = readAlertRows(h.dbPath).filter(
       (r) => r.position_id === positionId && r.status === 'open'
     )
@@ -186,6 +187,11 @@ describe('US-107: PMCC LEAPS roll-window alert', () => {
         rule_code: RULE,
         urgency: 'medium',
         summary: leapsSummary(2)
+      }),
+      expect.objectContaining({
+        rule_code: 'NO_SHORT_OPEN',
+        urgency: 'medium',
+        summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.'
       })
     ])
   })

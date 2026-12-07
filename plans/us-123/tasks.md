@@ -23,7 +23,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 ### Area 1 — Export the rule→leg table (`RULE_LEG`)
 
-- [ ] **[Red]** Write failing tests — `src/main/core/alerts.test.ts`
+- [x] **[Red]** Write failing tests — `src/main/core/alerts.test.ts`
   - Test cases:
     - `it.each`: `RULE_LEG.PMCC_LEAPS_ROLL_WINDOW` is `'leaps'`; `EXPIRATION_IMMINENT`,
       `MANAGEMENT_WINDOW`, `PROFIT_TARGET`, `STRIKE_PROXIMITY`, `EARNINGS_PROXIMITY`,
@@ -35,21 +35,21 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
   - Property cases: no property — a constant table; exhaustiveness is compile-time and its
     effect is pinned by US-107's applicability properties
   - Run `TZ=America/New_York pnpm exec vitest run src/main/core/alerts.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/alerts.ts` _(depends on: Area 1 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/alerts.ts` _(depends on: Area 1 Red ✓)_
   - `export type RuleLeg = 'short' | 'leaps'`;
     `export const RULE_LEG: Readonly<Record<RuleCode, RuleLeg>>` (data-model § Type Design,
     without `NO_SHORT_OPEN` yet)
   - Remove `leg` from `RuleDefinition` and every `RULES` entry
   - `evaluatePosition`: `RULES.filter((rule) => LEG_PRESENT[RULE_LEG[rule.code]](input))`
   - Run the core files — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/core/alerts.ts` _(depends on: Area 1 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/alerts.ts` _(depends on: Area 1 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Registry header: "`RULE_LEG` says which leg each rule reads"; `LEG_PRESENT` stays private
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 
 ### Area 3 — Order an active no-short PMCC as DTE 0
 
-- [ ] **[Red]** Write failing tests — `src/main/core/position-order.test.ts`, `src/main/core/position-order.property.test.ts`
+- [x] **[Red]** Write failing tests — `src/main/core/position-order.test.ts`, `src/main/core/position-order.property.test.ts`
   - Test cases (all fixtures gain `status: 'ACTIVE'` unless stated):
     - story example: MSFT wheel 7, ABC PMCC `[LONG 287, SHORT 12]`, XYZ PMCC `[LONG 287]`,
       AAPL wheel `null` → `['XYZ', 'MSFT', 'ABC', 'AAPL']`
@@ -71,7 +71,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
       sequence unchanged
     - permutation and idempotence properties unchanged
   - Run `pnpm exec vitest run src/main/core/position-order.test.ts src/main/core/position-order.property.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/position-order.ts` _(depends on: Area 3 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/position-order.ts` _(depends on: Area 3 Red ✓)_
   - `import type { WheelStatus } from './types'`; `export const NO_SHORT_ORDER_DTE = 0`;
     `PositionOrderInput.status: WheelStatus` (required)
   - `orderDte`: wheel → `dte`; PMCC with `status === 'ACTIVE'` and no `side === 'SHORT'` leg →
@@ -80,7 +80,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
     nothing of alerts [US-123]
   - Fix any `sortPositionsByDte` caller fixture that typecheck flags
   - Run the two files — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/core/position-order.ts` _(depends on: Area 3 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/position-order.ts` _(depends on: Area 3 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - One `shortsOf(legs)` helper if both `hasNoShort` and `pmccNextDecisionDte` filter shorts;
     comparator stays stable
@@ -88,7 +88,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 ### Area 5 — Alert persistence: INFO events and an active-only queue
 
-- [ ] **[Red]** Write failing tests — `src/main/services/alerts-logging.test.ts` (new), `src/main/services/alerts.test.ts`, `src/main/ipc/alerts.test.ts`
+- [x] **[Red]** Write failing tests — `src/main/services/alerts-logging.test.ts` (new), `src/main/services/alerts.test.ts`, `src/main/ipc/alerts.test.ts`
   - Test cases:
     - `alerts-logging.test.ts` (`vi.mock('../logger', …)` as `alert-defaults.test.ts` does):
       inserting an `EXPIRATION_IMMINENT` / `high` match → `logger.info` with
@@ -101,8 +101,9 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
       `status = 'CLOSED'` → only the active one listed (positive control: it is present);
       ordering cases unchanged
     - `alerts:list` envelope omits the closed position's alert
+      _(Not added: `src/main/ipc/alerts.test.ts` mocks the service, so the filter is proven in `src/main/services/alerts.test.ts` and e2e S3 instead.)_
   - Run `pnpm exec vitest run src/main/services/alerts-logging.test.ts src/main/services/alerts.test.ts src/main/ipc/alerts.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/services/alerts.ts` _(depends on: Area 5 Red ✓)_
+- [x] **[Green]** Implement — `src/main/services/alerts.ts` _(depends on: Area 5 Red ✓)_
   - `upsertOpenAlert` insert branch: DEBUG `alert_inserted` → INFO `alert_opened`
     `{ positionId, ruleCode, urgency, alertId }`
   - `resolveStaleRows`: INFO `alert_resolved` `{ alertId, positionId, ruleCode, from }` per row;
@@ -110,7 +111,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
   - `listManagementQueue` SQL: `WHERE a.status = 'open' AND p.status = 'ACTIVE'`; doc comment
     per `contracts/alerts-list.md`. Handler and preload unchanged
   - Run the three files — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/services/alerts.ts` _(depends on: Area 5 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/services/alerts.ts` _(depends on: Area 5 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Small `resolveRow` closure if the per-row loop grows; event names consistent with
     `alert_dismissed`
@@ -127,7 +128,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 **Requires:** Area 1 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/core/alerts.test.ts`, `src/main/core/alerts.property.test.ts` _(depends on: Area 1 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/core/alerts.test.ts`, `src/main/core/alerts.property.test.ts` _(depends on: Area 1 Green ✓)_
   - `makeInput` and the property file's `input()` gain `ticker: 'XYZ'`
   - Test cases (`NO_SHORT_OPEN` describe block; LEAPS-only input `phase: 'PMCC_OPEN'`,
     `instrumentType: null`, short fields null, `leapsStrike: '80.0000'`, `leapsDte: 287`):
@@ -156,7 +157,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
       `matches`/`skipped` has `RULE_LEG[code] === 'leaps'`
     - **Invariant (summary):** summary equals the template with `new Decimal(s).toFixed(2)`
   - Run `TZ=America/New_York pnpm exec vitest run src/main/core/alerts.test.ts src/main/core/alerts.property.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/core/alerts.ts`, `src/main/services/evaluate-alerts.ts` _(depends on: Area 2 Red ✓)_
+- [x] **[Green]** Implement — `src/main/core/alerts.ts`, `src/main/services/evaluate-alerts.ts` _(depends on: Area 2 Red ✓)_
   - `RuleCode` + `'NO_SHORT_OPEN'`; `RULE_LEG.NO_SHORT_OPEN = 'leaps'`
   - `AlertEvaluationInput.ticker: string` (summary only — research OQ 1)
   - `NoShortOpenInput = Pick<AlertEvaluationInput, 'ticker' | 'leapsStrike'>`;
@@ -168,7 +169,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
   - Stress the new properties: scratch `fc.configureGlobal({ numRuns: 500, seed, endOnFailure: true })`
     across ~5 seeds, then delete the setup file
   - Run the two core files — all tests must pass; `pnpm typecheck` clean
-- [ ] **[Refactor]** `/refactor` — `src/main/core/alerts.ts` _(depends on: Area 2 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/core/alerts.ts` _(depends on: Area 2 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Registry header names `NO_SHORT_OPEN` as the second LEAPS-leg rule; no new `MISSING_*`
     constant; no logging in core
@@ -178,7 +179,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 **Requires:** Area 3 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/services/list-positions.test.ts`, `src/renderer/src/lib/position-list-items.test.ts` _(depends on: Area 3 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/services/list-positions.test.ts`, `src/renderer/src/lib/position-list-items.test.ts` _(depends on: Area 3 Green ✓)_
   - Test cases:
     - `listPositions` (`PMCC_NOW` fake clock): a PMCC made LEAPS-only with a
       `SHORT_CALL_EXPIRED` leg (`makePmccLeg` + `insertLegs`), a wheel at 10 DTE and a PMCC with
@@ -188,11 +189,11 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
     - `insertPositionListItem` of a wheel at 7 DTE into a list holding an ACTIVE LEAPS-only
       `PmccListItem` → the wheel lands after the PMCC
   - Run `TZ=America/New_York pnpm exec vitest run src/main/services/list-positions.test.ts src/renderer/src/lib/position-list-items.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement _(depends on: Area 6 Red ✓)_
+- [x] **[Green]** Implement _(depends on: Area 6 Red ✓)_
   - None expected: both call sites pass `PositionListItem`, which carries `status`. Fix any
     fixture literal typecheck flags
   - Run the two files — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 6 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 6 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Reuse the files' existing PMCC fixtures
   - Run `pnpm test && pnpm lint && pnpm typecheck`
@@ -208,7 +209,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 **Requires:** Area 2 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/main/services/evaluate-alerts-pmcc.test.ts` (new `describe('evaluateAlerts — PMCC with no open short call (US-123)')`) _(depends on: Area 2 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/main/services/evaluate-alerts-pmcc.test.ts` (new `describe('evaluateAlerts — PMCC with no open short call (US-123)')`) _(depends on: Area 2 Green ✓)_
   - Background: US-106's `seedBackground` (LEAPS $80 `2027-09-17`, short $110 `2026-10-16`), then
     `expirePmccShortPosition(db, PMCC_ID, { positionId: PMCC_ID }, { today: '2026-10-19' })`;
     `run` at `valuedAt('2026-10-19')` (LEAPS ≈ 333 DTE, window quiet). Do not edit US-106 /
@@ -238,11 +239,11 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
       short-leg alerts…": every `short`-leg row `resolved`, one `NO_SHORT_OPEN` open
     - restate US-107 S4: open rows are the LEAPS row and the `NO_SHORT_OPEN` row
   - Run `TZ=America/New_York pnpm exec vitest run src/main/services/evaluate-alerts-pmcc.test.ts src/main/services/evaluate-alerts.test.ts` — all new tests must fail
-- [ ] **[Green]** Implement — `src/main/services/evaluate-alerts.ts` _(depends on: Area 4 Red ✓)_
+- [x] **[Green]** Implement — `src/main/services/evaluate-alerts.ts` _(depends on: Area 4 Red ✓)_
   - `loadPmccEvaluableRows`: after `pmccOpenLegs`, `logger.debug({ positionId, leapsLegId: long.id, shortLegId: short?.id ?? null }, 'pmcc_alert_legs_selected')`
   - Module header: the LEAPS rules (`PMCC_LEAPS_ROLL_WINDOW`, `NO_SHORT_OPEN`) read the LEAPS
   - Run the two service files — all tests must pass
-- [ ] **[Refactor]** `/refactor` — `src/main/services/evaluate-alerts.ts` _(depends on: Area 4 Green ✓)_
+- [x] **[Refactor]** `/refactor` — `src/main/services/evaluate-alerts.ts` _(depends on: Area 4 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Run `pnpm test && pnpm lint && pnpm typecheck`
 
@@ -250,7 +251,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 **Requires:** Area 1 Green ✓, Area 2 Green ✓
 
-- [ ] **[Red]** Write failing tests — `src/renderer/src/components/ManagementQueueRow.test.tsx`, `src/renderer/src/components/ManagementQueue.test.tsx` _(depends on: Area 2 Green ✓)_
+- [x] **[Red]** Write failing tests — `src/renderer/src/components/ManagementQueueRow.test.tsx`, `src/renderer/src/components/ManagementQueue.test.tsx` _(depends on: Area 2 Green ✓)_
   - Test cases:
     - badge table gains `{ ruleCode: 'NO_SHORT_OPEN', label: 'PMCC · LEAPS' }`
     - a `NO_SHORT_OPEN` item (`phase: 'PMCC_OPEN'`, `urgency: 'medium'`, the literal summary)
@@ -260,14 +261,14 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
     - empty queue renders "No positions need attention right now" and "All active positions are
       outside the management window and below their alert thresholds."; "All active wheels…" absent
   - Run `pnpm exec vitest run src/renderer/src/components/ManagementQueueRow.test.tsx src/renderer/src/components/ManagementQueue.test.tsx` — all new tests must fail
-- [ ] **[Green]** Implement — `ManagementQueueRow.tsx`, `ManagementQueue.tsx` _(depends on: Area 7 Red ✓)_
+- [x] **[Green]** Implement — `ManagementQueueRow.tsx`, `ManagementQueue.tsx` _(depends on: Area 7 Red ✓)_
   - Replace `pmccBadgeLabel` with `PMCC_LEG_LABEL: Record<RuleLeg, string>` and
     `PMCC_LEG_LABEL[RULE_LEG[item.ruleCode]]` for `PMCC_OPEN` items; layout unchanged
     (`epic-09-pmcc-alerts.mdx` queue row)
   - Empty-state second line → "All active positions are outside the management window and
     below their alert thresholds."
   - Run the two files — all tests must pass
-- [ ] **[Refactor]** `/refactor` _(depends on: Area 7 Green ✓)_
+- [x] **[Refactor]** `/refactor` _(depends on: Area 7 Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Drop the unused `RuleCode` import; `wb-*` tokens only
   - Run `pnpm test && pnpm lint && pnpm typecheck`
@@ -280,7 +281,7 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 ### E2E Tests
 
-- [ ] **[Red]** Write failing e2e tests — `e2e/pmcc-no-short-alert.spec.ts` _(depends on: all Green tasks ✓)_
+- [x] **[Red]** Write failing e2e tests — `e2e/pmcc-no-short-alert.spec.ts` _(depends on: all Green tasks ✓)_
   - Helpers and fixtures per `plan.md` Area 8 and `quickstart.md`; LEAPS $80 at `localDate(287)`;
     spec-local `createNoShortXyz`, `sellShort`, `activeCardTickers`
   - One `it()` per Linear scenario — names mirror the scenario titles:
@@ -300,12 +301,12 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
   - `pnpm rebuild:electron`, then run `pnpm test:e2e e2e/pmcc-no-short-alert.spec.ts` — new tests must fail
     only if a Green task is missing; otherwise confirm each assertion against a deliberately
     broken expectation before restoring it
-- [ ] **[Green]** Make e2e tests pass _(depends on: E2E Red ✓)_
+- [x] **[Green]** Make e2e tests pass _(depends on: E2E Red ✓)_
   - Fixture orchestration only: no hand-inserted alert rows, no clock or quote IPC, wait on
     locators, never sleep
   - Run `pnpm test:e2e` — all tests must pass (incl. the two restated specs and the regression
     list in `quickstart.md`)
-- [ ] **[Refactor]** `/refactor` e2e tests _(depends on: E2E Green ✓)_
+- [x] **[Refactor]** `/refactor` e2e tests _(depends on: E2E Green ✓)_
   - **Invoke the `/refactor` skill** — do not skip or treat as a visual review
   - Lift `createNoShortXyz` into `e2e/pmcc-alert-helpers.ts` only if the restated specs use it
   - Then `/update-spec us-123`
@@ -314,11 +315,11 @@ Story: [OPT-29 / US-123](https://linear.app/optionswheel/issue/OPT-29/us-123-fla
 
 ## Completion Checklist
 
-- [ ] All Red tasks complete (tests written and failing for right reason)
-- [ ] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
-- [ ] All Green tasks complete (all tests passing)
-- [ ] All Refactor tasks complete (lint + typecheck clean)
-- [ ] E2E tests cover every AC (8 scenarios → 8 named cases)
-- [ ] The five pre-existing "nothing open on a LEAPS-only PMCC" assertions restated (research § Existing tests)
-- [ ] Logging review: INFO `alert_opened` / `alert_resolved`, DEBUG `pmcc_alert_legs_selected`, no PII
-- [ ] `pnpm test && pnpm lint && pnpm typecheck` — all clean
+- [x] All Red tasks complete (tests written and failing for right reason)
+- [x] Core-engine areas have property tests, or a stated "no property" reason (Areas 1, 2, 3)
+- [x] All Green tasks complete (all tests passing)
+- [x] All Refactor tasks complete (lint + typecheck clean)
+- [x] E2E tests cover every AC (8 scenarios → 8 named cases)
+- [x] The five pre-existing "nothing open on a LEAPS-only PMCC" assertions restated (research § Existing tests)
+- [x] Logging review: INFO `alert_opened` / `alert_resolved`, DEBUG `pmcc_alert_legs_selected`, no PII
+- [x] `pnpm test && pnpm lint && pnpm typecheck` — all clean

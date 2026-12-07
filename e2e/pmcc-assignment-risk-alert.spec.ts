@@ -128,10 +128,11 @@ function openAssignmentAlert(dbPath: string, positionId: string): AlertRow {
   return open[0]
 }
 
-/** No alert on the PMCC was built from the LEAPS: neither its $80 strike nor its expiration. */
+/** No short-leg alert on the PMCC was built from the LEAPS: neither its $80 strike nor its
+ *  expiration. NO_SHORT_OPEN [US-123] is a LEAPS-leg rule and names the strike, so it is left out. */
 function expectNoLeapsReference(dbPath: string, positionId: string): void {
   const summaries = readAlertRows(dbPath)
-    .filter((r) => r.position_id === positionId)
+    .filter((r) => r.position_id === positionId && r.rule_code !== 'NO_SHORT_OPEN')
     .map((r) => r.summary)
   expect(summaries.filter((s) => s.includes('$80.00') || s.includes(LEAPS_EXPIRATION))).toEqual([])
 }
@@ -271,8 +272,17 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     expect(rulesFor(h.dbPath, positionId)).toEqual([
       expect.objectContaining({ id: fired.id, status: 'resolved' })
     ])
+    // [US-123] Every short-leg alert resolves; the LEAPS-leg NO_SHORT_OPEN is the one left open.
     const xyzAlerts = readAlertRows(h.dbPath).filter((r) => r.position_id === positionId)
-    expect(xyzAlerts.every((r) => r.status === 'resolved')).toBe(true)
+    const shortLeg = xyzAlerts.filter((r) => r.rule_code !== 'NO_SHORT_OPEN')
+    expect(shortLeg.length).toBeGreaterThan(0)
+    expect(shortLeg.every((r) => r.status === 'resolved')).toBe(true)
+    expect(openAlertsOn(h.dbPath, positionId)).toEqual([
+      expect.objectContaining({
+        rule_code: 'NO_SHORT_OPEN',
+        summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.'
+      })
+    ])
     expectNoLeapsReference(h.dbPath, positionId)
   })
 
@@ -288,7 +298,8 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     expect(rulesFor(h.dbPath, positionId)).toEqual([
       expect.objectContaining({ id: fired.id, status: 'resolved' })
     ])
-    expect(openAlertsOn(h.dbPath, positionId)).toEqual([])
+    // [US-123] The kept LEAPS has no short call against it now, so only NO_SHORT_OPEN is open.
+    expect(openAlertsOn(h.dbPath, positionId).map((r) => r.rule_code)).toEqual(['NO_SHORT_OPEN'])
     expect(dbRows(h.dbPath, positionId).position.phase).toBe('PMCC_OPEN')
   })
 
