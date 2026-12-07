@@ -143,24 +143,36 @@ export function isoDate(offsetDays: number): string          // addDays(TEST_TOD
 
 ### 5.2 Test instants (unit and e2e)
 
-The host zone in every `*.timezone.test.ts` and in `e2e/one-clock.spec.ts` is `America/Chicago`.
+| Name | Instant (UTC) | New York | Los Angeles | Chicago | London | Tokyo | UTC |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ET_EVENING` | `2027-07-17T00:30:00.000Z` | 07-16 20:30 | 07-16 17:30 | 07-16 19:30 | **07-17** 01:30 | **07-17** 09:30 | **07-17** 00:30 |
+| `ET_PAST_MIDNIGHT` | `2027-07-17T04:30:00.000Z` | **07-17** 00:30 | 07-16 21:30 | 07-16 23:30 | 07-17 05:30 | 07-17 13:30 | 07-17 04:30 |
+| `E2E_NOW` | `2027-07-14T16:00:00.000Z` | 07-14 12:00 (Wed) | 07-14 09:00 | 07-14 11:00 | 07-14 17:00 | 07-15 01:00 | 07-14 16:00 |
 
-| Name | Instant (UTC) | Eastern | Chicago | UTC date |
+Each instant exposes a different class of bug:
+
+- **`ET_EVENING`:** zones ahead of New York (London, Tokyo, UTC) have already rolled over. Any code that
+  reads the host's or the UTC date gives the 17th. It is also the cockpit bug in Chicago.
+- **`ET_PAST_MIDNIGHT`:** New York has rolled over, but zones behind it (Los Angeles, Chicago) have not.
+  This is where wheel and PMCC actions disagree today.
+- **`E2E_NOW` in Tokyo:** it is already the 15th there, so a Tokyo run of the default instant would
+  expose the host's date.
+
+Expected literals are **the same in every zone**. Story background: TSLA $240 put expiring 2027-07-23;
+AAPL holding 100 shares.
+
+| Instant | Eastern today | TSLA DTE (card and cockpit) | Blank fill date reads | Rejected as future |
 | --- | --- | --- | --- | --- |
-| `CHICAGO_EVENING` | `2027-07-17T00:30:00.000Z` | 07-16 20:30 | 07-16 19:30 | **07-17** |
-| `CHICAGO_LATE` | `2027-07-17T04:30:00.000Z` | **07-17** 00:30 | 07-16 23:30 | 07-17 |
-| `E2E_NOW` | `2027-07-14T16:00:00.000Z` | 07-14 12:00 (Wed) | 07-14 11:00 | 07-14 |
+| `ET_EVENING` | `2027-07-16` | `7` | `2027-07-16` | `2027-07-17` |
+| `ET_PAST_MIDNIGHT` | `2027-07-17` | `6` | `2027-07-17` | `2027-07-18` |
+| `E2E_NOW` | `2027-07-14` | `9` | `2027-07-14` | `2027-07-15` |
 
-- `CHICAGO_EVENING` is the cockpit bug: the UTC date has rolled over, Eastern and Chicago have not.
-- `CHICAGO_LATE` is the wheel/PMCC disagreement: Eastern has rolled over, Chicago has not.
+Before US-128, in Chicago:
 
-Expected literals (story background: TSLA $240 put expiring 2027-07-23; AAPL holding 100 shares):
+- at `ET_EVENING`, the cockpit read `6` (UTC);
+- at `ET_PAST_MIDNIGHT`, a blank wheel date read `2027-07-16` (local) while PMCC read `2027-07-17`.
 
-| Instant | Eastern today | TSLA DTE (card and cockpit) | Pre-US-128 cockpit | CC fill date 2027-07-17 | Blank fill date reads |
-| --- | --- | --- | --- | --- | --- |
-| `CHICAGO_EVENING` | `2027-07-16` | `7` | `6` (UTC) | rejected: `fillDate` / `cannot_be_future` / `Fill date cannot be in the future` | `2027-07-16` |
-| `CHICAGO_LATE` | `2027-07-17` | `6` | `6` | accepted | `2027-07-17` (pre-US-128 wheel: `2027-07-16`) |
-| `E2E_NOW` | `2027-07-14` | `9` | `9` | rejected (same error) | `2027-07-14` |
+A rejection uses `fillDate` / `cannot_be_future` / `Fill date cannot be in the future`.
 
 ### 5.3 E2e (`e2e/dates.ts`)
 
@@ -172,6 +184,45 @@ export function e2eDate(offsetDays: number): string  // addDays(parseISO(E2E_TOD
 
 `e2e/setup.ts`: `process.env.WHEELBASE_FAKE_NOW ??= E2E_NOW`.
 `e2e/quote-clock.ts`: `freshQuoteTimestamp(): string` — the one sanctioned real-clock read.
+
+## 6. Zone matrix (`vitest.config.ts`)
+
+```ts
+// src/shared/test-zones.ts
+export const TEST_ZONES = ['America/Los_Angeles', 'America/Chicago', 'Europe/London', 'Asia/Tokyo', 'UTC'] as const
+
+// vitest.config.ts — beside the existing `main` and `renderer` projects, which gain
+// exclude: ['**/*.zones.test.*']
+...TEST_ZONES.map((tz) => ({
+  test: { name: `main@${tz}`, environment: 'node', env: { TZ: tz },
+          include: ['src/main/**/*.zones.test.ts', 'src/shared/**/*.zones.test.ts'] }
+})),
+...TEST_ZONES.map((tz) => ({
+  plugins: [react()], resolve: { alias: { '@': resolve(__dirname, 'src/renderer/src') } },
+  test: { name: `renderer@${tz}`, environment: 'jsdom', globals: true, env: { TZ: tz },
+          include: ['src/renderer/**/*.zones.test.{ts,tsx}'],
+          setupFiles: ['src/renderer/src/test-setup.ts'] }
+}))
+```
+
+| Zone | Why it is in the matrix |
+| --- | --- |
+| `America/Los_Angeles` | Furthest-behind US zone. A host date lags New York by up to 3 hours. |
+| `America/Chicago` | The current user. |
+| `Europe/London` | Ahead of UTC in summer and equal to it in winter. Its DST dates differ from the US. |
+| `Asia/Tokyo` | Far ahead. The whole US session falls across local midnight. No DST. |
+| `UTC` | A server backend. |
+
+Every `*.zones.test.*` file opens with the canary
+`expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(process.env.TZ)`, so a project whose `TZ`
+did not apply fails instead of silently testing the default zone.
+
+Zone files in this story:
+
+- `src/main/core/dte.zones.test.ts`
+- `src/main/ipc/positions.zones.test.ts`
+- `src/renderer/src/lib/app-clock.zones.test.ts`
+- `src/renderer/src/lib/format.zones.test.ts`
 
 ## Type Design
 
@@ -187,3 +238,5 @@ Plain types — no advanced constructs needed.
   `AssignPmccShortPositionOptions`) may become `TodayOption & { now?: string }` in Refactor. That is a
   derivation (one definition of `today`), not a new construct.
 - `window.api.testClockNow: () => string | null` — a plain function type in the preload's `api`.
+- `TEST_ZONES` (`src/shared/test-zones.ts`): an `as const` tuple, so the config and the tests share one
+  list and `(typeof TEST_ZONES)[number]` types a zone row in the e2e `ZONE_ROWS` table.

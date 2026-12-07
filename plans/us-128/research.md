@@ -14,16 +14,23 @@ Central until midnight, every evening.
 
 - **Kept:** one injected clock, Eastern as the zone, DTE computed from two civil dates, the renderer
   reading main's clock, a pinned e2e suite and the lint guard.
-- **Dropped:** the Los Angeles and UTC scenarios, multi-zone e2e runs (`test:e2e:zones`), and per-layer
-  timezone test files. Two `America/Chicago` timezone tests remain, one in main and one in the
-  renderer.
+- **Dropped:** multi-zone runs of the whole e2e suite (`test:e2e:zones`).
 - **Out of scope:**
   - defaulting a fill date to the most recent session. The review found that "Eastern today" is the
     right upper limit but a poor overnight default for an evening journal. It only bites west of
     Central, though.
   - making the wheel and PMCC expiration-day rules consistent.
 
-The story now has five scenarios (data-model.md § 5.2 holds their instants).
+**Revised 2026-12-07: international-ready.** Version 1 targets US users, but John wants the app ready
+for traders anywhere. Nothing in the design changes, because the app never reads the host zone. What
+changes is the proof:
+
+- OPT-33 gains a Scenario Outline, "Dates do not depend on the computer's time zone": five zones × two
+  instants, with the same expected values in every row.
+- The unit tests gain a zone matrix: Vitest projects that run `*.zones.test.*` once per zone
+  (data-model.md § 6).
+
+The story now has six scenarios (data-model.md § 5.2 holds their instants).
 
 ## Story facts, checked against the code
 
@@ -179,22 +186,38 @@ Out of scope and left alone, each checked:
 - **Alternatives considered:** A vitest test that greps `e2e/` (works, but lint is where the repo already
   enforces code rules and it reports the line). Code review only (how we got here).
 
-### ADR: Host-zone tests set `TZ=America/Chicago` per file
+### ADR: A zone matrix proves the host zone is never read
 
-- **Decision:** Two `*.timezone.test.ts` files prove the host zone is never read:
-  - `src/main/ipc/positions.timezone.test.ts`, for the handler's `easternToday()`;
-  - `src/renderer/src/lib/app-clock.timezone.test.ts`, for `marketToday()` and the renderer's DTE.
-
-  Each sets `process.env.TZ` before any import, as `earnings-dates.timezone.test.ts` already does
-  (US-98), pins an instant and asserts the Eastern literal. Services and engines take `today` as a
-  string, so they have no host-zone path left to test. `e2e/one-clock.spec.ts` passes
-  `TZ=America/Chicago` in the launch env.
-- **Why:** Node and Chromium both honour `TZ`, and a per-file setting keeps one zone per worker, so no
-  test leaks a zone into another.
+- **Decision:** Tests that prove host-zone independence are named `*.zones.test.ts(x)`. Vitest projects
+  run each one once per zone in `TEST_ZONES`: `America/Los_Angeles`, `America/Chicago`,
+  `Europe/London`, `Asia/Tokyo` and `UTC` (data-model.md § 6). Each project sets `test.env.TZ`, so
+  each zone gets its own workers. The tests assert **the same Eastern literals in every zone**.
+- **The four zone files:**
+  - `dte.zones.test.ts`: the DTE inverse property across DST changes;
+  - `positions.zones.test.ts`: handler today, the future-date rule and list DTE;
+  - `app-clock.zones.test.ts`: `marketToday()`;
+  - `format.zones.test.ts`: renderer DTE.
+- **E2e:** the one-clock spec's Scenario Outline launches Electron once per zone and instant. The rest
+  of the suite runs once, on its pinned clock.
+- **Why:**
+  - The two sides of UTC catch different leaks. Behind UTC, `new Date('YYYY-MM-DD')` is the previous
+    local day. Ahead of UTC, `parseISO(day).toISOString().slice(0, 10)` is the previous day. A single
+    test zone sees only one of them.
+  - Tokyo puts the whole US session across local midnight.
+  - UTC is what a server backend would run in.
+  - Running it inside `pnpm test` keeps the matrix from going stale, and only four small files
+    multiply by five.
+- **Risk to check in Red:** whether `test.env.TZ` applies before the file's imports run. Node re-reads
+  `TZ` when `process.env.TZ` is assigned, but each zone file still opens with a canary that compares
+  `Intl`'s resolved zone with `process.env.TZ`. If the canary fails, fall back to a
+  `pnpm test:zones` script that runs the zone files under each `TZ` in turn.
 - **Alternatives considered:**
-  - Flipping `process.env.TZ` in `beforeEach`: works in Node, but ICU caches can make it
-    order-dependent across tests in one file.
-  - Testing Los Angeles and UTC as well: dropped with the story's trim (single US user).
+  - One hard-coded `TZ` per file, as `earnings-dates.timezone.test.ts` does: one zone per file, so
+    covering five zones means five copies.
+  - `describe.each` over zones that flips `process.env.TZ` in `beforeEach`: ICU caches can make that
+    order-dependent within one process.
+  - Running the whole e2e suite in every zone: about five times the runtime for no extra coverage,
+    since every expected value is pinned.
 
 ### ADR: Unit-test dates anchor on a literal `TEST_TODAY`
 
@@ -218,6 +241,10 @@ Reviewed with the options-expert persona on 2026-12-06:
 - **As a default fill date, "Eastern today" is imperfect overnight.** Between midnight Eastern and the
   next open, no session for that date has opened. For a Central-time user that window starts at 23:00
   local and costs one overwritten default, so the story leaves it out of scope.
+- **East of New York, "Eastern today" is the right default.** A London or Tokyo trader journaling after
+  their local midnight is still on the New York trade date, so they get the day the trade actually
+  happened. A local date would give tomorrow. Only zones west of New York (US-west, Hawaii) see a
+  next-day default late at night.
 - **The evening DTE mismatch matters to traders.** A cockpit one DTE behind the card moves the 21- and
   5-DTE decision points during the hours positions are reviewed.
 
@@ -241,8 +268,9 @@ Settled on 2026-12-06 with the story's trim.
    them, and items 3 and 4 would break the pinned e2e suite.
 2. **E2e dates as offsets from a literal, not literals everywhere.** `e2eDate(n)` from `E2E_TODAY` in
    migrated files; the new spec writes every date as a literal.
-3. **Running the suite in several zones.** Dropped. The suite runs once, on its pinned clock, and the
-   new spec launches under `America/Chicago`.
+3. **Running the suite in several zones.** The whole e2e suite runs once, on its pinned clock. Zone
+   independence is proved by the unit zone matrix and by the one-clock spec's Scenario Outline, which
+   launches in each of the five zones (revised 2026-12-07).
 4. **The cited spec page and ADR.** Both exist on `main` (#39). The build updates the page's "Current
    state" section instead of writing new pages.
 5. **The default e2e instant.** `2027-07-14T16:00Z`, noon Eastern on a Wednesday: far from any real date,

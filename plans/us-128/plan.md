@@ -21,14 +21,26 @@ pinned default instant, and a lint rule keeps the real clock out of `e2e/`.
 
 Done means:
 
-- the five OPT-33 scenarios pass as e2e tests;
+- the six OPT-33 scenarios pass as e2e tests, the Scenario Outline in all ten zone/instant rows;
+- the zone tests pass in every zone of the matrix;
 - the full e2e suite passes on its pinned clock whatever the hour;
 - `docs/spec/domain/dates-and-time.md` no longer lists the three departures this story removes.
 
-**Scope (OPT-33, trimmed 2026-12-06):** the bug is that clocks disagree, not which zone the app uses.
-Eastern stays the zone because the PMCC code already uses it. Behaviour outside US zones is out of scope.
-So are multi-zone e2e runs, and defaulting fill dates to the most recent session. Host-zone tests run in
-`America/Chicago` only.
+**Scope (OPT-33, trimmed 2026-12-06, revised 2026-12-07):** the bug is that clocks disagree. Eastern is
+the zone because it is the market's day, and the app never reads the computer's zone, so it is correct
+anywhere by construction. Version 1 targets US users, but the app must be **international-ready**, so a
+zone matrix proves it:
+
+- **Zones:** `America/Los_Angeles`, `America/Chicago`, `Europe/London`, `Asia/Tokyo` and `UTC`, covering
+  both sides of UTC and a server.
+- **How it runs:** Vitest projects run every `*.zones.test.ts(x)` once per zone in `pnpm test`. The e2e
+  Scenario Outline launches Electron in each zone.
+
+Out of scope:
+
+- running the whole e2e suite in several zones;
+- defaulting fill dates to the most recent session;
+- non-date internationalisation (currency, locale formatting, tax).
 
 ## Supporting Documents
 
@@ -53,7 +65,9 @@ Already on `main`:
   `{ today, now? }` options (US-115, US-119, US-120, US-111) are the pattern every wheel service follows.
 - `createFakeClock` / `setFakeNow` and `WHEELBASE_FAKE_NOW`; `_test:ivr-set-now`; the `NODE_ENV === 'test'`
   registration block in `src/main/index.ts`.
-- The per-file `TZ` precedent: `src/main/services/earnings-dates.timezone.test.ts` (US-98).
+- The per-file `TZ` precedent: `src/main/services/earnings-dates.timezone.test.ts` (US-98). It stays
+  as is; the zone matrix is new.
+- Vitest 4 `projects` in `vitest.config.ts` (`main`, `renderer`); the zone projects are added beside them.
 - The e2e convention that every launch spreads `process.env` (`e2e/setup.ts`).
 - US-118 (merged, `f55d2a4`), including `e2e/pmcc-cockpit.spec.ts`, which this story migrates too.
 - `docs/spec/domain/dates-and-time.md` and the `eastern-civil-dates` ADR (merged, `ff3be8a`).
@@ -62,21 +76,29 @@ No migration.
 
 ## Implementation Areas
 
-### 1. Core — DTE counts days between two civil dates
+### 1. Core — DTE counts days between two civil dates; the zone matrix
 
 **Files to create or modify:**
 
+- `vitest.config.ts` — zone projects (`data-model.md` § 6). For each zone in `TEST_ZONES`, add a
+  `main@<zone>` project (node, `src/{main,shared}/**/*.zones.test.ts`) and a `renderer@<zone>` project
+  (jsdom, `src/renderer/**/*.zones.test.{ts,tsx}`, same setup file and alias as `renderer`). Each sets
+  `test.env.TZ`. The `main` and `renderer` projects exclude `**/*.zones.test.*`.
+- `src/shared/test-zones.ts` (new) — `TEST_ZONES` (the five zones), shared by the config and the tests
 - `src/main/core/dte.ts` — `computeDte(expiration: string | null, today: string): number | null`
 - `src/main/core/screener.ts`, `src/main/core/pmcc-screener.ts` — compute `etDateOf(currentDate)` once per run and pass it
-- Tests: `src/main/core/dte.test.ts`, `src/main/core/dte.property.test.ts`, `src/main/core/screener.test.ts`, `src/main/core/pmcc-screener.test.ts`
+- Tests: `src/main/core/dte.test.ts`, `src/main/core/dte.property.test.ts`, new `src/main/core/dte.zones.test.ts`, `src/main/core/screener.test.ts`, `src/main/core/pmcc-screener.test.ts`
 
 **Red — tests to write:**
+
+- `dte.zones.test.ts`, zone canary: `Intl.DateTimeFormat().resolvedOptions().timeZone` equals the project's `TZ`. This proves `test.env.TZ` took effect before the file ran. If it does not, fall back to a `pnpm test:zones` script that loops `TZ=<zone> vitest run` over the zone files, and record the fallback in research.md.
+- `dte.zones.test.ts`, inverse property, run in every zone: `computeDte(addDays(t, n), t) === n` for any ISO day `t` and `n` in −800..800. The generated days must span the US, UK and southern-hemisphere DST changes, so `isoDay` covers all months.
 
 - `dte.test.ts`: `computeDte('2027-07-23', '2027-07-17')` is `6`; `('2027-07-23', '2027-07-16')` is `7`; same day is `0`; `('2027-07-15', '2027-07-16')` is `-1`; `null`, `''` and `'2027-13-40'` return `null`. These replace the `Date`-based cases.
 - `dte.property.test.ts`, inverse / round-trip property: for any ISO day `t` and integer `n` in −800..800, `computeDte(addDays(t, n), t) === n`.
 - `dte.property.test.ts`, oracle property: `computeDte(e, t) === daysBetween(t, e)` for any two ISO days.
 - `dte.property.test.ts`, guard property: any non-ISO string returns `null`, never `NaN`.
-- `screener.test.ts` / `pmcc-screener.test.ts`: a run at `CHICAGO_LATE` (`2027-07-17T04:30Z`, 00:30 EDT on the 17th) reports a 2027-07-23 expiration at DTE `6`. A run at `CHICAGO_EVENING` (`2027-07-17T00:30Z`, 20:30 EDT on the 16th) reports it at `7`.
+- `screener.test.ts` / `pmcc-screener.test.ts`: a run at `ET_PAST_MIDNIGHT` (`2027-07-17T04:30Z`, 00:30 EDT on the 17th) reports a 2027-07-23 expiration at DTE `6`. A run at `ET_EVENING` (`2027-07-17T00:30Z`, 20:30 EDT on the 16th) reports it at `7`.
 
 **Green — implementation:**
 
@@ -90,7 +112,8 @@ No migration.
 
 **Acceptance criteria covered:**
 
-- "The cockpit and the card agree on DTE in the evening" (engine half: one DTE definition).
+- "The cockpit and the card agree on DTE in the evening": engine half, one DTE definition.
+- "Dates do not depend on the computer's time zone": the DTE arithmetic in every zone.
 
 ### 2. Main services take `{ today }`; `localToday()` leaves the main process
 
@@ -147,7 +170,7 @@ No migration.
 
 - `list-positions.test.ts`: a wheel with a CSP expiring `2027-07-23` lists `dte: 6` with `{ today: '2027-07-17' }` and `dte: 7` with `{ today: '2027-07-16' }`.
 - PMCC list: a LEAPS expiring `2028-01-21` and a short expiring `2027-08-20` report leg `dte` `188` and `34` with `{ today: '2027-07-17' }`.
-- `evaluate-alerts`: with `now = CHICAGO_EVENING`, a CC expiring `2027-07-23` is evaluated at `dte: 7`; with `now = CHICAGO_LATE`, at `6`. Assert through the stored alert or the rule input the suite already observes; for example, the expiration-imminent threshold crossing at DTE 7 vs 6 with a 7-day window.
+- `evaluate-alerts`: with `now = ET_EVENING`, a CC expiring `2027-07-23` is evaluated at `dte: 7`; with `now = ET_PAST_MIDNIGHT`, at `6`. Assert through the stored alert or the rule input the suite already observes; for example, the expiration-imminent threshold crossing at DTE 7 vs 6 with a 7-day window.
 
 **Green — implementation:**
 
@@ -172,16 +195,19 @@ No migration.
   - the five PMCC lambdas collapse onto the registrar.
 - `src/main/ipc/test-clock.ts` (new) — `registerTestClockIpc(clock)`: `ipcMain.on('_test:clock-now', (e) => { e.returnValue = clock.now().toISOString() })`
 - `src/main/index.ts` — call `registerTestClockIpc(fakeClock)` inside the `NODE_ENV === 'test'` block when `fakeClock` is defined
-- Tests: `src/main/ipc/positions.test.ts`, new `src/main/ipc/test-clock.test.ts`, new `src/main/ipc/positions.timezone.test.ts` (`process.env.TZ = 'America/Chicago'` on the file's first line)
+- Tests: `src/main/ipc/positions.test.ts`, new `src/main/ipc/test-clock.test.ts`, new `src/main/ipc/positions.zones.test.ts` (runs in every zone of the matrix)
 
 **Red — tests to write:**
 
-- `positions.test.ts`, with `getCurrentDate: () => CHICAGO_LATE`:
+- `positions.test.ts`, with `getCurrentDate: () => ET_PAST_MIDNIGHT`:
   - `positions:open-cc` with `fillDate: '2027-07-17'` returns `{ ok: true }`, and the leg's `fillDate` is `2027-07-17`.
-  - With `getCurrentDate` at `CHICAGO_EVENING`, the same payload returns `{ ok: false }` with `field: 'fillDate'`, `code: 'cannot_be_future'`.
-- `positions.test.ts`: `positions:list` reports the TSLA CSP (`2027-07-23`) at `dte: 6` at `CHICAGO_LATE` and at `7` at `CHICAGO_EVENING`.
-- `positions.test.ts` ("Wheel and PMCC actions agree"): `positions:open-cc` and `positions:roll-pmcc-short`, each with no `fillDate`, both record `2027-07-17` at `CHICAGO_LATE`.
-- `positions.timezone.test.ts`: with the host in Chicago and `getCurrentDate` at `CHICAGO_LATE` (23:30 on the 16th locally), a blank-dated `positions:open-cc` records `2027-07-17`, not the host's `2027-07-16`. This is the one main-process test that proves the host zone is never read.
+  - With `getCurrentDate` at `ET_EVENING`, the same payload returns `{ ok: false }` with `field: 'fillDate'`, `code: 'cannot_be_future'`.
+- `positions.test.ts`: `positions:list` reports the TSLA CSP (`2027-07-23`) at `dte: 6` at `ET_PAST_MIDNIGHT` and at `7` at `ET_EVENING`.
+- `positions.test.ts` ("Wheel and PMCC actions agree"): `positions:open-cc` and `positions:roll-pmcc-short`, each with no `fillDate`, both record `2027-07-17` at `ET_PAST_MIDNIGHT`.
+- `positions.zones.test.ts`, run in every zone, with one table of `data-model.md` § 5.2 rows:
+  - At `ET_EVENING`, a blank-dated `positions:open-cc` records `2027-07-16`, a fill of `2027-07-17` is rejected with `fillDate` / `cannot_be_future`, and `positions:list` reports TSLA at `dte: 7`.
+  - At `ET_PAST_MIDNIGHT`, the same calls give `2027-07-17`, a rejection of `2027-07-18`, and `dte: 6`.
+  - The expected values are identical in every zone. That is the assertion: the host zone is never read.
 - `test-clock.test.ts`: the registered `_test:clock-now` listener sets `returnValue` to the clock's ISO instant, and follows `setFakeNow` when the clock moves.
 
 **Green — implementation:**
@@ -197,6 +223,7 @@ No migration.
 **Acceptance criteria covered:**
 
 - "Wheel and PMCC actions agree on today" and "Daytime behaviour is unchanged", at the IPC boundary.
+- "Dates do not depend on the computer's time zone" (main process).
 
 ### 5. Preload and renderer clock — `appNow()` and `marketToday()`
 
@@ -209,7 +236,7 @@ No migration.
 - `src/renderer/src/test-setup.ts` — a default `window.api.testClockNow` stub returning `null`
 - Tests:
   - new `src/renderer/src/lib/app-clock.test.ts`;
-  - new `src/renderer/src/lib/app-clock.timezone.test.ts` (`TZ = 'America/Chicago'`);
+  - new `src/renderer/src/lib/app-clock.zones.test.ts` (runs in every zone of the matrix);
   - `src/renderer/src/lib/dates.test.ts`;
   - `src/renderer/src/hooks/useToday.test.ts`, renamed with the hook to `useMarketToday.test.ts`.
 
@@ -217,10 +244,10 @@ No migration.
 
 - `app-clock.test.ts`:
   - With `testClockNow` returning `'2027-07-17T04:30:00.000Z'`, `appNow().toISOString()` is that instant and `marketToday()` is `'2027-07-17'`.
-  - With it returning `null` and `vi.setSystemTime(CHICAGO_EVENING)`, `marketToday()` is `'2027-07-16'`.
-- `app-clock.timezone.test.ts` (host in Chicago, stub `null`):
-  - At `CHICAGO_EVENING`, `marketToday()` is `'2027-07-16'`, while the UTC date is already the 17th.
-  - At `CHICAGO_LATE`, `marketToday()` is `'2027-07-17'`, where the deleted `localToday()` gave `'2027-07-16'`.
+  - With it returning `null` and `vi.setSystemTime(ET_EVENING)`, `marketToday()` is `'2027-07-16'`.
+- `app-clock.zones.test.ts`, run in every zone with the stub returning `null`:
+  - At `ET_EVENING`, `marketToday()` is `'2027-07-16'`, even though London, Tokyo and UTC are already on the 17th.
+  - At `ET_PAST_MIDNIGHT`, `marketToday()` is `'2027-07-17'`, even though Los Angeles and Chicago are still on the 16th.
 - `useMarketToday`: renders `'2027-07-16'` at `2027-07-17T03:59:00Z` (23:59 EDT) and `'2027-07-17'` after advancing fake timers two minutes.
 
 **Green — implementation:**
@@ -235,6 +262,7 @@ No migration.
 **Acceptance criteria covered:**
 
 - "The app's clock reaches every reader of today" (renderer foundation). This also lays the foundation for the cockpit DTE fix.
+- "Dates do not depend on the computer's time zone" (renderer clock).
 
 ### 6. Renderer — DTE and default dates read the app clock
 
@@ -246,6 +274,7 @@ No migration.
 - Readers: `pages/CalendarPage.tsx`, `hooks/useCallChain.ts`, `CallContractPicker.tsx`, `lib/position-list-items.ts`, `lib/pmcc-card-display.ts`, `components/ui/date-picker.tsx`
 - Tests:
   - `format.test.ts`;
+  - new `src/renderer/src/lib/format.zones.test.ts` (runs in every zone of the matrix);
   - the sheet and form specs (`OpenCoveredCallSheet.test.tsx`, `CloseCcEarlySheet.test.tsx`, `AssignmentSheet.test.tsx`, `PmccEntryForm.test.tsx`);
   - `PmccLegReference.spec.tsx` and `NewWheelDerivedRow.test.tsx`: drop their local `localDate`;
   - `CalendarPage.test.tsx`, `position-list-items.test.ts`, `pmcc-card-display.test.ts`;
@@ -253,8 +282,12 @@ No migration.
 
 **Red — tests to write:**
 
-- `format.test.ts`: `computeDte('2027-07-23', '2027-07-16')` is `7`. With no second argument and `testClockNow` at `CHICAGO_EVENING`, it is also `7`; the UTC arithmetic gave `6`, which is the evening bug. `computeDteFromInput('2027-07-23', '2027-07-17')` is `6`, and a half-typed `'2027-07-2'` is `null`.
-- Cockpit (`RiskSnapshot`, `ContextStrip` or `VerdictBlock`, one spec, whichever already renders DTE): a CSP expiring `2027-07-23` reads `7` DTE with `testClockNow` at `CHICAGO_EVENING`.
+- `format.test.ts`: `computeDte('2027-07-23', '2027-07-16')` is `7`. With no second argument and `testClockNow` at `ET_EVENING`, it is also `7`; the UTC arithmetic gave `6`, which is the evening bug. `computeDteFromInput('2027-07-23', '2027-07-17')` is `6`, and a half-typed `'2027-07-2'` is `null`.
+- `format.zones.test.ts`, run in every zone with `testClockNow` stubbed:
+  - `computeDte('2027-07-23')` is `7` at `ET_EVENING` and `6` at `ET_PAST_MIDNIGHT`.
+  - `computeDteFromInput('2027-07-23')` gives the same values.
+  - These catch both classic leaks: a date-only string round-tripped through `toISOString()` slips a day in zones ahead of UTC, and `new Date('YYYY-MM-DD')` read as a local day slips a day in zones behind it.
+- Cockpit (`RiskSnapshot`, `ContextStrip` or `VerdictBlock`, one spec, whichever already renders DTE): a CSP expiring `2027-07-23` reads `7` DTE with `testClockNow` at `ET_EVENING`.
 - With `testClockNow` stubbed to `E2E_NOW` (`2027-07-14T16:00Z`):
   - `OpenCoveredCallSheet`'s fill date field reads `2027-07-14`;
   - `CloseCcEarlySheet` submits `fillDate: '2027-07-14'` when left blank;
@@ -278,6 +311,7 @@ No migration.
 **Acceptance criteria covered:**
 
 - "The cockpit and the card agree on DTE in the evening": renderer half, the UTC fix.
+- "Dates do not depend on the computer's time zone": renderer DTE.
 - "The app's clock reaches every reader of today": forms, calendar, chain.
 - "Wheel and PMCC actions agree on today": form defaults.
 
@@ -320,20 +354,24 @@ No migration.
 
 **Files to create or modify:**
 
-- `e2e/one-clock.spec.ts` (new) — every date is a literal. Each test launches on a fresh DB with `TZ=America/Chicago` and its own `WHEELBASE_FAKE_NOW` (`data-model.md` § 5.2). It seeds the story's background through the UI (TSLA $240.00 put expiring 2027-07-23; AAPL wheel to HOLDING_SHARES), then acts.
-- `e2e/one-clock-helpers.ts` (new) — `launchAt(now)` (Chicago host), `seedBackground(page)`
+- `e2e/one-clock.spec.ts` (new) — every date is a literal. Each test launches on a fresh DB with its own `TZ` and `WHEELBASE_FAKE_NOW` (`data-model.md` § 5.2). It seeds the story's background (TSLA $240.00 put expiring 2027-07-23; AAPL wheel to HOLDING_SHARES), then acts. The ten zone rows seed through `_test:` IPC to keep their runtime down; the other scenarios seed through the UI.
+- `e2e/one-clock-helpers.ts` (new) — `launchAt({ tz, now })`, `seedBackground(page)`, `ZONE_ROWS` (the Scenario Outline's Examples as one table)
 
 **Red — tests to write (one `it()` per AC; names mirror the AC):**
 
-- AC-1 → `it('the cockpit and the card agree on DTE in the evening')`: `now=CHICAGO_EVENING`. The dashboard's TSLA card reads `7d`; open TSLA, and the cockpit reads `7` DTE.
-- AC-2 → `it('wheel and PMCC actions agree on today')`: `now=CHICAGO_LATE`. Seed a PMCC (LEAPS + short via `_test:pmcc-seed-position`). Record a covered call on AAPL and a PMCC short-call roll from the UI, each with the date left blank. Both legs read `2027-07-17` in their leg histories.
-- AC-3 → `it('the app\'s clock reaches every reader of today')`: `now=E2E_NOW`.
+- AC-1 → `it('the cockpit and the card agree on DTE in the evening')`: `TZ=America/Chicago`, `now=ET_EVENING`. The dashboard's TSLA card reads `7d`; open TSLA, and the cockpit reads `7` DTE.
+- AC-2 → `it('wheel and PMCC actions agree on today')`: `TZ=America/Chicago`, `now=ET_PAST_MIDNIGHT`. Seed a PMCC (LEAPS + short via `_test:pmcc-seed-position`). Record a covered call on AAPL and a PMCC short-call roll from the UI, each with the date left blank. Both legs read `2027-07-17` in their leg histories.
+- AC-3 → `it.each(ZONE_ROWS)('dates do not depend on the computer\'s time zone: $zone at $instant', …)`: one row per line of the Scenario Outline's two Examples tables (five zones × two instants). Launch with `TZ=<zone>` and `now=<instant>`:
+  - the covered-call sheet on AAPL defaults to `<today>`;
+  - the TSLA card and cockpit read `<dte>`;
+  - a fill dated `<tomorrow>` is rejected with `Fill date cannot be in the future`.
+- AC-4 → `it('the app\'s clock reaches every reader of today')`: `TZ=America/Chicago`, `now=E2E_NOW`.
   - The covered-call sheet on AAPL defaults its fill date to `2027-07-14`.
   - The new-wheel form defaults its fill date to `2027-07-14`.
   - The renderer's default equals `positions:get`'s `valuationDate`.
   - The dashboard's TSLA card reads `9d`.
-- AC-4 → `it('the e2e suite does not depend on when it runs')`: `now=CHICAGO_LATE`. The covered-call sheet's default (`2027-07-17`) equals `positions:get`'s `valuationDate`. This proves the renderer and main share one pinned clock across a New York midnight the host has not reached. The suite-wide half is Area 7's lint rule and pinned default.
-- AC-5 → `it('daytime behaviour is unchanged')`: `now=E2E_NOW`. A covered call recorded with the date blank is dated `2027-07-14`. TSLA reads `9d` on the card and `9` in the cockpit, the values the pre-US-128 app gives at 11:00 Central.
+- AC-5 → `it('the e2e suite does not depend on when it runs')`: `TZ=America/Chicago`, `now=ET_PAST_MIDNIGHT`. The covered-call sheet's default (`2027-07-17`) equals `positions:get`'s `valuationDate`. This proves the renderer and main share one pinned clock across a New York midnight the host has not reached. The suite-wide half is Area 7's lint rule and pinned default.
+- AC-6 → `it('daytime behaviour is unchanged')`: `TZ=America/Chicago`, `now=E2E_NOW`. A covered call recorded with the date blank is dated `2027-07-14`. TSLA reads `9d` on the card and `9` in the cockpit, the values the pre-US-128 app gives at 11:00 Central.
 
 **Green — implementation:**
 
@@ -345,4 +383,4 @@ No migration.
 
 **Acceptance criteria covered:**
 
-- AC audit: all five OPT-33 scenarios map one-to-one to AC-1 … AC-5 above.
+- AC audit: all six OPT-33 scenarios map one-to-one to AC-1 … AC-6 above, and AC-3 covers every Examples row.
