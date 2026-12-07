@@ -239,6 +239,14 @@ When a **plan or story completes** (not every code change), run `/update-spec <p
 - Use `date-fns` helpers for date parsing and calendar comparisons instead of string slicing timestamps.
 - Do not use patterns like `timestamp.slice(0, 10)` to decide same-day behavior; make the timezone basis explicit, especially for UTC-vs-local checks.
 
+### International Ready
+
+Version 1 targets US traders, but the app must be correct on a computer set to any time zone (London, Tokyo, a UTC server).
+
+- **The market's day is New York's.** Every calendar day ("today", DTE, fill dates, future-date checks) comes from the injected clock through `etDateOf` / `Intl` with `America/New_York`. Never read the computer's time zone, and never use a fixed UTC offset, because US and UK clocks change on different dates. See [dates and time](docs/spec/domain/dates-and-time.md).
+- **Prove host-zone independence** in `*.zones.test.*` files, which run once per zone (Los Angeles, Chicago, London, Tokyo, UTC). Test zones on both sides of UTC, because each one exposes a different date-parsing bug.
+- **Format money with `src/shared/money-text.ts`.** Never build `$…` strings by hand or call `toLocaleString('en-US')` directly. US-131 (OPT-36) will make that formatter locale-aware, and every hand-built string is one more to retrofit.
+
 ### Logging Standards
 
 Library: `pino`. Configured in `src/main/logger.ts`.
