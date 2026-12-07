@@ -23,6 +23,7 @@ export type RuleCode =
   | 'COVERED_CALL_BREACH' // US-62
   | 'PMCC_ASSIGNMENT_RISK' // US-106
   | 'PMCC_LEAPS_ROLL_WINDOW' // US-107
+  | 'NO_SHORT_OPEN' // US-123
 
 /** Largest DTE that still counts as "expiration imminent" (inclusive). */
 const EXPIRATION_IMMINENT_MAX_DTE = 5
@@ -66,6 +67,7 @@ const MISSING_LEAPS_DTE = 'missing_leaps_dte'
 /** Plain values the engine evaluates — no DB rows. */
 export interface AlertEvaluationInput {
   positionId: string
+  ticker: string // read only by the NO_SHORT_OPEN (US-123) summary
   phase: WheelPhase
   instrumentType: 'PUT' | 'CALL' | null
   strike: string | null // 4dp TEXT as stored on the leg
@@ -123,6 +125,9 @@ export type PmccAssignmentRiskInput = PriceVsStrikeInput
 
 /** Exactly the fields the PMCC_LEAPS_ROLL_WINDOW (US-107) helpers read. */
 export type PmccLeapsRollWindowInput = Pick<AlertEvaluationInput, 'leapsDte' | 'leapsStrike'>
+
+/** Exactly the fields the NO_SHORT_OPEN (US-123) summary reads. */
+export type NoShortOpenInput = Pick<AlertEvaluationInput, 'ticker' | 'leapsStrike'>
 
 export interface AlertMatch {
   ruleCode: RuleCode
@@ -286,6 +291,10 @@ function pmccLeapsRollWindowSummary(input: PmccLeapsRollWindowInput): string {
   return `LEAPS expires ${inDays(input.leapsDte!)} at ${formatStrike(input.leapsStrike)} strike — review for roll or close`
 }
 
+function noShortOpenSummary(input: NoShortOpenInput): string {
+  return `No short call open — the ${input.ticker} ${formatStrike(input.leapsStrike)} LEAPS is uncovered.`
+}
+
 // ---------------------------------------------------------------------------
 // Rule registry — ordered list of pure predicates. Append future rules here
 // without touching the evaluation loop. The two DTE rules are mutually exclusive
@@ -293,10 +302,11 @@ function pmccLeapsRollWindowSummary(input: PmccLeapsRollWindowInput): string {
 // PROFIT_TARGET and STRIKE_PROXIMITY are independent and may co-fire with them.
 // Each rule declares its own `missingData` guard, so a rule is skipped only when
 // its own required inputs are absent.
-// Each rule declares the leg it reads; a rule whose leg is absent produces
+// `RULE_LEG` says which leg each rule reads; a rule whose leg is absent produces
 // neither a match nor a skip, so its stale alert resolves. Every rule reads the
-// short leg (`dte`, `strike`, `expiration`) except PMCC_LEAPS_ROLL_WINDOW, which
-// reads the PMCC LEAPS only (`leapsDte`, `leapsStrike`).
+// short leg (`dte`, `strike`, `expiration`) except the two LEAPS-leg rules, which
+// read the PMCC LEAPS only (`leapsDte`, `leapsStrike`): PMCC_LEAPS_ROLL_WINDOW, and
+// NO_SHORT_OPEN, which matches exactly when the short leg is absent.
 // ---------------------------------------------------------------------------
 
 /** Per-position thresholds resolved once per evaluation, combining each
@@ -307,7 +317,21 @@ interface ResolvedThresholds {
 }
 
 /** The leg of the position a rule reads. */
-type RuleLeg = 'short' | 'leaps'
+export type RuleLeg = 'short' | 'leaps'
+
+/** The leg each rule reads — one table for the engine's applicability filter and the
+ *  Management Queue's PMCC badge. Exhaustive: a new rule code without a leg fails to compile. */
+export const RULE_LEG: Readonly<Record<RuleCode, RuleLeg>> = {
+  EXPIRATION_IMMINENT: 'short',
+  MANAGEMENT_WINDOW: 'short',
+  PROFIT_TARGET: 'short',
+  STRIKE_PROXIMITY: 'short',
+  EARNINGS_PROXIMITY: 'short',
+  COVERED_CALL_BREACH: 'short',
+  PMCC_ASSIGNMENT_RISK: 'short',
+  PMCC_LEAPS_ROLL_WINDOW: 'leaps',
+  NO_SHORT_OPEN: 'leaps'
+}
 
 /** Whether the leg a rule reads is open on this position: a short option is
  *  present when the input carries its instrument type; only a PMCC holds a LEAPS. */
@@ -319,7 +343,6 @@ const LEG_PRESENT: Record<RuleLeg, (input: AlertEvaluationInput) => boolean> = {
 interface RuleDefinition {
   code: RuleCode
   urgency: AlertUrgency
-  leg: RuleLeg
   // Returns a skip reason when a required input is absent, else null.
   missingData?: (input: AlertEvaluationInput) => string | null
   test: (input: AlertEvaluationInput, resolved: ResolvedThresholds) => boolean
@@ -347,7 +370,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'EXPIRATION_IMMINENT',
     urgency: 'high',
-    leg: 'short',
     missingData: missingDteReason,
     test: (input) => input.dte !== null && isExpirationImminent(input.dte),
     summary: expirationImminentSummary
@@ -355,7 +377,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'MANAGEMENT_WINDOW',
     urgency: 'medium',
-    leg: 'short',
     missingData: missingDteReason,
     test: (input, resolved) =>
       input.dte !== null && isInManagementWindow(input.dte, resolved.managementWindowDte),
@@ -364,7 +385,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'PROFIT_TARGET',
     urgency: 'low',
-    leg: 'short',
     missingData: (input) => {
       if (
         input.entryPremiumPerContract === null ||
@@ -382,7 +402,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'STRIKE_PROXIMITY',
     urgency: 'medium',
-    leg: 'short',
     missingData: priceVsStrikeMissingData('CSP_OPEN'),
     test: (input) =>
       input.phase === 'CSP_OPEN' && proximityPercent(input).lte(STRIKE_PROXIMITY_MAX_PERCENT),
@@ -391,7 +410,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'EARNINGS_PROXIMITY',
     urgency: 'medium',
-    leg: 'short',
     // Guards every field the test and summary read: dte, expiration (interpolated
     // into the summary), and the earnings date itself.
     missingData: (input) =>
@@ -407,7 +425,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'COVERED_CALL_BREACH',
     urgency: 'medium',
-    leg: 'short',
     missingData: priceVsStrikeMissingData('CC_OPEN'),
     test: (input) =>
       input.phase === 'CC_OPEN' && new Decimal(input.currentUnderlyingPrice!).gte(input.strike!),
@@ -416,7 +433,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'PMCC_ASSIGNMENT_RISK',
     urgency: 'medium',
-    leg: 'short',
     missingData: priceVsStrikeMissingData('PMCC_OPEN'),
     test: (input) => input.phase === 'PMCC_OPEN' && isPmccAssignmentRisk(input),
     summary: pmccAssignmentRiskSummary
@@ -424,7 +440,6 @@ const RULES: RuleDefinition[] = [
   {
     code: 'PMCC_LEAPS_ROLL_WINDOW',
     urgency: 'medium',
-    leg: 'leaps',
     missingData: (input) => {
       if (input.leapsDte === null) return MISSING_LEAPS_DTE
       return isNumeric(input.leapsStrike) ? null : MISSING_STRIKE
@@ -433,6 +448,15 @@ const RULES: RuleDefinition[] = [
       // Stryker disable next-line ConditionalExpression: missingData skips a null leapsDte first; this only narrows the type
       input.leapsDte !== null && isInLeapsRollWindow(input.leapsDte),
     summary: pmccLeapsRollWindowSummary
+  },
+  {
+    code: 'NO_SHORT_OPEN',
+    urgency: 'medium',
+    // Only a LEAPS-only PMCC can match, so only it can be missing the strike its summary prints.
+    missingData: (input) =>
+      LEG_PRESENT.short(input) || isNumeric(input.leapsStrike) ? null : MISSING_STRIKE,
+    test: (input) => !LEG_PRESENT.short(input),
+    summary: noShortOpenSummary
   }
 ]
 
@@ -450,7 +474,7 @@ export function evaluatePosition(input: AlertEvaluationInput): PositionEvaluatio
   const skipReason = (rule: RuleDefinition): string | null =>
     rule.missingData ? rule.missingData(input) : null
 
-  const applicable = RULES.filter((rule) => LEG_PRESENT[rule.leg](input))
+  const applicable = RULES.filter((rule) => LEG_PRESENT[RULE_LEG[rule.code]](input))
 
   const skipped = applicable.flatMap((rule): SkippedRule[] => {
     const reason = skipReason(rule)

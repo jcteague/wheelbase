@@ -8,8 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketDataError, type MarketDataProvider } from '../integrations/market-data-provider'
 import type { LegRecord } from '../schemas'
 import { makeSpyLogger, makeTestDb } from '../test-utils'
+import { RULE_LEG, type RuleCode } from '../core/alerts'
 import { dismissAlert, listManagementQueue } from './alerts'
+import { closePmccPosition } from './close-pmcc-position'
 import { evaluateAlerts, type FetchEarnings } from './evaluate-alerts'
+import { expirePmccShortPosition } from './expire-pmcc-short-position'
 import {
   inertEarnings,
   occFor,
@@ -22,6 +25,7 @@ import {
 } from './evaluate-alerts-test-utils'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
 import { rollPmccShortCallPosition } from './roll-pmcc-short-call-position'
+import { sellPmccShortPosition } from './sell-pmcc-short-position'
 import { insertLegs, makePmccLeg } from './test-fixtures/pmcc-legs'
 
 const { bulkRead } = vi.hoisted(() => ({ bulkRead: { fail: false } }))
@@ -195,6 +199,9 @@ const rowsFor = (db: Database.Database, positionId: string, ruleCode?: string): 
 const openRule = (db: Database.Database, ruleCode = RULE): AlertRow | undefined =>
   rowsFor(db, PMCC_ID, ruleCode).find((r) => r.status === 'open')
 
+const openRowsFor = (db: Database.Database, positionId: string): AlertRow[] =>
+  rowsFor(db, positionId).filter((r) => r.status === 'open')
+
 describe('evaluateAlerts — PMCC short call is the evaluated leg (US-106)', () => {
   let db: Database.Database
 
@@ -348,7 +355,7 @@ describe('evaluateAlerts — PMCC short call is the evaluated leg (US-106)', () 
     ['SHORT_CALL_CLOSE', 'BUY'],
     ['SHORT_CALL_ASSIGNED', 'ASSIGN']
   ] as const)(
-    'excludes a PMCC whose short call was closed by %s and resolves its prior alerts',
+    'resolves the short-leg alerts of a PMCC whose short call was closed by %s',
     async (legRole, action) => {
       seedBackground(db)
       await run({ db, price: '112.53' })
@@ -367,8 +374,13 @@ describe('evaluateAlerts — PMCC short call is the evaluated leg (US-106)', () 
       const provider = stubProvider({ priceByTicker: { XYZ: '118.80' } })
       await run({ db, now: LATER, provider })
 
-      expect(rowsFor(db, PMCC_ID).every((r) => r.status === 'resolved')).toBe(true)
+      const shortLegRows = rowsFor(db, PMCC_ID).filter(
+        (r) => RULE_LEG[r.rule_code as RuleCode] === 'short'
+      )
+      expect(shortLegRows.map((r) => r.status)).toEqual(shortLegRows.map(() => 'resolved'))
       expect(rowsFor(db, PMCC_ID, RULE)).toHaveLength(1)
+      // [US-123] With only the LEAPS left, the idle-LEAPS alert is the one open row.
+      expect(openRowsFor(db, PMCC_ID).map((r) => r.rule_code)).toEqual(['NO_SHORT_OPEN'])
       expect(provider.getOptionSnapshot).not.toHaveBeenCalled()
     }
   )
@@ -689,9 +701,6 @@ function openRow(db: Database.Database, ruleCode: string): AlertRow {
   return row
 }
 
-const openRowsFor = (db: Database.Database, positionId: string): AlertRow[] =>
-  rowsFor(db, positionId).filter((r) => r.status === 'open')
-
 const requestedSymbols = (provider: MarketDataProvider): string[] =>
   vi.mocked(provider.getOptionSnapshot).mock.calls.map(([symbol]) => symbol)
 
@@ -786,7 +795,12 @@ describe('evaluateAlerts — PMCC LEAPS roll window (US-107)', () => {
     expect(rowsFor(db, PMCC_ID, 'EXPIRATION_IMMINENT')).toEqual([
       expect.objectContaining({ id: imminent.id, status: 'resolved' })
     ])
-    expect(openRowsFor(db, PMCC_ID).map((r) => [r.rule_code, r.summary])).toEqual([
+    expect(
+      openRowsFor(db, PMCC_ID)
+        .map((r) => [r.rule_code, r.summary])
+        .sort(([a], [b]) => a.localeCompare(b))
+    ).toEqual([
+      ['NO_SHORT_OPEN', 'No short call open — the XYZ $80.00 LEAPS is uncovered.'],
       [LEAPS_RULE, 'LEAPS expires in 2 days at $80.00 strike — review for roll or close']
     ])
     // Only the 08-19 run's short was requested; the LEAPS-only run asks for no XYZ option.
@@ -934,6 +948,277 @@ describe('evaluateAlerts — PMCC LEAPS roll window (US-107)', () => {
     // Positive control: the LEAPS rule was live in this batch.
     expect(openRow(db, LEAPS_RULE).summary).toBe(
       'LEAPS expires in 59 days at $80.00 strike — review for roll or close'
+    )
+  })
+})
+
+// [US-123] Flag a PMCC with no open short call
+const NO_SHORT_RULE = 'NO_SHORT_OPEN'
+const NO_SHORT_SUMMARY = 'No short call open — the XYZ $80.00 LEAPS is uncovered.'
+
+/** The story Background: the Background PMCC once its $110 short call has expired, so
+ *  only the $80 LEAPS (2027-09-17, about 333 DTE) is open. */
+function seedNoShortBackground(db: Database.Database): void {
+  seedBackground(db)
+  expirePmccShortPosition(db, PMCC_ID, { positionId: PMCC_ID }, { today: '2026-10-19' })
+}
+
+function sellNextShort(db: Database.Database, day = '2026-10-20'): void {
+  sellPmccShortPosition(
+    db,
+    PMCC_ID,
+    {
+      positionId: PMCC_ID,
+      strike: 112,
+      expiration: '2026-11-20',
+      contracts: 1,
+      fillPrice: 2.1,
+      fillDate: day,
+      fees: 0
+    },
+    { today: day }
+  )
+}
+
+describe('evaluateAlerts — PMCC with no open short call (US-123)', () => {
+  let db: Database.Database
+
+  beforeEach(() => {
+    db = makeTestDb()
+  })
+
+  it('opens one MED NO_SHORT_OPEN alert naming the LEAPS, the only open XYZ row, listed in the queue (S1)', async () => {
+    seedNoShortBackground(db)
+
+    await run({ db, now: valuedAt('2026-10-19') })
+
+    expect(openRowsFor(db, PMCC_ID)).toEqual([
+      expect.objectContaining({
+        rule_code: NO_SHORT_RULE,
+        urgency: 'medium',
+        summary: NO_SHORT_SUMMARY,
+        quick_action: 'Review position'
+      })
+    ])
+    expect(listManagementQueue(db)).toEqual([
+      expect.objectContaining({
+        positionId: PMCC_ID,
+        ticker: 'XYZ',
+        phase: 'PMCC_OPEN',
+        ruleCode: NO_SHORT_RULE,
+        summary: NO_SHORT_SUMMARY
+      })
+    ])
+  })
+
+  it('refreshes the open alert in place on the next run, keeping its id and triggered_at', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+
+    await run({ db, now: valuedAt('2026-10-20') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        status: 'open',
+        triggered_at: '2026-10-19T16:00:00.000Z'
+      })
+    ])
+  })
+
+  it('resolves once a new short call is sold (S2)', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+
+    sellNextShort(db)
+    await run({ db, now: valuedAt('2026-10-20') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        status: 'resolved',
+        resolved_at: '2026-10-20T16:00:00.000Z'
+      })
+    ])
+  })
+
+  it('resolves once the PMCC is closed by selling the LEAPS, and never reopens (S3)', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+
+    closePmccPosition(
+      db,
+      PMCC_ID,
+      { positionId: PMCC_ID, salePricePerShare: 30, fillDate: '2026-10-20', fees: 0 },
+      { today: '2026-10-20' }
+    )
+    await run({ db, now: valuedAt('2026-10-20') })
+    await run({ db, now: valuedAt('2026-10-21') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'resolved' })
+    ])
+  })
+
+  it('stays dismissed while no short is open, clears once one is sold, and fires anew when that short expires (S4)', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+    dismissAlert(db, first.id, '2026-10-19T17:00:00.000Z')
+
+    await run({ db, now: valuedAt('2026-10-20') })
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'dismissed' })
+    ])
+    expect(listManagementQueue(db)).toEqual([])
+
+    sellNextShort(db)
+    await run({ db, now: valuedAt('2026-10-20') })
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'resolved' })
+    ])
+
+    expirePmccShortPosition(db, PMCC_ID, { positionId: PMCC_ID }, { today: '2026-11-23' })
+    await run({ db, now: valuedAt('2026-11-23') })
+
+    const second = openRow(db, NO_SHORT_RULE)
+    expect(second.id).not.toBe(first.id)
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, status: 'resolved' }),
+        expect.objectContaining({ id: second.id, status: 'open', summary: NO_SHORT_SUMMARY })
+      ])
+    )
+    expect(listManagementQueue(db).map((item) => item.alertId)).toEqual([second.id])
+  })
+
+  it('keeps a dismissal when a short is sold and expires with no evaluation in between', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+    dismissAlert(db, first.id, '2026-10-19T17:00:00.000Z')
+
+    sellNextShort(db)
+    expirePmccShortPosition(db, PMCC_ID, { positionId: PMCC_ID }, { today: '2026-11-23' })
+    await run({ db, now: valuedAt('2026-11-23') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'dismissed' })
+    ])
+  })
+
+  it('raises nothing and skips nothing while a short call is open (S5)', async () => {
+    seedBackground(db)
+    const logger = makeSpyLogger()
+
+    await run({ db, now: valuedAt('2026-09-28'), logger })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([])
+    expect(logger.debug).not.toHaveBeenCalledWith(
+      expect.objectContaining({ ruleCode: NO_SHORT_RULE }),
+      'alert_rule_skipped'
+    )
+    // Positive control: the PMCC was evaluated — its short is in the management window.
+    expect(openRow(db, 'MANAGEMENT_WINDOW').summary).toBe(
+      '18 DTE remaining — review for roll or close'
+    )
+  })
+
+  it('raises nothing while an expired short is still recorded as open', async () => {
+    seedBackground(db)
+
+    await run({ db, now: valuedAt('2026-10-19') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([])
+  })
+
+  it('co-fires with the LEAPS roll window once the LEAPS is inside 60 days', async () => {
+    seedWindowPmcc(db)
+    expirePmccShortPosition(db, PMCC_ID, { positionId: PMCC_ID }, { today: '2027-08-23' })
+
+    await run({ db, now: valuedAt('2027-08-23') })
+
+    expect(
+      openRowsFor(db, PMCC_ID)
+        .map((r) => [r.rule_code, r.summary])
+        .sort(([a], [b]) => a.localeCompare(b))
+    ).toEqual([
+      [NO_SHORT_RULE, NO_SHORT_SUMMARY],
+      [LEAPS_RULE, 'LEAPS expires in 25 days at $80.00 strike — review for roll or close']
+    ])
+  })
+
+  it('keeps the open alert unchanged when the leg read fails', async () => {
+    seedNoShortBackground(db)
+    await run({ db, now: valuedAt('2026-10-19') })
+    const first = openRow(db, NO_SHORT_RULE)
+
+    bulkRead.fail = true
+    await run({ db, now: valuedAt('2026-10-20') })
+
+    expect(rowsFor(db, PMCC_ID, NO_SHORT_RULE)).toEqual([
+      expect.objectContaining({ id: first.id, status: 'open', summary: NO_SHORT_SUMMARY })
+    ])
+  })
+
+  it('raises nothing for wheels in the same batch as an idle PMCC (S8)', async () => {
+    seedNoShortBackground(db)
+    const ccId = 'pos-msft-cc'
+    seedShortOptionAtPremium(db, {
+      id: ccId,
+      ticker: 'MSFT',
+      phase: 'CC_OPEN',
+      strike: '420.0000',
+      contracts: 1,
+      entryPremium: '3.0000',
+      expiration: '2026-11-20'
+    })
+    db.prepare(
+      `INSERT INTO positions
+         (id, ticker, strategy_type, status, phase, opened_date, created_at, updated_at)
+       VALUES ('pos-aapl-held', 'AAPL', 'WHEEL', 'ACTIVE', 'HOLDING_SHARES', '2026-09-14',
+               '2026-09-14T00:00:00.000Z', '2026-09-14T00:00:00.000Z')`
+    ).run()
+
+    await run({ db, now: valuedAt('2026-10-19') })
+
+    expect(rowsFor(db, ccId, NO_SHORT_RULE)).toEqual([])
+    expect(rowsFor(db, 'pos-aapl-held', NO_SHORT_RULE)).toEqual([])
+    // Positive control: the idle PMCC in the same run is flagged.
+    expect(openRow(db, NO_SHORT_RULE).summary).toBe(NO_SHORT_SUMMARY)
+  })
+
+  it('logs the PMCC legs it selected at DEBUG: the LEAPS, and the short only while one is open', async () => {
+    seedNoShortBackground(db)
+    const idle = makeSpyLogger()
+    await run({ db, now: valuedAt('2026-10-19'), logger: idle })
+    const legIds = db
+      .prepare(`SELECT id, leg_role FROM legs WHERE position_id = ? ORDER BY rowid`)
+      .all(PMCC_ID) as Array<{ id: string; leg_role: string }>
+    const leapsLegId = legIds.find((leg) => leg.leg_role === 'LEAPS_OPEN')!.id
+
+    expect(idle.debug).toHaveBeenCalledWith(
+      { positionId: PMCC_ID, leapsLegId, shortLegId: null },
+      'pmcc_alert_legs_selected'
+    )
+
+    sellNextShort(db)
+    const covered = makeSpyLogger()
+    await run({ db, now: valuedAt('2026-10-20'), logger: covered })
+    const shortLegId = (
+      db
+        .prepare(
+          `SELECT id FROM legs WHERE position_id = ? AND leg_role = 'SHORT_CALL_OPEN' ORDER BY rowid DESC`
+        )
+        .get(PMCC_ID) as { id: string }
+    ).id
+
+    expect(covered.debug).toHaveBeenCalledWith(
+      { positionId: PMCC_ID, leapsLegId, shortLegId },
+      'pmcc_alert_legs_selected'
     )
   })
 })

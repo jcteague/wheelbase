@@ -1,6 +1,7 @@
 // Service layer — alert evaluation orchestration. Loads evaluable positions —
 // wheel positions with an active short leg, and PMCCs with an open LEAPS; the
-// short-leg rules read the short, the LEAPS rule reads the LEAPS — runs the pure
+// short-leg rules read the short, the LEAPS rules (PMCC_LEAPS_ROLL_WINDOW,
+// NO_SHORT_OPEN) read the LEAPS — runs the pure
 // rule engine over each, and persists the resulting alert set atomically
 // (upsert open matches + resolve cleared conditions).
 // No Electron or broker imports here.
@@ -139,6 +140,10 @@ function loadPmccEvaluableRows({
       const open = pmccOpenLegs(legsByPosition.get(candidate.positionId) ?? [])
       if (open === null) return []
       const { long, short } = open
+      logger.debug(
+        { positionId: candidate.positionId, leapsLegId: long.id, shortLegId: short?.id ?? null },
+        'pmcc_alert_legs_selected'
+      )
       return [
         {
           ...candidate,
@@ -214,6 +219,7 @@ function toEvaluationInput({
 }: ToEvaluationInputParams): AlertEvaluationInput {
   return {
     positionId: row.positionId,
+    ticker: row.ticker,
     phase: row.phase,
     instrumentType: row.instrumentType,
     strike: row.strike,
