@@ -581,6 +581,19 @@ describe('listManagementQueue', () => {
     const db = makeTestDb()
     expect(listManagementQueue(db)).toEqual([])
   })
+
+  // [US-123] A closed position needs no action: its open alert leaves the queue at once,
+  // before the next evaluation resolves it.
+  it('lists the open alerts of active positions only', () => {
+    const db = makeTestDb()
+    const activeId = seedPositionWithTicker(db, 'AAPL')
+    const closedId = seedPositionWithTicker(db, 'XYZ')
+    upsertOpenAlert(db, EXPIRATION_MATCH, activeId, NOW)
+    upsertOpenAlert(db, EXPIRATION_MATCH, closedId, NOW)
+    db.prepare(`UPDATE positions SET status = 'CLOSED' WHERE id = ?`).run(closedId)
+
+    expect(listManagementQueue(db).map((item) => item.ticker)).toEqual(['AAPL'])
+  })
 })
 
 describe('listOpenAlerts', () => {

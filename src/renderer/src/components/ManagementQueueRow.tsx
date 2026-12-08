@@ -1,10 +1,12 @@
-import type { RuleCode } from '../../../main/core/alerts'
+import { RULE_LEG, type RuleLeg } from '../../../main/core/alerts'
 import { PhaseBadge } from './PhaseBadge'
 import { UrgencyPill } from './UrgencyPill'
 
-const PMCC_LEG_LABEL = { short: 'PMCC · short call', leaps: 'PMCC · LEAPS' } as const
-const pmccBadgeLabel = (ruleCode: RuleCode): string =>
-  PMCC_LEG_LABEL[ruleCode === 'PMCC_LEAPS_ROLL_WINDOW' ? 'leaps' : 'short']
+/** A PMCC row's badge names the leg its rule reads. */
+const PMCC_LEG_LABEL: Record<RuleLeg, string> = {
+  short: 'PMCC · short call',
+  leaps: 'PMCC · LEAPS'
+}
 
 export function ManagementQueueRow({
   item,
@@ -26,7 +28,7 @@ export function ManagementQueueRow({
       <PhaseBadge
         phase={item.phase}
         variant="short"
-        label={item.phase === 'PMCC_OPEN' ? pmccBadgeLabel(item.ruleCode) : undefined}
+        label={item.phase === 'PMCC_OPEN' ? PMCC_LEG_LABEL[RULE_LEG[item.ruleCode]] : undefined}
       />
       <span className="leading-relaxed text-wb-text-secondary">{item.summary}</span>
       <div className="flex justify-self-end gap-2">

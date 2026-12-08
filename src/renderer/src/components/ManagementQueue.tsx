@@ -33,7 +33,8 @@ export function ManagementQueue(): React.JSX.Element {
           <div className="px-7 py-7 text-center leading-relaxed text-wb-text-secondary">
             <p className="mb-2 text-wb-text-primary">No positions need attention right now</p>
             <p>
-              All active wheels are outside the management window and below their alert thresholds.
+              All active positions are outside the management window and below their alert
+              thresholds.
             </p>
           </div>
         )}

@@ -82,7 +82,8 @@ describe('ManagementQueueRow — PMCC', () => {
 
   it.each([
     { ruleCode: 'PMCC_ASSIGNMENT_RISK', label: 'PMCC · short call' },
-    { ruleCode: 'PMCC_LEAPS_ROLL_WINDOW', label: 'PMCC · LEAPS' }
+    { ruleCode: 'PMCC_LEAPS_ROLL_WINDOW', label: 'PMCC · LEAPS' },
+    { ruleCode: 'NO_SHORT_OPEN', label: 'PMCC · LEAPS' }
   ] as const)(
     'tints the $label badge and its dot in the PMCC phase colour, as on the positions list',
     ({ ruleCode, label }) => {
@@ -147,6 +148,34 @@ describe('ManagementQueueRow — PMCC', () => {
     expect(screen.getByText(summary)).toBeInTheDocument()
     expect(screen.queryByText('PMCC · short call')).not.toBeInTheDocument()
     expect(screen.queryByText('LEAPS + short call open')).not.toBeInTheDocument()
+  })
+
+  // [US-123] the no-short alert is about the idle LEAPS, so it names the long leg
+  it('a MED no-short row reads `PMCC · LEAPS` with its full summary, and Review position opens the position', async () => {
+    const user = userEvent.setup()
+    window.location.hash = ''
+    const summary = 'No short call open — the XYZ $80.00 LEAPS is uncovered.'
+    render(
+      <ManagementQueueRow
+        item={{
+          ...PMCC_ITEM,
+          alertId: 'pmcc-a4',
+          ruleCode: 'NO_SHORT_OPEN',
+          urgency: 'medium',
+          summary
+        }}
+        onDismissClick={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('XYZ')).toBeInTheDocument()
+    expect(screen.getByText('MED')).toBeInTheDocument()
+    expect(screen.getByText('PMCC · LEAPS')).toBeInTheDocument()
+    expect(screen.getByText(summary)).toBeInTheDocument()
+    expect(screen.queryByText('PMCC · short call')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Review position' }))
+    expect(window.location.hash).toBe('#/positions/pmcc-xyz')
   })
 
   it('a covered-call wheel row keeps its phase badge', () => {
