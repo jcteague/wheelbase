@@ -800,13 +800,15 @@ describe('US-108: PMCC position card', () => {
     expect(await activeOrder(page)).toEqual(['MSFT', 'XYZ', 'AAPL', 'NVDA'])
   })
 
-  it('the PMCC sorts by its nearest decision point (LEAPS-only 333 DTE)', async () => {
+  // [US-123] restated: an active PMCC with no open short call now sorts first (as DTE 0), not by
+  // its 333-DTE LEAPS.
+  it('a LEAPS-only PMCC (333-DTE LEAPS) sorts first, ahead of the wheels', async () => {
     const legs = { ...BACKGROUND_LEGS, leapsDte: 333 }
     const { page } = await start('sort-leaps-only', { legs, shortQuote: null })
     await seedLeapsOnlyPmcc(page, legs)
     await viewDashboard(page)
 
-    expect(await activeOrder(page)).toEqual(['MSFT', 'AAPL', 'XYZ', 'NVDA'])
+    expect(await activeOrder(page)).toEqual(['XYZ', 'MSFT', 'AAPL', 'NVDA'])
   })
 
   /** Positive control for the closed and neutral cards: the same PMCC, open, shows its signals. */

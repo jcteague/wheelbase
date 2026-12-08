@@ -1,6 +1,6 @@
 # Management Alerts
 
-<!-- generated:from us-50,us-51,us-52,us-53-54-55,us-56,us-59,us-62,us-70,us-106,us-107 -->
+<!-- generated:from us-50,us-51,us-52,us-53-54-55,us-56,us-59,us-62,us-70,us-106,us-107,us-123 -->
 
 ## Overview
 
@@ -95,9 +95,20 @@ call`). No schema or migration change. See
 [US-107](../features/us-107-pmcc-leaps-roll-window-alert.md) and
 [alert-rules-declare-their-leg](../architecture/02-adrs/alert-rules-declare-their-leg.md).
 
+US-123 adds `NO_SHORT_OPEN`, a second LEAPS-leg rule: a medium-urgency alert on every
+active PMCC whose LEAPS is open with no short call open (`No short call open — the XYZ
+$80.00 LEAPS is uncovered.`). It reads the recorded open legs through US-107's path, so
+it opens whatever emptied the short (expiry, buyback, assignment with the LEAPS kept)
+and resolves when a new short is sold or the PMCC closes. The rule→leg mapping moves
+from a per-rule field to the exported `RULE_LEG` table, which the queue badge now reads
+(`PMCC · LEAPS` for this row). The management queue lists only alerts of active
+positions, and every alert open and resolve is logged at INFO. The positions list
+orders such a PMCC as DTE 0 independently of the alert (see
+[US-123](../features/us-123-pmcc-no-short-call-alert.md)). No schema or migration change.
+
 <!-- /generated -->
 
-<!-- generated:from us-50,us-52,us-53-54-55,us-56,us-57-58,us-62,us-106,us-107 -->
+<!-- generated:from us-50,us-52,us-53-54-55,us-56,us-57-58,us-62,us-106,us-107,us-123 -->
 
 ## Built-in rules
 
@@ -106,8 +117,8 @@ market-data rules, the pre-fetched live prices, and for the earnings rule, the
 pre-fetched next-earnings date). Every rule declares that leg (US-107): all rules
 but one read the **short** leg — the active CSP/CC leg, or a PMCC's current short
 call (US-106) — so "any open short leg" below covers CSP, CC, and the PMCC short
-call. `PMCC_LEAPS_ROLL_WINDOW` alone reads the PMCC's **LEAPS**. A rule whose leg is
-not open on the position is inapplicable: no match and no skip.
+call. `PMCC_LEAPS_ROLL_WINDOW` and `NO_SHORT_OPEN` (US-123) read the PMCC's **LEAPS**.
+A rule whose leg is not open on the position is inapplicable: no match and no skip.
 
 | Rule code                | Urgency | Applies to                                  | Triggers when                                                                                                     | Summary template                                                                                                                                                                     | Quick action      |
 | ------------------------ | ------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -119,6 +130,7 @@ not open on the position is inapplicable: no match and no skip.
 | `COVERED_CALL_BREACH`    | medium  | CC only (`CC_OPEN`)                         | `price ≥ strike` (the short call is at/in the money)                                                              | `Stock is {pct}% above the ${strike} call strike — shares may be called away`                                                                                                        | `Review position` |
 | `PMCC_ASSIGNMENT_RISK`   | medium  | PMCC only (`PMCC_OPEN`), current short call | unrounded signed `(strike − price) / strike × 100 ≤ 2` (no upper bound)                                           | `Stock is {pct}% below the ${strike} short-call strike — approaching assignment` / `Stock is {pct}% above the ${strike} short-call strike — in the money, LEAPS would have to cover` | `Review position` |
 | `PMCC_LEAPS_ROLL_WINDOW` | medium  | PMCC only (`PMCC_OPEN`), the LEAPS          | `0 ≤ leapsDte ≤ 60`                                                                                               | `LEAPS expires {today\|in 1 day\|in {N} days} at ${strike} strike — review for roll or close`                                                                                        | `Review position` |
+| `NO_SHORT_OPEN`          | medium  | PMCC only (`PMCC_OPEN`), the LEAPS          | no short call open in the recorded legs (`instrumentType = null`)                                                 | `No short call open — the {ticker} ${strike} LEAPS is uncovered.`                                                                                                                    | `Review position` |
 
 `{strike}` is formatted to two decimals with a leading `$` via `decimal.js`
 (`new Decimal(strike).toFixed(2)`); `{pct}` is formatted to one decimal. The two
@@ -197,9 +209,21 @@ short open, and co-fires independently with the short-leg rules: on a PMCC with 
 2-DTE short and a 30-DTE LEAPS, a HIGH `EXPIRATION_IMMINENT` names the short's strike
 and a MED `PMCC_LEAPS_ROLL_WINDOW` names the LEAPS strike, each as its own row.
 
-**Leg applicability (US-107).** `RuleDefinition` carries a required
-`leg: 'short' | 'leaps'`, and `evaluatePosition` filters `RULES` through a
-`LEG_PRESENT` table before computing skips and matches:
+`NO_SHORT_OPEN` (US-123) tests `!LEG_PRESENT.short(input)`: the same "short present"
+definition that gates the short-leg rules, so it never fires together with them. It
+skips with `missing_strike` only when no short is open and `leapsStrike` is
+non-numeric, so a PMCC with a short open never gains a `NO_SHORT_OPEN` skip. Its
+summary names the ticker, the one field US-123 added to `AlertEvaluationInput`
+(`NoShortOpenInput = Pick<…, 'ticker' | 'leapsStrike'>`). A short whose expiration has
+passed without a recorded expiry, close or assignment still counts as open: no
+`NO_SHORT_OPEN`. On a PMCC with no short and a LEAPS inside 60 DTE, both LEAPS rules
+fire as separate MED rows.
+
+**Leg applicability (US-107, US-123).** Each rule code maps to the leg it reads in the
+exported, exhaustive `RULE_LEG: Readonly<Record<RuleCode, RuleLeg>>` (US-123 moved it
+there from a per-rule `leg` field, so the renderer can read it too), and
+`evaluatePosition` filters `RULES` through `LEG_PRESENT[RULE_LEG[rule.code]]` before
+computing skips and matches:
 
 ```text
 short present ⇔ instrumentType ≠ null      (always true for a wheel row; false on a LEAPS-only PMCC)
@@ -271,7 +295,7 @@ an e2e test for each direction.
 
 <!-- /generated -->
 
-<!-- generated:from us-50,us-59,us-106,us-107 -->
+<!-- generated:from us-50,us-59,us-106,us-107,us-123 -->
 
 ## Alert lifecycle
 
@@ -332,7 +356,14 @@ evaluating. Rolling the short to a strike outside the band resolves
 `PMCC_ASSIGNMENT_RISK`, and rolling the LEAPS past 60 DTE resolves
 `PMCC_LEAPS_ROLL_WINDOW`, on the next run. Inapplicable differs from skipped: an
 unreadable LEAPS expiration skips with `missing_leaps_dte`, so that alert keeps its
-previous summary.
+previous summary. The same moment the short-leg rows resolve, `NO_SHORT_OPEN` opens
+(US-123); selling a new short resolves it, and a sale clears a dismissed one, so the
+next uncovered stretch fires again (a sale and its expiry recorded with no run in
+between leave the dismissal in place, the existing US-59 behaviour).
+
+`upsertOpenAlert` logs INFO `alert_opened` `{ positionId, ruleCode, urgency, alertId }`
+when it inserts a row, and `resolveStaleRows` logs INFO `alert_resolved`
+`{ alertId, positionId, ruleCode, from }` for each row it resolves (US-123).
 
 A position whose selection or evaluation **fails** this run is _held_: its state is
 unknown, not confirmed closed. The service collects such ids in `heldPositionIds` —
@@ -782,6 +813,9 @@ their log events:
   A per-rule null check (five copies) and a new LEAPS-only phase were rejected.
 - **Driven by:** [us-107](../features/us-107-pmcc-leaps-roll-window-alert.md) ·
   [alert-rules-declare-their-leg](../architecture/02-adrs/alert-rules-declare-their-leg.md)
+- **Amended by US-123:** the per-rule `leg` field became the exported
+  `RULE_LEG: Readonly<Record<RuleCode, RuleLeg>>`, which keeps the compile-time guarantee
+  and lets the queue badge read the registry's own table.
 
 ### `PMCC_LEAPS_ROLL_WINDOW` reads separate LEAPS inputs over a fixed 0–60 window
 
@@ -819,6 +853,28 @@ their log events:
 - **Driven by:** [us-107](../features/us-107-pmcc-leaps-roll-window-alert.md) ·
   [management-queue-read-path](../architecture/02-adrs/management-queue-read-path.md)
 
+### `NO_SHORT_OPEN` is a LEAPS-leg rule whose test is "the short leg is absent"
+
+- **Decision:** One medium-urgency registry entry on the `leaps` leg, testing
+  `!LEG_PRESENT.short(input)` over the recorded open legs; summary
+  `No short call open — the {ticker} {strike} LEAPS is uncovered.`; `ticker` added to
+  the engine input; an expired-but-unrecorded short still counts as open.
+- **Why:** The predicate is on open legs, not on the event that emptied them, and one
+  definition of "short absent" makes it mutually exclusive with the short-leg rules. A
+  third leg kind, a `hasShortOpen` field, and a short-DTE < 0 gate were rejected.
+- **Driven by:** [us-123](../features/us-123-pmcc-no-short-call-alert.md)
+
+### The management queue lists only alerts of active positions
+
+- **Decision:** `listManagementQueue` filters `p.status = 'ACTIVE'`. The rows of a
+  closed position are still resolved by the next evaluation run.
+- **Why:** A close (US-120, call-away, CSP/CC close, US-111 closing settlement) does
+  not resolve alerts, and the job parks while the market is closed, so a closed
+  position's row could linger overnight. One read-path predicate covers every close
+  path for every strategy.
+- **Driven by:** [us-123](../features/us-123-pmcc-no-short-call-alert.md) ·
+  [management-queue-read-path](../architecture/02-adrs/management-queue-read-path.md)
+
 <!-- /generated -->
 
 <!-- generated:from us-50,us-59 -->
@@ -837,13 +893,14 @@ column (nullable, set once, never cleared) and a second partial unique index,
 
 <!-- /generated -->
 
-<!-- generated:from us-51,us-106,us-107 -->
+<!-- generated:from us-51,us-106,us-107,us-123 -->
 
 ## Management-queue read path
 
 `listManagementQueue(db)` (`src/main/services/alerts.ts`) is the display-side
 read over the US-50 store. It joins each open `alerts` row to its `positions` row
-to add `ticker` and the current `phase`, orders by urgency tier
+to add `ticker` and the current `phase`, keeps only rows whose position is `ACTIVE`
+(US-123), orders by urgency tier
 (high → medium → low) then `triggered_at` ASC, and maps the result into a
 `ManagementQueueItem[]` (defined in `src/main/schemas.ts`). It is exposed over the
 `alerts:list` IPC channel (`src/main/ipc/alerts.ts`) and read in the renderer via
@@ -865,16 +922,17 @@ one field the renderer could not do without: `ruleCode`, selected as `a.rule_cod
 and typed as the core `RuleCode` union (additive; ordering unchanged). On the
 renderer, `ManagementQueueRow` (`src/renderer/src/components/ManagementQueueRow.tsx`)
 passes a `label` to `PhaseBadge` when `phase === 'PMCC_OPEN'` — `PMCC · LEAPS` for a
-`PMCC_LEAPS_ROLL_WINDOW` row, `PMCC · short call` for every other PMCC row — keeping
+LEAPS-leg row (`PMCC_LEAPS_ROLL_WINDOW`, `NO_SHORT_OPEN`), `PMCC · short call` for every
+other PMCC row, read from `RULE_LEG` since US-123 — keeping
 the PMCC phase colour and the 150px badge column; wheel rows show the phase label.
-The component imports `RuleCode` as a type only. The preload global
+The component imports `RULE_LEG` from `src/main/core/alerts.ts` (US-123). The preload global
 `ManagementQueueItem` (`src/preload/index.d.ts`) is an alias of the schema type
 (US-106), so `phase` is typed as `WheelPhase` and `ruleCode` as `RuleCode` with no
 preload edit, and the PMCC branch is type-checked.
 
 <!-- /generated -->
 
-<!-- generated:from us-50,us-51,us-52,us-53-54-55,us-56,us-57-58,us-59,us-62,us-70,us-106,us-107 -->
+<!-- generated:from us-50,us-51,us-52,us-53-54-55,us-56,us-57-58,us-59,us-62,us-70,us-106,us-107,us-123 -->
 
 ## Driven by
 
@@ -889,6 +947,7 @@ preload edit, and the PMCC branch is type-checked.
 - [US-70 — Earnings-in-window warning](../features/us-70-earnings-in-window-warning.md)
 - [US-106 — PMCC assignment-risk alert](../features/us-106-pmcc-assignment-risk-alert.md)
 - [US-107 — PMCC LEAPS roll-window alert](../features/us-107-pmcc-leaps-roll-window-alert.md)
+- [US-123 — Flag a PMCC with no open short call](../features/us-123-pmcc-no-short-call-alert.md)
 
 <!-- /generated -->
 

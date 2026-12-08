@@ -2,7 +2,7 @@
 
 Each ADR captures one architectural choice that emerged from a plan/story. Decisions are grouped below by theme; many ADRs are referenced by multiple feature pages.
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-12,us-12-refactor,us-31,us-32,us-33,us-34,us-35,us-37,us-44,us-50,us-51,us-53-54-55,us-57-58,us-97,us-98,us-99,us-101,us-121,us-103,us-106,us-107,us-18,missing-ac,us-120,us-118 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-12,us-12-refactor,us-31,us-32,us-33,us-34,us-35,us-37,us-44,us-50,us-51,us-53-54-55,us-57-58,us-97,us-98,us-99,us-101,us-121,us-103,us-106,us-107,us-18,missing-ac,us-120,us-118,us-123 -->
 
 ## Engine & architecture
 
@@ -153,12 +153,12 @@ Each ADR captures one architectural choice that emerged from a plan/story. Decis
 - [alert-resolution-global](./alert-resolution-global.md) — Every open alert neither re-matched nor skipped for missing data this run resolves, including alerts for now-unevaluable (closed) positions.
 - [alerts-partial-unique-open](./alerts-partial-unique-open.md) — Partial unique index `(position_id, rule_code) WHERE status='open'` allows one open alert per pair plus historical resolved rows.
 - [shared-dte-helper](./shared-dte-helper.md) — `computeDte` extracted into a pure `src/main/core/dte.ts` shared by the positions list and the alert engine.
-- [management-queue-read-path](./management-queue-read-path.md) — `listManagementQueue` joins open alerts to positions and sorts by urgency tier then `triggered_at`; dedicated `ManagementQueueItem` view-model leaves `listOpenAlerts` untouched.
+- [management-queue-read-path](./management-queue-read-path.md) — `listManagementQueue` joins open alerts to positions and sorts by urgency tier then `triggered_at`; dedicated `ManagementQueueItem` view-model leaves `listOpenAlerts` untouched; US-123 limits it to alerts of active positions.
 - [wheel-card-strip-mirrors-management-queue](./wheel-card-strip-mirrors-management-queue.md) — A wheel card's action strip mirrors its open queue rows (summary verbatim, dismissals free) via `ruleCode` on `ManagementQueueItem` and a `RuleCode`-keyed lane registry (lanes 0/3 reserved for US-108); `STRIKE_PROXIMITY` tone comes from the live quote, so it can briefly disagree with the last-evaluated summary near the strike (US-18).
 - [alert-evaluation-failure-isolation](./alert-evaluation-failure-isolation.md) — Batch evaluation isolates per-item failures and degrades boundary I/O (market-data prefetch, symbol building) to empty + log, never aborting the run; callers guard throwing pure helpers.
 - [configurable-alert-thresholds](./configurable-alert-thresholds.md) — Shared override→global-default→constant resolution precedence for both alert thresholds.
 - [pmcc-alerts-select-current-short-by-ledger-replay](./pmcc-alerts-select-current-short-by-ledger-replay.md) — PMCC rows are selected by replaying legs with `currentShortCallLeg`, not by broadening the wheel active-leg SQL; a replay failure keeps the alerts open rather than resolving them; the generic short-leg rules evaluate the short call, never the LEAPS; closure comes only from the ledger (US-106). Amended by US-107: a PMCC is selected whenever its LEAPS is open, via `pmccOpenLegs`, with nullable short-leg fields.
-- [alert-rules-declare-their-leg](./alert-rules-declare-their-leg.md) — Every registry rule declares the leg it reads (`short` / `leaps`); a rule whose leg is absent is inapplicable — neither a match nor a skip — so its stale alert resolves instead of being held open by the keep-open set; LEAPS presence is keyed on `PMCC_OPEN` so an unreadable LEAPS expiration still skips (US-107).
+- [alert-rules-declare-their-leg](./alert-rules-declare-their-leg.md) — Every registry rule declares the leg it reads (`short` / `leaps`); a rule whose leg is absent is inapplicable — neither a match nor a skip — so its stale alert resolves instead of being held open by the keep-open set; LEAPS presence is keyed on `PMCC_OPEN` so an unreadable LEAPS expiration still skips (US-107); US-123 moves the mapping into the exported `RULE_LEG` table, which the queue badge reads.
 
 ## Testing seams (e2e)
 

@@ -1,12 +1,24 @@
 # ADR: Management queue read path (`listManagementQueue`)
 
-<!-- generated:from us-51 -->
+<!-- generated:from us-51,us-123 -->
 
 ## Decision
 
 The dashboard management queue reads through a dedicated service function `listManagementQueue(db)` in `src/main/services/alerts.ts`, separate from the US-50 `listOpenAlerts` primitive. It JOINs open `alerts` to `positions` to attach the position's `ticker` and current `phase`, and returns rows already sorted with `ORDER BY CASE urgency WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, triggered_at ASC` — urgency tier first (high → medium → low), then oldest-triggered first within a tier.
 
 It returns a purpose-built `ManagementQueueItem` view-model (`alertId`, `positionId`, `ticker`, `phase`, `urgency`, `summary`, `quickAction`, `triggeredAt`), not the raw `AlertRecord`. The view-model deliberately omits `AlertRecord` audit fields (`lastEvaluatedAt`, `resolvedAt`, `createdAt`, `updatedAt`, `status`) and adds the `ticker`/`phase` the queue needs; `alertId` is carried as a stable React key. `listOpenAlerts` is left untouched.
+
+### Amendment (US-123): active positions only
+
+`listManagementQueue` lists only alerts whose position is `ACTIVE`
+(`WHERE a.status = 'open' AND p.status = 'ACTIVE'`). A close (US-120 PMCC close, wheel
+call-away, CSP/CC close, US-111 closing settlement) resolves no alerts by itself, and the
+evaluation job parks while the market is closed, so without the filter a closed
+position's row could stay in the queue until the next run. The rows themselves are still
+resolved by that run. The filter applies to every strategy. Resolving alerts inside each
+close transaction, or running an evaluation after a close, were rejected: the first must
+be remembered on every future close path, the second puts a market-data fetch on a write
+path.
 
 ## Why
 
@@ -22,6 +34,7 @@ The queue UI needs `ticker` and the live `phase` badge, neither of which lives o
 ## Source
 
 - `plans/us-51/research.md`, `plans/us-51/data-model.md`
+- `plans/us-123/research.md` (ADR 7), `plans/us-123/contracts/alerts-list.md`
 - Feature page: `../../features/us-51-management-queue-dashboard.md`
 - Domain page: `../../domain/alerts.md`
 <!-- /generated -->
