@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CreatePositionResponse, WheelListItem } from '../api/positions'
 import { insertPositionListItem, toWheelListItem } from './position-list-items'
 import { legRecord, positionRecord, snapshotRecord } from '../test-fixtures/position-records'
-import { XYZ_BACKGROUND } from '../test-fixtures/wheel-cards'
+import { XYZ_BACKGROUND, XYZ_LEAPS_ONLY } from '../test-fixtures/wheel-cards'
 
 const NOW = new Date(2026, 8, 14, 10, 0)
 
@@ -83,6 +83,17 @@ describe('insertPositionListItem', () => {
       XYZ_BACKGROUND.id,
       'z',
       'n'
+    ])
+  })
+
+  // [US-123] A new wheel lands after an active PMCC with no short call open, which sorts as DTE 0
+  it('inserts a 7 DTE wheel after an active LEAPS-only PMCC (333 DTE LEAPS, sorted as 0)', () => {
+    const cached = [XYZ_LEAPS_ONLY, row('z', 40)]
+
+    expect(insertPositionListItem(cached, row('w', 7)).map((i) => i.id)).toEqual([
+      XYZ_LEAPS_ONLY.id,
+      'w',
+      'z'
     ])
   })
 })

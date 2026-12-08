@@ -693,6 +693,59 @@ describe('listPositions — PMCC open legs (US-105)', () => {
   })
 })
 
+// [US-123] An active PMCC with no short call open sorts as DTE 0; its row still shows the LEAPS
+describe('listPositions — PMCC with no open short call sorts first (US-123)', () => {
+  beforeEach(pinPmccClock)
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  function seedIdleXyz(db: Database.Database): string {
+    const { position } = createPmccPosition(db, makePmccPayload())
+    recordPmccLegEvent(db, position.id, pmccFixtures(position.id).EXPIRE_1, 'PMCC_SHORT_EXPIRED')
+    return position.id
+  }
+
+  function seedNeighbours(db: Database.Database): void {
+    createPosition(db, {
+      ...VALID_PAYLOAD,
+      ticker: 'MSFT',
+      expiration: '2026-09-24',
+      fillDate: '2026-09-14'
+    })
+    const xyz = makePmccPayload()
+    createPmccPosition(db, {
+      ...xyz,
+      ticker: 'ABC',
+      long: { ...xyz.long, underlying: 'ABC' },
+      short: { ...xyz.short, underlying: 'ABC' }
+    })
+  }
+
+  it('lists the idle PMCC ahead of a 10 DTE wheel and a PMCC whose short is at 32 DTE, still showing its LEAPS DTE', () => {
+    const db = makeTestDb()
+    seedNeighbours(db)
+    const xyzId = seedIdleXyz(db)
+
+    const items = listPositions(db)
+
+    expect(items.map((item) => item.ticker)).toEqual(['XYZ', 'MSFT', 'ABC'])
+    const xyz = items.find((item) => item.id === xyzId)
+    expect(xyz?.pmcc?.legs.map((leg) => [leg.side, leg.dte])).toEqual([['LONG', 368]])
+  })
+
+  it('does not lift a closed PMCC: it keeps its LEAPS DTE, after the dated rows', () => {
+    const db = makeTestDb()
+    seedNeighbours(db)
+    const xyzId = seedIdleXyz(db)
+    db.prepare(`UPDATE positions SET status = 'CLOSED' WHERE id = ?`).run(xyzId)
+
+    expect(listPositions(db).map((item) => item.ticker)).toEqual(['MSFT', 'ABC', 'XYZ'])
+  })
+})
+
 // ---------------------------------------------------------------------------
 // US-108 — the PMCC card's list shape: legs, ledger figures, earnings, management window
 // ---------------------------------------------------------------------------
@@ -987,7 +1040,8 @@ describe('listPositions — PMCC card shape (US-108)', () => {
     expect(listPositions(db).map((i) => i.ticker)).toEqual(['MSFT', 'XYZ', 'AAPL'])
   })
 
-  it('sorts a LEAPS-only PMCC by its 315-DTE LEAPS after AAPL and before shares held', () => {
+  // [US-123] restated: an active LEAPS-only PMCC sorts as DTE 0, no longer by its LEAPS DTE
+  it('sorts an active LEAPS-only PMCC (315-DTE LEAPS) first, ahead of the wheels and shares held', () => {
     const db = makeTestDb()
     const nvda = createPosition(db, {
       ...VALID_PAYLOAD,
@@ -1003,7 +1057,7 @@ describe('listPositions — PMCC card shape (US-108)', () => {
     wheel(db, 'AAPL', '2026-12-06')
     wheel(db, 'MSFT', '2026-11-16')
 
-    expect(listPositions(db).map((i) => i.ticker)).toEqual(['MSFT', 'AAPL', 'XYZ', 'NVDA'])
+    expect(listPositions(db).map((i) => i.ticker)).toEqual(['XYZ', 'MSFT', 'AAPL', 'NVDA'])
   })
 })
 
