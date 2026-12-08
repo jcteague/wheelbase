@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   earningsProximitySummary,
   evaluatePosition,
@@ -10,14 +10,16 @@ import {
   isNumeric,
   isPmccAssignmentRisk,
   managementWindowSummary,
-  percentBelowStrike
+  percentBelowStrike,
+  RULE_LEG
 } from './alerts'
-import type { AlertEvaluationInput, AlertMatch, RuleCode, SkippedRule } from './alerts'
+import type { AlertEvaluationInput, AlertMatch, RuleCode, RuleLeg, SkippedRule } from './alerts'
 import { WheelPhase } from './types'
 
 function makeInput(overrides: Partial<AlertEvaluationInput> = {}): AlertEvaluationInput {
   return {
     positionId: 'pos-1',
+    ticker: 'XYZ',
     phase: 'CSP_OPEN',
     instrumentType: 'PUT',
     strike: '180.0000',
@@ -953,13 +955,19 @@ describe('evaluatePosition — leg applicability (US-107)', () => {
       ...overrides
     })
 
-  it('evaluates only the LEAPS rule when the PMCC has no short call: one LEAPS match, no skips', () => {
+  it('evaluates only the LEAPS-leg rules when the PMCC has no short call: the LEAPS window and NO_SHORT_OPEN, no skips', () => {
     expect(evaluatePosition(leapsOnlyInput())).toEqual({
       matches: [
         {
           ruleCode: 'PMCC_LEAPS_ROLL_WINDOW',
           urgency: 'medium',
           summary: 'LEAPS expires in 2 days at $80.00 strike — review for roll or close',
+          quickAction: 'Review position'
+        },
+        {
+          ruleCode: 'NO_SHORT_OPEN',
+          urgency: 'medium',
+          summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.',
           quickAction: 'Review position'
         }
       ],
@@ -987,6 +995,168 @@ describe('evaluatePosition — leg applicability (US-107)', () => {
       { ruleCode: 'MANAGEMENT_WINDOW', reason: 'missing_dte' },
       { ruleCode: 'EARNINGS_PROXIMITY', reason: 'missing_dte' }
     ])
+  })
+})
+
+// [US-123] RULE_LEG is the one statement of the leg each rule reads
+describe('RULE_LEG', () => {
+  it.each([
+    ['PMCC_LEAPS_ROLL_WINDOW', 'leaps'],
+    ['NO_SHORT_OPEN', 'leaps'],
+    ['EXPIRATION_IMMINENT', 'short'],
+    ['MANAGEMENT_WINDOW', 'short'],
+    ['PROFIT_TARGET', 'short'],
+    ['STRIKE_PROXIMITY', 'short'],
+    ['EARNINGS_PROXIMITY', 'short'],
+    ['COVERED_CALL_BREACH', 'short'],
+    ['PMCC_ASSIGNMENT_RISK', 'short']
+  ] as const)('%s reads the %s leg', (code, leg) => {
+    expect(RULE_LEG[code]).toBe(leg)
+  })
+
+  it('is exhaustive over RuleCode', () => {
+    expectTypeOf(RULE_LEG).toMatchTypeOf<Readonly<Record<RuleCode, RuleLeg>>>()
+    // @ts-expect-error — a table missing a rule code is not a Record<RuleCode, RuleLeg>
+    const missing: Record<RuleCode, RuleLeg> = {
+      EXPIRATION_IMMINENT: 'short',
+      MANAGEMENT_WINDOW: 'short',
+      PROFIT_TARGET: 'short',
+      STRIKE_PROXIMITY: 'short',
+      EARNINGS_PROXIMITY: 'short',
+      COVERED_CALL_BREACH: 'short',
+      PMCC_ASSIGNMENT_RISK: 'short',
+      NO_SHORT_OPEN: 'leaps'
+    }
+    expect(Object.keys(missing)).not.toContain('PMCC_LEAPS_ROLL_WINDOW')
+  })
+})
+
+// [US-123] Flag a PMCC with no open short call
+describe('evaluatePosition — NO_SHORT_OPEN (US-123)', () => {
+  // XYZ PMCC after its last short call expired: only the $80 LEAPS remains.
+  const noShortInput = (overrides: Partial<AlertEvaluationInput> = {}): AlertEvaluationInput =>
+    makeInput({
+      phase: 'PMCC_OPEN',
+      instrumentType: null,
+      strike: null,
+      dte: null,
+      expiration: null,
+      entryPremiumPerContract: null,
+      contracts: null,
+      currentOptionMid: null,
+      currentUnderlyingPrice: '100.00',
+      leapsDte: 287,
+      leapsStrike: '80.0000',
+      ...overrides
+    })
+
+  const noShortMatches = (input: AlertEvaluationInput): AlertMatch[] =>
+    evaluatePosition(input).matches.filter((m) => m.ruleCode === 'NO_SHORT_OPEN')
+
+  const noShortSkips = (input: AlertEvaluationInput): SkippedRule[] =>
+    evaluatePosition(input).skipped.filter((s) => s.ruleCode === 'NO_SHORT_OPEN')
+
+  it('matches a LEAPS-only PMCC once, medium urgency, with the story summary and no skips', () => {
+    expect(evaluatePosition(noShortInput())).toEqual({
+      matches: [
+        {
+          ruleCode: 'NO_SHORT_OPEN',
+          urgency: 'medium',
+          summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.',
+          quickAction: 'Review position'
+        }
+      ],
+      skipped: []
+    })
+  })
+
+  it('names the ticker the input carries', () => {
+    expect(noShortMatches(noShortInput({ ticker: 'ABC', leapsStrike: '42.5000' }))).toEqual([
+      {
+        ruleCode: 'NO_SHORT_OPEN',
+        urgency: 'medium',
+        summary: 'No short call open — the ABC $42.50 LEAPS is uncovered.',
+        quickAction: 'Review position'
+      }
+    ])
+  })
+
+  it('does not read the LEAPS DTE: an unknown DTE still matches, and only the LEAPS window skips', () => {
+    const { matches, skipped } = evaluatePosition(noShortInput({ leapsDte: null }))
+    expect(matches).toEqual([
+      {
+        ruleCode: 'NO_SHORT_OPEN',
+        urgency: 'medium',
+        summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.',
+        quickAction: 'Review position'
+      }
+    ])
+    expect(skipped).toEqual([{ ruleCode: 'PMCC_LEAPS_ROLL_WINDOW', reason: 'missing_leaps_dte' }])
+  })
+
+  it.each([null, 'abc'])(
+    'skips with missing_strike (no $0.00 summary) when the LEAPS strike is %s',
+    (leapsStrike) => {
+      const input = noShortInput({ leapsStrike })
+      expect(noShortSkips(input)).toEqual([{ ruleCode: 'NO_SHORT_OPEN', reason: 'missing_strike' }])
+      expect(noShortMatches(input)).toEqual([])
+      expect(evaluatePosition(input).matches.some((m) => m.summary.includes('$0.00'))).toBe(false)
+    }
+  )
+
+  it.each(['80.0000', null])(
+    'neither matches nor skips while a short call is open (LEAPS strike %s)',
+    (leapsStrike) => {
+      const input = noShortInput({
+        instrumentType: 'CALL',
+        strike: '112.0000',
+        dte: 30,
+        expiration: '2026-11-20',
+        leapsStrike
+      })
+      expect(noShortMatches(input)).toEqual([])
+      expect(noShortSkips(input)).toEqual([])
+    }
+  )
+
+  it('neither matches nor skips while an expired short is still recorded as open', () => {
+    const input = noShortInput({ instrumentType: 'CALL', strike: '112.0000', dte: -3 })
+    expect(noShortMatches(input)).toEqual([])
+    expect(noShortSkips(input)).toEqual([])
+  })
+
+  it.each([
+    ['CSP_OPEN', 'PUT'],
+    ['CC_OPEN', 'CALL'],
+    ['CC_OPEN', null],
+    ['HOLDING_SHARES', null]
+  ] as const)(
+    'neither matches nor skips for a wheel in %s (instrument %s), even with LEAPS fields',
+    (phase, instrumentType) => {
+      const input = makeInput({ phase, instrumentType, leapsDte: 287, leapsStrike: '80.0000' })
+      expect(noShortMatches(input)).toEqual([])
+      expect(noShortSkips(input)).toEqual([])
+    }
+  )
+
+  it('co-fires with the LEAPS roll window, in registry order', () => {
+    expect(evaluatePosition(noShortInput({ leapsDte: 30 }))).toEqual({
+      matches: [
+        {
+          ruleCode: 'PMCC_LEAPS_ROLL_WINDOW',
+          urgency: 'medium',
+          summary: 'LEAPS expires in 30 days at $80.00 strike — review for roll or close',
+          quickAction: 'Review position'
+        },
+        {
+          ruleCode: 'NO_SHORT_OPEN',
+          urgency: 'medium',
+          summary: 'No short call open — the XYZ $80.00 LEAPS is uncovered.',
+          quickAction: 'Review position'
+        }
+      ],
+      skipped: []
+    })
   })
 })
 

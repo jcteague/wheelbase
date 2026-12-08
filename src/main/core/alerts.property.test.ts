@@ -1,11 +1,17 @@
 // Property tests: [US-106] the PMCC short-call assignment-risk rule — a floor 2% below the
 // short-call strike with no ceiling, gated to PMCC_OPEN — and [US-107] the PMCC LEAPS
 // roll-window rule, which reads the LEAPS leg only, and [US-107] leg applicability: a PMCC
-// with no short call evaluates no short-leg rule.
+// with no short call evaluates no short-leg rule, and [US-123] NO_SHORT_OPEN, which matches
+// exactly when a PMCC holds its LEAPS with no short call open.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import Decimal from 'decimal.js'
-import { evaluatePosition, type AlertEvaluationInput, type PositionEvaluation } from './alerts'
+import {
+  evaluatePosition,
+  RULE_LEG,
+  type AlertEvaluationInput,
+  type PositionEvaluation
+} from './alerts'
 import { WheelPhase } from './types'
 import { contracts, nonNegativeMoney, positiveMoney } from './test-fixtures/arbitraries'
 
@@ -29,6 +35,7 @@ const input = ({
   leapsStrike = null
 }: RuleCase): AlertEvaluationInput => ({
   positionId: 'pos-1',
+  ticker: 'XYZ',
   phase,
   instrumentType: 'CALL',
   strike,
@@ -105,12 +112,12 @@ const LEAPS_RULE = 'PMCC_LEAPS_ROLL_WINDOW'
  *  are exercised on every run rather than by luck. */
 const leapsDteArb = fc.oneof(fc.integer({ min: -400, max: 800 }), fc.integer({ min: -5, max: 65 }))
 
-/** Every match and skip except the LEAPS rule's own. */
+/** Every match and skip of a rule that reads the short leg. */
 const shortLeg = (ruleCase: RuleCase): PositionEvaluation => {
   const { matches, skipped } = evaluatePosition(input(ruleCase))
   return {
-    matches: matches.filter((m) => m.ruleCode !== LEAPS_RULE),
-    skipped: skipped.filter((s) => s.ruleCode !== LEAPS_RULE)
+    matches: matches.filter((m) => RULE_LEG[m.ruleCode] === 'short'),
+    skipped: skipped.filter((s) => RULE_LEG[s.ruleCode] === 'short')
   }
 }
 
@@ -176,7 +183,7 @@ const shortLegFields = fc.record({
 })
 
 describe('leg applicability — properties', () => {
-  it('evaluates no rule but PMCC_LEAPS_ROLL_WINDOW on a PMCC with no short call, whatever the short-leg fields hold', () => {
+  it('evaluates no rule but the LEAPS-leg rules on a PMCC with no short call, whatever the short-leg fields hold', () => {
     fc.assert(
       fc.property(
         shortLegFields,
@@ -189,9 +196,82 @@ describe('leg applicability — properties', () => {
             instrumentType: null
           })
           const codes = [...matches, ...skipped].map((r) => r.ruleCode)
-          expect(codes.filter((code) => code !== LEAPS_RULE)).toEqual([])
+          expect(codes.filter((code) => RULE_LEG[code] !== 'leaps')).toEqual([])
         }
       )
+    )
+  })
+})
+
+const NO_SHORT_RULE = 'NO_SHORT_OPEN'
+
+/** A LEAPS strike: a positive money string, or a value the rule must not print. */
+const leapsStrikeArb = fc.oneof(
+  positiveMoney(1000),
+  fc.constantFrom<string | null>(null, '', 'abc', 'NaN')
+)
+
+/** Any engine input: every phase, the short leg present or absent, any LEAPS fields. */
+const anyInput = fc
+  .record({
+    phase: fc.constantFrom(...WheelPhase.options),
+    instrumentType: fc.option(fc.constantFrom<'PUT' | 'CALL'>('PUT', 'CALL'), { nil: null }),
+    shortFields: shortLegFields,
+    leapsDte: fc.option(leapsDteArb, { nil: null }),
+    leapsStrike: leapsStrikeArb
+  })
+  .map(
+    ({ phase, instrumentType, shortFields, leapsDte, leapsStrike }): AlertEvaluationInput => ({
+      ...input({ strike: '110.0000', price: null, phase }),
+      ...shortFields,
+      instrumentType,
+      leapsDte,
+      leapsStrike
+    })
+  )
+
+/** Independent of the engine's numeric guard: a plain decimal string above zero. */
+const isPositiveMoney = (value: string | null): boolean =>
+  value !== null && /^\d+(\.\d+)?$/.test(value) && new Decimal(value).gt(0)
+
+describe('NO_SHORT_OPEN — properties', () => {
+  it('matches exactly when a PMCC holds its LEAPS with no short call open and a printable strike', () => {
+    fc.assert(
+      fc.property(anyInput, (engineInput) => {
+        const oracle =
+          engineInput.phase === 'PMCC_OPEN' &&
+          engineInput.instrumentType === null &&
+          isPositiveMoney(engineInput.leapsStrike)
+        const { matches } = evaluatePosition(engineInput)
+        expect(matches.some((m) => m.ruleCode === NO_SHORT_RULE)).toBe(oracle)
+      })
+    )
+  })
+
+  it('never appears beside a short-leg match or skip', () => {
+    fc.assert(
+      fc.property(anyInput, (engineInput) => {
+        const { matches, skipped } = evaluatePosition(engineInput)
+        const codes = [...matches, ...skipped].map((r) => r.ruleCode)
+        if (codes.includes(NO_SHORT_RULE)) {
+          expect(codes.filter((code) => RULE_LEG[code] === 'short')).toEqual([])
+        }
+      })
+    )
+  })
+
+  it('names the ticker and the LEAPS strike to 2 dp on every LEAPS-only PMCC', () => {
+    fc.assert(
+      fc.property(shortLegFields, positiveMoney(1000), (shortFields, leapsStrike) => {
+        const { matches } = evaluatePosition({
+          ...input({ strike: '110.0000', price: null, leapsStrike }),
+          ...shortFields,
+          instrumentType: null
+        })
+        expect(matches.find((m) => m.ruleCode === NO_SHORT_RULE)?.summary).toBe(
+          `No short call open — the XYZ $${new Decimal(leapsStrike).toFixed(2)} LEAPS is uncovered.`
+        )
+      })
     )
   })
 })
