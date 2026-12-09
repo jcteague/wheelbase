@@ -5,14 +5,14 @@ reads choose and in what order**. Decisions and their reasons are in `research.m
 
 ## 1. Entity: `cost_basis_snapshots` (unchanged)
 
-| Column                    | Type        | Role in ordering after US-126                                                                                                                             |
-| ------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rowid` (implicit)        | INTEGER     | **Recording order.** Strictly increasing per insert (`max + 1`), never ties. Picks the current row; breaks ties within a trade date in history             |
-| `id`                      | TEXT PK     | none                                                                                                                                                      |
-| `position_id`             | TEXT FK     | filter; leading column of `idx_snapshots_position_at`                                                                                                     |
-| `snapshot_at`             | TEXT        | **Unchanged content**: `makeSnapshotAt(eventDate)` = trade date + local wall-clock time + literal `Z`. Its date part (`substr(snapshot_at, 1, 10)`) orders history across days; its time part orders nothing |
-| `created_at`              | TEXT (ISO)  | none (can tie; see `research.md`)                                                                                                                         |
-| `basis_per_share`, `total_premium_collected`, `final_pnl`, `trigger_event` | TEXT | unchanged; returned as before                                                                                     |
+| Column                                                                     | Type       | Role in ordering after US-126                                                                                                                                                                                |
+| -------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rowid` (implicit)                                                         | INTEGER    | **Recording order.** Strictly increasing per insert (`max + 1`), never ties. Picks the current row; breaks ties within a trade date in history                                                               |
+| `id`                                                                       | TEXT PK    | none                                                                                                                                                                                                         |
+| `position_id`                                                              | TEXT FK    | filter; leading column of `idx_snapshots_position_at`                                                                                                                                                        |
+| `snapshot_at`                                                              | TEXT       | **Unchanged content**: `makeSnapshotAt(eventDate)` = trade date + local wall-clock time + literal `Z`. Its date part (`substr(snapshot_at, 1, 10)`) orders history across days; its time part orders nothing |
+| `created_at`                                                               | TEXT (ISO) | none (can tie; see `research.md`)                                                                                                                                                                            |
+| `basis_per_share`, `total_premium_collected`, `final_pnl`, `trigger_event` | TEXT       | unchanged; returned as before                                                                                                                                                                                |
 
 Index `idx_snapshots_position_at (position_id, snapshot_at DESC)` stays; no migration.
 
@@ -41,38 +41,38 @@ export function latestSnapshotSubquery(): string {
 export const SNAPSHOT_HISTORY_ORDER = 'ORDER BY substr(snapshot_at, 1, 10) ASC, rowid ASC'
 ```
 
-| Read                                   | Query                                                                     | Before                                           | After                                       |
-| -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------- |
-| `GetPositionResult.costBasisSnapshot`  | `GET_QUERY` → `LEFT JOIN cost_basis_snapshots cbs ON cbs.id = (${latestSnapshotSubquery()})` | `snapshot_at DESC, rowid DESC`                   | `rowid DESC`                                |
-| `PositionListItem.effectiveCostBasis`, `.premiumCollected` (and `readPmccListItem`) | `LIST_QUERY` → same subquery                                | `snapshot_at DESC, rowid DESC`                   | `rowid DESC`                                |
-| `GetPositionResult.allSnapshots`       | `GET_ALL_SNAPSHOTS_QUERY` → `... WHERE position_id = ? ${SNAPSHOT_HISTORY_ORDER}` | `snapshot_at ASC`                                | `substr(snapshot_at, 1, 10) ASC, rowid ASC` |
+| Read                                                                                | Query                                                                                        | Before                         | After                                       |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------- |
+| `GetPositionResult.costBasisSnapshot`                                               | `GET_QUERY` → `LEFT JOIN cost_basis_snapshots cbs ON cbs.id = (${latestSnapshotSubquery()})` | `snapshot_at DESC, rowid DESC` | `rowid DESC`                                |
+| `PositionListItem.effectiveCostBasis`, `.premiumCollected` (and `readPmccListItem`) | `LIST_QUERY` → same subquery                                                                 | `snapshot_at DESC, rowid DESC` | `rowid DESC`                                |
+| `GetPositionResult.allSnapshots`                                                    | `GET_ALL_SNAPSHOTS_QUERY` → `... WHERE position_id = ? ${SNAPSHOT_HISTORY_ORDER}`            | `snapshot_at ASC`              | `substr(snapshot_at, 1, 10) ASC, rowid ASC` |
 
 If US-120's unshipped `ORDER BY (final_pnl IS NOT NULL) DESC, snapshot_at DESC, rowid DESC` is
 on `main` first, the shared subquery replaces it (open question 3).
 
 ## 3. Renderer derivation (`src/renderer/src/lib/deriveRunningBasis.ts`)
 
-| Step                     | Before                                                    | After                                                                                                     |
-| ------------------------ | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Sort snapshots           | `localeCompare` on the full `snapshotAt` (date **and** clock time) | Stable sort on `snapshotEventDate(s)` only; same-day snapshots keep the input order (server's recording order) |
-| Date of a snapshot       | `snapshotDate` = `snapshotAt.slice(0, 10)`                | Renamed `snapshotEventDate`, same expression, comment: the literal trade date `makeSnapshotAt` wrote     |
-| Pair a day's snapshots with its legs | unchanged (n-th eligible leg ← n-th snapshot; last eligible leg ← last snapshot; `ROLL_FROM` → `null`) | unchanged |
+| Step                                 | Before                                                                                                 | After                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Sort snapshots                       | `localeCompare` on the full `snapshotAt` (date **and** clock time)                                     | Stable sort on `snapshotEventDate(s)` only; same-day snapshots keep the input order (server's recording order) |
+| Date of a snapshot                   | `snapshotDate` = `snapshotAt.slice(0, 10)`                                                             | Renamed `snapshotEventDate`, same expression, comment: the literal trade date `makeSnapshotAt` wrote           |
+| Pair a day's snapshots with its legs | unchanged (n-th eligible leg ← n-th snapshot; last eligible leg ← last snapshot; `ROLL_FROM` → `null`) | unchanged                                                                                                      |
 
 Input contract (documented on the function): `snapshots` in `positions:get`'s `allSnapshots`
 order; days may arrive unsorted, but within a day the array order is the recording order.
 
 ## 4. Who changes behaviour
 
-| Consumer                                                                                               | Change it sees                                                                                   |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Wheel writers reading `costBasisSnapshot`: `rollCspPosition`, `closeCspPosition`, `expireCspPosition`, `openCoveredCallPosition`, `rollCcPosition`, `recordCallAwayPosition` | Build on the row recorded just before (no code change)                                           |
-| `expireCcPosition` result's `costBasisSnapshot`                                                        | Echoes the most recently recorded row                                                            |
-| `PositionCockpit` (`PositionStatsCard`, `CostBasisDrawer`, leg table running basis)                    | Current figures and the running-basis column follow recording order within a day                 |
-| `PositionDetailPage` roll sheets, `usePositionDetailSheets`                                            | Pre-fill the current basis from the most recently recorded row                                   |
-| `PositionDetailContent.pmccFinalPnl` (closed PMCC banner)                                              | Reads the close's `final_pnl` even when the close is stamped earlier in the day than the expiration |
-| `WheelCard` footer (`Cost basis`, `Premium collected`)                                                 | Most recently recorded figures                                                                   |
-| `createPmccPosition` via `readPmccListItem`                                                            | None in practice (a new PMCC has one snapshot)                                                   |
-| PMCC timeline, PMCC card summary, alerts, management queue, calendar                                   | None (they read legs, not snapshots)                                                             |
+| Consumer                                                                                                                                                                     | Change it sees                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Wheel writers reading `costBasisSnapshot`: `rollCspPosition`, `closeCspPosition`, `expireCspPosition`, `openCoveredCallPosition`, `rollCcPosition`, `recordCallAwayPosition` | Build on the row recorded just before (no code change)                                              |
+| `expireCcPosition` result's `costBasisSnapshot`                                                                                                                              | Echoes the most recently recorded row                                                               |
+| `PositionCockpit` (`PositionStatsCard`, `CostBasisDrawer`, leg table running basis)                                                                                          | Current figures and the running-basis column follow recording order within a day                    |
+| `PositionDetailPage` roll sheets, `usePositionDetailSheets`                                                                                                                  | Pre-fill the current basis from the most recently recorded row                                      |
+| `PositionDetailContent.pmccFinalPnl` (closed PMCC banner)                                                                                                                    | Reads the close's `final_pnl` even when the close is stamped earlier in the day than the expiration |
+| `WheelCard` footer (`Cost basis`, `Premium collected`)                                                                                                                       | Most recently recorded figures                                                                      |
+| `createPmccPosition` via `readPmccListItem`                                                                                                                                  | None in practice (a new PMCC has one snapshot)                                                      |
+| PMCC timeline, PMCC card summary, alerts, management queue, calendar                                                                                                         | None (they read legs, not snapshots)                                                                |
 
 ## 5. Worked scenarios (test literals)
 
@@ -88,19 +88,19 @@ snapshot — the seed writes none). Then `rollPmccLeapsPosition(db, id, { positi
 proceedsPerContract: 26, replacementDebitPerContract: 23.5, newStrike: 85, newExpiration:
 '2028-01-21', fillDate: '2027-07-09' })` recorded 2027-07-09 16:00:
 
-| # | trigger           | snapshot_at date | basis    | total premium | final_pnl |
-| - | ----------------- | ---------------- | -------- | ------------- | --------- |
-| 1 | `PMCC_LEAPS_ROLL` | 2027-07-09       | `8.5000` | `1400.0000`   | null      |
+| #   | trigger           | snapshot_at date | basis    | total premium | final_pnl |
+| --- | ----------------- | ---------------- | -------- | ------------- | --------- |
+| 1   | `PMCC_LEAPS_ROLL` | 2027-07-09       | `8.5000` | `1400.0000`   | null      |
 
 ### 5.2 Buyback dated before the recorded LEAPS roll (AC 1, AC 5)
 
 Background, then `closePmccShortEarlyPosition(db, id, { positionId: id, costToClosePerContract:
 0.55, fillDate: '2027-07-02' }, { today: '2027-07-19' })` recorded 2027-07-19 12:00:
 
-| # | trigger             | date       | basis    | total       |
-| - | ------------------- | ---------- | -------- | ----------- |
-| 1 | `PMCC_LEAPS_ROLL`   | 2027-07-09 | `8.5000` | `1400.0000` |
-| 2 | `PMCC_SHORT_CLOSED` | 2027-07-02 | `9.0500` | `1345.0000` |
+| #   | trigger             | date       | basis    | total       |
+| --- | ------------------- | ---------- | -------- | ----------- |
+| 1   | `PMCC_LEAPS_ROLL`   | 2027-07-09 | `8.5000` | `1400.0000` |
+| 2   | `PMCC_SHORT_CLOSED` | 2027-07-02 | `9.0500` | `1345.0000` |
 
 - Current (`costBasisSnapshot`): row 2 — `9.0500` / `1345.0000`. Today's code returns row 1.
 - List: `effectiveCostBasis '9.0500'`, `premiumCollected '1345.0000'` (today `8.5000` / `1400.0000`).
@@ -115,10 +115,10 @@ Background, then `rollPmccShortCallPosition(db, id, { positionId: id, costToClos
 0.9, newPremiumPerContract: 1.6, newStrike: 114, newExpiration: '2027-08-20', fillDate:
 '2027-07-02' })` recorded 2027-07-19 12:00:
 
-| # | trigger            | date       | basis    | total       |
-| - | ------------------ | ---------- | -------- | ----------- |
-| 1 | `PMCC_LEAPS_ROLL`  | 2027-07-09 | `8.5000` | `1400.0000` |
-| 2 | `PMCC_SHORT_ROLL`  | 2027-07-02 | `7.8000` | `1470.0000` |
+| #   | trigger           | date       | basis    | total       |
+| --- | ----------------- | ---------- | -------- | ----------- |
+| 1   | `PMCC_LEAPS_ROLL` | 2027-07-09 | `8.5000` | `1400.0000` |
+| 2   | `PMCC_SHORT_ROLL` | 2027-07-02 | `7.8000` | `1470.0000` |
 
 Short credits 14.00 − 0.90 + 1.60 = 14.70; basis 22.50 − 14.70 = 7.80. Current = row 2, equal to
 `pmccLedgerFromLegs` (`7.8000` / `1470.0000`). List: `7.8000` / `1470.0000`.
@@ -129,10 +129,10 @@ Short credits 14.00 − 0.90 + 1.60 = 14.70; basis 22.50 − 14.70 = 7.80. Curre
 recorded 2027-07-19 10:00, then `expirePmccShortPosition(db, id, { positionId: id }, { today:
 '2027-07-19' })` recorded 2027-07-19 11:00:
 
-| # | trigger              | date       | basis    | total       |
-| - | -------------------- | ---------- | -------- | ----------- |
-| 1 | `PMCC_LEAPS_ROLL`    | 2027-07-19 | `8.5000` | `1400.0000` |
-| 2 | `PMCC_SHORT_EXPIRED` | 2027-07-16 | `8.5000` | `1400.0000` |
+| #   | trigger              | date       | basis    | total       |
+| --- | -------------------- | ---------- | -------- | ----------- |
+| 1   | `PMCC_LEAPS_ROLL`    | 2027-07-19 | `8.5000` | `1400.0000` |
+| 2   | `PMCC_SHORT_EXPIRED` | 2027-07-16 | `8.5000` | `1400.0000` |
 
 Current trigger: `PMCC_SHORT_EXPIRED` (today `PMCC_LEAPS_ROLL`). The basis is the same either way,
 so the trigger is the assertion that can fail.
@@ -143,11 +143,11 @@ Background (§ 5.1), then `expirePmccShortPosition(..., { today: '2027-07-17' })
 **2027-07-17 15:00**, then `closePmccPosition(db, id, { positionId: id, salePricePerShare: 24.1,
 fillDate: '2027-07-16' }, { today: '2027-07-18' })` recorded **2027-07-18 09:00**:
 
-| # | trigger              | snapshot_at                | basis    | total       | final_pnl   |
-| - | -------------------- | -------------------------- | -------- | ----------- | ----------- |
-| 1 | `PMCC_LEAPS_ROLL`    | 2027-07-09T16:00:00.000Z   | `8.5000` | `1400.0000` | null        |
-| 2 | `PMCC_SHORT_EXPIRED` | 2027-07-16T15:00:00.000Z   | `8.5000` | `1400.0000` | null        |
-| 3 | `PMCC_LEAPS_CLOSED`  | 2027-07-16T09:00:00.000Z   | `8.5000` | `1400.0000` | `1560.0000` |
+| #   | trigger              | snapshot_at              | basis    | total       | final_pnl   |
+| --- | -------------------- | ------------------------ | -------- | ----------- | ----------- |
+| 1   | `PMCC_LEAPS_ROLL`    | 2027-07-09T16:00:00.000Z | `8.5000` | `1400.0000` | null        |
+| 2   | `PMCC_SHORT_EXPIRED` | 2027-07-16T15:00:00.000Z | `8.5000` | `1400.0000` | null        |
+| 3   | `PMCC_LEAPS_CLOSED`  | 2027-07-16T09:00:00.000Z | `8.5000` | `1400.0000` | `1560.0000` |
 
 Current: row 3, `finalPnl '1560.0000'` (24.10 × 100 − 0 − 850.00; US-120's settlement). Today's
 code returns row 2 (`finalPnl null`). History: `[PMCC_LEAPS_ROLL, PMCC_SHORT_EXPIRED,
@@ -158,13 +158,13 @@ expiration).
 
 Real services, AC dates:
 
-| # | Call (recorded at)                                                                                                     | trigger      | snapshot_at                | basis      | total      | final_pnl   |
-| - | ---------------------------------------------------------------------------------------------------------------------- | ------------ | -------------------------- | ---------- | ---------- | ----------- |
-| 1 | `createPosition(db, { ticker: 'AAPL', strike: 180, expiration: '2027-03-19', contracts: 1, premiumPerContract: 3.5, fillDate: '2027-03-01' })` (2027-03-01 10:00) | `CSP_OPEN`   | 2027-03-01T10:00:00.000Z   | `176.5000` | `350.0000` | null        |
-| 2 | `assignCspPosition(db, id, { positionId: id, assignmentDate: '2027-03-19' })` (2027-03-19 16:30)                       | `CSP_ASSIGN` | 2027-03-19T16:30:00.000Z   | `176.5000` | `350.0000` | null        |
-| 3 | `openCoveredCallPosition(db, id, { positionId: id, strike: 182, expiration: '2027-04-16', contracts: 1, premiumPerContract: 2.3, fillDate: '2027-03-22' })` (**2027-03-22 18:00**) | `CC_OPEN`    | 2027-03-22T18:00:00.000Z   | `174.2000` | `580.0000` | null        |
-| 4 | `rollCcPosition(db, id, { positionId: id, costToClosePerContract: 1, newPremiumPerContract: 2.8, newStrike: 185, newExpiration: '2027-05-21', fillDate: '2027-03-22' })` (**2027-03-23 09:00**) | `CC_ROLL`    | 2027-03-22T09:00:00.000Z   | `172.4000` | `760.0000` | null        |
-| 5 | `recordCallAwayPosition(db, id, { positionId: id })` (2027-05-21 16:30)                                               | `CALL_AWAY`  | 2027-05-21T16:30:00.000Z   | `172.4000` | `760.0000` | `1260.0000` |
+| #   | Call (recorded at)                                                                                                                                                                              | trigger      | snapshot_at              | basis      | total      | final_pnl   |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------ | ---------- | ---------- | ----------- |
+| 1   | `createPosition(db, { ticker: 'AAPL', strike: 180, expiration: '2027-03-19', contracts: 1, premiumPerContract: 3.5, fillDate: '2027-03-01' })` (2027-03-01 10:00)                               | `CSP_OPEN`   | 2027-03-01T10:00:00.000Z | `176.5000` | `350.0000` | null        |
+| 2   | `assignCspPosition(db, id, { positionId: id, assignmentDate: '2027-03-19' })` (2027-03-19 16:30)                                                                                                | `CSP_ASSIGN` | 2027-03-19T16:30:00.000Z | `176.5000` | `350.0000` | null        |
+| 3   | `openCoveredCallPosition(db, id, { positionId: id, strike: 182, expiration: '2027-04-16', contracts: 1, premiumPerContract: 2.3, fillDate: '2027-03-22' })` (**2027-03-22 18:00**)              | `CC_OPEN`    | 2027-03-22T18:00:00.000Z | `174.2000` | `580.0000` | null        |
+| 4   | `rollCcPosition(db, id, { positionId: id, costToClosePerContract: 1, newPremiumPerContract: 2.8, newStrike: 185, newExpiration: '2027-05-21', fillDate: '2027-03-22' })` (**2027-03-23 09:00**) | `CC_ROLL`    | 2027-03-22T09:00:00.000Z | `172.4000` | `760.0000` | null        |
+| 5   | `recordCallAwayPosition(db, id, { positionId: id })` (2027-05-21 16:30)                                                                                                                         | `CALL_AWAY`  | 2027-05-21T16:30:00.000Z | `172.4000` | `760.0000` | `1260.0000` |
 
 - After row 4 — current: `172.4000` / `760.0000` (today `174.2000` / `580.0000`); list the same.
 - Row 5's `final_pnl` is `1260.0000` = (185 − 172.40) × 100 (today `1080.0000`, from `174.2000`).
@@ -181,19 +181,19 @@ Real services, AC dates:
   `176.5000, 176.5000, 174.2000, null, 172.4000`; call-away `1260.0000`.
 - **PMCC:** Background (§ 5.1, recorded 2027-07-09); expiration recorded 2027-07-17 10:00
   (`today: '2027-07-17'`); close filled and recorded 2027-07-19 10:00 at 24.10 (`today:
-  '2027-07-19'`). Current `PMCC_LEAPS_CLOSED` `1560.0000`; history `[PMCC_LEAPS_ROLL,
-  PMCC_SHORT_EXPIRED, PMCC_LEAPS_CLOSED]`; list `8.5000` / `1400.0000`.
+'2027-07-19'`). Current `PMCC_LEAPS_CLOSED` `1560.0000`; history `[PMCC_LEAPS_ROLL,
+PMCC_SHORT_EXPIRED, PMCC_LEAPS_CLOSED]`; list `8.5000` / `1400.0000`.
 - Both give the same result under the old and the new order (the property Area 1 asserts).
 
 ## 6. Fixtures
 
-| Fixture                                    | File                                                   | Content                                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `xyzAtCycle8OpenBeforeLeapsRoll`           | `src/main/services/test-fixtures/pmcc-legs.ts` (new export) | `xyzBackgroundThrough(positionId, '2027-06-22')`                                                         |
-| `recordXyzLeapsRoll(db, id, fillDate)`     | same file (new)                                        | The § 5.1 `rollPmccLeapsPosition` call; returns its result                                                  |
-| `recordAaplWheelThroughCcOpen(db, times)`  | `src/main/services/test-fixtures/wheel-chain.ts` (new) | Rows 1-3 of § 5.6 through the real services, each under `vi.setSystemTime(times[i])`; returns the position id |
-| `VARIANTS.atCycle8BeforeLeapsRoll` (e2e)   | `e2e/pmcc-timeline-helpers.ts`                         | `{ patch: { leapsRollFrom: null, leapsRollTo: null, c8Expire: null, c9Sell: null } }`                       |
-| `setRecordedTime(dbPath, positionId, trigger, hhmm)` (e2e) | `e2e/snapshot-order-helpers.ts` (new)  | Rewrites the time part of that snapshot's `snapshot_at` (research ADR)                                      |
+| Fixture                                                    | File                                                        | Content                                                                                                       |
+| ---------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `xyzAtCycle8OpenBeforeLeapsRoll`                           | `src/main/services/test-fixtures/pmcc-legs.ts` (new export) | `xyzBackgroundThrough(positionId, '2027-06-22')`                                                              |
+| `recordXyzLeapsRoll(db, id, fillDate)`                     | same file (new)                                             | The § 5.1 `rollPmccLeapsPosition` call; returns its result                                                    |
+| `recordAaplWheelThroughCcOpen(db, times)`                  | `src/main/services/test-fixtures/wheel-chain.ts` (new)      | Rows 1-3 of § 5.6 through the real services, each under `vi.setSystemTime(times[i])`; returns the position id |
+| `VARIANTS.atCycle8BeforeLeapsRoll` (e2e)                   | `e2e/pmcc-timeline-helpers.ts`                              | `{ patch: { leapsRollFrom: null, leapsRollTo: null, c8Expire: null, c9Sell: null } }`                         |
+| `setRecordedTime(dbPath, positionId, trigger, hhmm)` (e2e) | `e2e/snapshot-order-helpers.ts` (new)                       | Rewrites the time part of that snapshot's `snapshot_at` (research ADR)                                        |
 
 ## 7. Validation rules and state transitions
 
@@ -204,9 +204,9 @@ follow-up (open question 1).
 
 Plain types — no advanced constructs needed.
 
-| Type / symbol                  | File                                               | Construct                                    | Note                                                                                                                                       |
-| ------------------------------ | -------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `latestSnapshotSubquery`       | `src/main/services/snapshot-order-sql.ts`          | `() => string`                               | Same shape as `activeLegSubquery`; both readers interpolate it, so their order cannot drift                                                |
-| `SNAPSHOT_HISTORY_ORDER`       | `src/main/services/snapshot-order-sql.ts`          | `const` string                               | One order clause for the history read                                                                                                      |
-| `SnapshotInput`                | `src/renderer/src/lib/deriveRunningBasis.ts`       | Unchanged plain object type                  | Order is a property of the array, not of an element; encoding it in the type (a branded `RecordingOrdered<T[]>`) would need a cast at the IPC boundary and buys nothing the doc comment and tests do not |
-| `CostBasisSnapshotRecord`, `GetPositionResult`, `PositionListItem` | `src/main/schemas.ts`             | Unchanged                                     | No IPC shape changes; only the meaning of "current" and the order of `allSnapshots`                                                         |
+| Type / symbol                                                      | File                                         | Construct                   | Note                                                                                                                                                                                                     |
+| ------------------------------------------------------------------ | -------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `latestSnapshotSubquery`                                           | `src/main/services/snapshot-order-sql.ts`    | `() => string`              | Same shape as `activeLegSubquery`; both readers interpolate it, so their order cannot drift                                                                                                              |
+| `SNAPSHOT_HISTORY_ORDER`                                           | `src/main/services/snapshot-order-sql.ts`    | `const` string              | One order clause for the history read                                                                                                                                                                    |
+| `SnapshotInput`                                                    | `src/renderer/src/lib/deriveRunningBasis.ts` | Unchanged plain object type | Order is a property of the array, not of an element; encoding it in the type (a branded `RecordingOrdered<T[]>`) would need a cast at the IPC boundary and buys nothing the doc comment and tests do not |
+| `CostBasisSnapshotRecord`, `GetPositionResult`, `PositionListItem` | `src/main/schemas.ts`                        | Unchanged                   | No IPC shape changes; only the meaning of "current" and the order of `allSnapshots`                                                                                                                      |

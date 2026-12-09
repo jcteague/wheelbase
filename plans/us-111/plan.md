@@ -533,27 +533,27 @@ In `e2e/pmcc-assignment-risk-alert.spec.ts` (John's comment; real clock, as that
 
 ## AC Audit
 
-| # | Acceptance scenario (OPT-19) | E2e test |
-| - | ---------------------------- | -------- |
-| 1 | The sheet lays out the three settlements side by side | 1 (and 22 for the header placement) |
-| 2 | Exercise the LEAPS to deliver | 2 |
-| 3 | Sell the LEAPS and buy shares to deliver | 3 |
-| 4 | Buy shares to deliver and keep the LEAPS | 4 |
-| 5 | The realized figures reconcile to the cost basis | 5, 6 |
-| 6 | An assignment at a loss is shown as one | 7 |
-| 7 | Early assignment is recorded on the day it happened | 8 |
-| 8 | Reject invalid settlement input — assignment date 2027-07-22 | 9 |
-| 9 | Reject invalid settlement input — assignment date 2027-08-21 | 10 |
-| 10 | Reject invalid settlement input — assignment date 2027-08-25 | 11 |
-| 11 | Reject invalid settlement input — settlement date 2027-08-19 | 12 |
-| 12 | Reject invalid settlement input — LEAPS sale price $0.00 | 13 |
-| 13 | Reject invalid settlement input — share purchase price $0.00 | 14 |
-| 14 | Reject when no short call is open | 15 |
-| 15 | Reject exercise when the LEAPS cannot cover the short | 16 |
-| 16 | A failed save leaves the position untouched | 17, 18, 19 |
-| 17 | Success state matches the settlement | 20, 21 |
-| 18 | The wheel is unchanged | 23 |
-| — | John's comment: the real assignment flow resolves an open `PMCC_ASSIGNMENT_RISK` alert | two tests in `pmcc-assignment-risk-alert.spec.ts` |
+| #   | Acceptance scenario (OPT-19)                                                           | E2e test                                          |
+| --- | -------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 1   | The sheet lays out the three settlements side by side                                  | 1 (and 22 for the header placement)               |
+| 2   | Exercise the LEAPS to deliver                                                          | 2                                                 |
+| 3   | Sell the LEAPS and buy shares to deliver                                               | 3                                                 |
+| 4   | Buy shares to deliver and keep the LEAPS                                               | 4                                                 |
+| 5   | The realized figures reconcile to the cost basis                                       | 5, 6                                              |
+| 6   | An assignment at a loss is shown as one                                                | 7                                                 |
+| 7   | Early assignment is recorded on the day it happened                                    | 8                                                 |
+| 8   | Reject invalid settlement input — assignment date 2027-07-22                           | 9                                                 |
+| 9   | Reject invalid settlement input — assignment date 2027-08-21                           | 10                                                |
+| 10  | Reject invalid settlement input — assignment date 2027-08-25                           | 11                                                |
+| 11  | Reject invalid settlement input — settlement date 2027-08-19                           | 12                                                |
+| 12  | Reject invalid settlement input — LEAPS sale price $0.00                               | 13                                                |
+| 13  | Reject invalid settlement input — share purchase price $0.00                           | 14                                                |
+| 14  | Reject when no short call is open                                                      | 15                                                |
+| 15  | Reject exercise when the LEAPS cannot cover the short                                  | 16                                                |
+| 16  | A failed save leaves the position untouched                                            | 17, 18, 19                                        |
+| 17  | Success state matches the settlement                                                   | 20, 21                                            |
+| 18  | The wheel is unchanged                                                                 | 23                                                |
+| —   | John's comment: the real assignment flow resolves an open `PMCC_ASSIGNMENT_RISK` alert | two tests in `pmcc-assignment-risk-alert.spec.ts` |
 
 Every clause has a passing assertion. The one literal that depends on an open question is the
 layout test's `151 DTE` (pinned at 2027-08-23; research Open Question 6).

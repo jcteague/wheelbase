@@ -18,17 +18,17 @@ Plan: `plans/us-111/plan.md`; the area numbers below match it. Story: Linear
 
 Shared files to watch when areas run in parallel:
 
-| File | Areas |
-| ---- | ----- |
-| `src/main/core/types.ts`, `src/main/schemas.ts` | 1 (Layer 1), then 7 (Layer 4: payload and result schemas) |
-| `src/main/core/costbasis.ts` | 2 only; Areas 7 and 10 import it |
-| `src/main/core/pmcc-rules.ts` | 3 only; Areas 4, 9 and 10 import it |
-| `src/main/core/pmcc-timeline*.ts`, `src/main/services/pmcc-timeline.ts`, `src/renderer/src/lib/pmcc-timeline-rows.ts` | 6 only |
-| `src/main/services/pmcc-ledger.test.ts` | 5 only |
-| `src/renderer/src/lib/phase.ts` | 1 only |
-| `src/renderer/src/components/ClosePmccSheet.tsx` | 9 (extracts `useLeapsSnapshot`); US-120's tests must stay green |
-| `src/renderer/src/components/PositionDetailActions.tsx` | 12. US-118 and US-123 may edit it too; rebase onto whichever lands first and keep the `openPmcc && hasOpenShortCall` gate |
-| `e2e/pmcc-leg-timeline.spec.ts`, `e2e/pmcc-assignment-risk-alert.spec.ts`, `e2e/pmcc-timeline-helpers.ts` | 6 (one assertion), 13 |
+| File                                                                                                                  | Areas                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `src/main/core/types.ts`, `src/main/schemas.ts`                                                                       | 1 (Layer 1), then 7 (Layer 4: payload and result schemas)                                                                 |
+| `src/main/core/costbasis.ts`                                                                                          | 2 only; Areas 7 and 10 import it                                                                                          |
+| `src/main/core/pmcc-rules.ts`                                                                                         | 3 only; Areas 4, 9 and 10 import it                                                                                       |
+| `src/main/core/pmcc-timeline*.ts`, `src/main/services/pmcc-timeline.ts`, `src/renderer/src/lib/pmcc-timeline-rows.ts` | 6 only                                                                                                                    |
+| `src/main/services/pmcc-ledger.test.ts`                                                                               | 5 only                                                                                                                    |
+| `src/renderer/src/lib/phase.ts`                                                                                       | 1 only                                                                                                                    |
+| `src/renderer/src/components/ClosePmccSheet.tsx`                                                                      | 9 (extracts `useLeapsSnapshot`); US-120's tests must stay green                                                           |
+| `src/renderer/src/components/PositionDetailActions.tsx`                                                               | 12. US-118 and US-123 may edit it too; rebase onto whichever lands first and keep the `openPmcc && hasOpenShortCall` gate |
+| `e2e/pmcc-leg-timeline.spec.ts`, `e2e/pmcc-assignment-risk-alert.spec.ts`, `e2e/pmcc-timeline-helpers.ts`             | 6 (one assertion), 13                                                                                                     |
 
 ---
 

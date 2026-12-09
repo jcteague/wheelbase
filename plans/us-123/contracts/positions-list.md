@@ -33,8 +33,8 @@ the same comparator, so an optimistic insert lands where the next fetch would pu
 
 ## Error codes
 
-| field      | code             | message                                                                                                     |
-| ---------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| field      | code             | message                                                                                                        |
+| ---------- | ---------------- | -------------------------------------------------------------------------------------------------------------- |
 | `__root__` | `internal_error` | No story-specific validation errors. `positions:list` is not wrapped by `handleIpcCall` (unchanged by US-123). |
 
 ## Source

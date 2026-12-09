@@ -170,33 +170,33 @@ No migration, IPC channel or preload change.
 
 Base fixture: the Background open short, with these fields:
 
-| Field | Value |
-| --- | --- |
-| strike | `118.0000` |
-| expiration | `2027-08-20` |
-| dte | 7 |
-| entryPremium | `1.9500` |
-| contracts | 1 |
-| mid | `0.2000` |
-| price | `104.20` |
-| leapsStrike | `85.0000` |
-| basisPerShare | `6.5500` |
-| profitTargetPercent | 50 |
-| managementWindowDte | 21 |
+| Field               | Value        |
+| ------------------- | ------------ |
+| strike              | `118.0000`   |
+| expiration          | `2027-08-20` |
+| dte                 | 7            |
+| entryPremium        | `1.9500`     |
+| contracts           | 1            |
+| mid                 | `0.2000`     |
+| price               | `104.20`     |
+| leapsStrike         | `85.0000`    |
+| basisPerShare       | `6.5500`     |
+| profitTargetPercent | 50           |
+| managementWindowDte | 21           |
 
 - **Short lane, AC figures:**
 
-  | Input change | Status, tone | Reason |
-  | --- | --- | --- |
-  | none (base) | TAKE PROFIT, gold | `89.7% of max captured · 11.7% below strike` |
-  | price `121.40`, mid `3.6000` | ASSIGNMENT RISK, red | `in the money by $3.40 · −84.6% of max · LEAPS would have to cover` |
-  | price `116.10`, mid `1.2000` | ASSIGNMENT RISK, gold | `1.6% below strike · 38.5% of max captured` |
-  | strike `99`, entry `1.55`, leapsStrike `80`, basis `19.65`, price `99.40` | BELOW BREAKEVEN, red | `strike $99.00 is $0.65 under your effective share cost · call-away locks in −$65.00 · stock is through the strike` |
-  | dte −3, price `104.20` | EXPIRED · RECORD IT, gold | `expired 2027-08-20 below the strike · record the expiration` |
-  | dte −3, price `118.00` | ASSIGNMENT RISK, red | `expired 2027-08-20 at or above the strike · record the assignment` |
-  | dte −3, price `null` | EXPIRED · RECORD IT, gold | `expired 2027-08-20 · record the expiration or the assignment` |
-  | `{ kind: 'NONE', uncoveredDays: 3 }` | NO SHORT CALL, gold | `3 days uncovered · sell one to resume income` |
-  | `{ kind: 'NONE', uncoveredDays: 1 }` | NO SHORT CALL, gold | reason starts `1 day uncovered` |
+  | Input change                                                              | Status, tone              | Reason                                                                                                              |
+  | ------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+  | none (base)                                                               | TAKE PROFIT, gold         | `89.7% of max captured · 11.7% below strike`                                                                        |
+  | price `121.40`, mid `3.6000`                                              | ASSIGNMENT RISK, red      | `in the money by $3.40 · −84.6% of max · LEAPS would have to cover`                                                 |
+  | price `116.10`, mid `1.2000`                                              | ASSIGNMENT RISK, gold     | `1.6% below strike · 38.5% of max captured`                                                                         |
+  | strike `99`, entry `1.55`, leapsStrike `80`, basis `19.65`, price `99.40` | BELOW BREAKEVEN, red      | `strike $99.00 is $0.65 under your effective share cost · call-away locks in −$65.00 · stock is through the strike` |
+  | dte −3, price `104.20`                                                    | EXPIRED · RECORD IT, gold | `expired 2027-08-20 below the strike · record the expiration`                                                       |
+  | dte −3, price `118.00`                                                    | ASSIGNMENT RISK, red      | `expired 2027-08-20 at or above the strike · record the assignment`                                                 |
+  | dte −3, price `null`                                                      | EXPIRED · RECORD IT, gold | `expired 2027-08-20 · record the expiration or the assignment`                                                      |
+  | `{ kind: 'NONE', uncoveredDays: 3 }`                                      | NO SHORT CALL, gold       | `3 days uncovered · sell one to resume income`                                                                      |
+  | `{ kind: 'NONE', uncoveredDays: 1 }`                                      | NO SHORT CALL, gold       | reason starts `1 day uncovered`                                                                                     |
 
 - **Short lane, boundaries.** Each row pins every other input so only the named rule can fire:
   - Assignment band:
@@ -222,17 +222,16 @@ Base fixture: the Background open short, with these fields:
 
 - **LEAPS lane** (`strike '85.0000'`):
 
-  | dte | delta | price | Status, tone | Reason |
-  | --- | --- | --- | --- | --- |
-  | 161 | `0.82` | `104.20` | HEALTHY, green | `tracking as synthetic stock · 22.6% above strike` |
-  | 161 | `null` | `104.20` | HEALTHY | `22.6% above strike` |
-  | 161 | `null` | `null` | HEALTHY | `no quote this poll` |
-  | 35 | `0.85` | `104.00` | ROLL WINDOW, gold | `35d · roll while it still has time value to sell` |
-  | 161 | `0.54` | `86.50` | DELTA DECAYING, gold | `Δ 0.54 below 0.60 · no longer tracking as synthetic stock` |
-  | 161 | `0.42` | `83.10` | BROKEN, red | `stock $1.90 below the $85.00 strike · the LEAPS is all extrinsic` |
+  | dte | delta  | price    | Status, tone         | Reason                                                             |
+  | --- | ------ | -------- | -------------------- | ------------------------------------------------------------------ |
+  | 161 | `0.82` | `104.20` | HEALTHY, green       | `tracking as synthetic stock · 22.6% above strike`                 |
+  | 161 | `null` | `104.20` | HEALTHY              | `22.6% above strike`                                               |
+  | 161 | `null` | `null`   | HEALTHY              | `no quote this poll`                                               |
+  | 35  | `0.85` | `104.00` | ROLL WINDOW, gold    | `35d · roll while it still has time value to sell`                 |
+  | 161 | `0.54` | `86.50`  | DELTA DECAYING, gold | `Δ 0.54 below 0.60 · no longer tracking as synthetic stock`        |
+  | 161 | `0.42` | `83.10`  | BROKEN, red          | `stock $1.90 below the $85.00 strike · the LEAPS is all extrinsic` |
 
   Boundaries:
-
   - price `85.00` → BROKEN `stock at the $85.00 strike · the LEAPS is all extrinsic`;
   - price `85.01` → not BROKEN;
   - dte 60 → ROLL WINDOW, dte 61 → not;
@@ -283,11 +282,11 @@ Base fixture: the Background open short, with these fields:
 
 - `pmccActionsFor({ phase: 'PMCC_OPEN', short })`:
 
-  | `short` | Result |
-  | --- | --- |
-  | `OPEN` | `['rollShort', 'closeShortEarly', 'recordAssignment', 'rollLeaps']` |
-  | `EXPIRED` | `['recordExpiration', 'recordAssignment', 'rollLeaps']` |
-  | `NONE` | `['sellShort', 'rollLeaps', 'closePosition']` |
+  | `short`   | Result                                                              |
+  | --------- | ------------------------------------------------------------------- |
+  | `OPEN`    | `['rollShort', 'closeShortEarly', 'recordAssignment', 'rollLeaps']` |
+  | `EXPIRED` | `['recordExpiration', 'recordAssignment', 'rollLeaps']`             |
+  | `NONE`    | `['sellShort', 'rollLeaps', 'closePosition']`                       |
 
 - `pmccActionsFor` returns `[]` for:
   - `{ phase: 'PMCC_CLOSED', short: 'OPEN' }`;
@@ -669,25 +668,25 @@ tests are numbered in AC order.
 
 ## AC Audit
 
-| # | Acceptance scenario (OPT-24) | E2e test | Unit / component coverage |
-| --- | --- | --- | --- |
-| 1 | The hero shows two lanes with their own status, never one verdict | 1 | Areas 3, 5, 7, 9 |
-| 2 | The guardrails strip carries the three PMCC-only numbers plus the cycle count | 2 | 7, 9 |
-| 3 | The two lanes disagree and the page says so plainly | 3 (Record Assignment: `it.todo`, US-111) | 3, 7, 9 |
-| 4 | Approaching the short strike turns the lane gold before it turns red | 4 | 2, 3 |
-| 5 | A short strike below the effective share cost is the structural error, and it wins the lane | 5 | 2, 3, 7 |
-| 6 | The LEAPS lane turns gold inside the roll window | 6 | 3, 8 |
-| 7 | The LEAPS lane turns gold when delta drops below the floor | 7 | 2, 3 |
-| 8 | The LEAPS lane turns red when the stock is through the LEAPS strike | 8 (+ US-120 conversion) | 3 |
-| 9 | Coverage in the red when a short outlasts the LEAPS | 9 | 7 |
-| 10 | LEAPS only — the short lane invites the next cycle | 10 | 3, 4, 7, 8 |
-| 11 | An expired but unrecorded short call asks to be recorded | 11 (Record Assignment: `it.todo`) | 3, 4, 8 |
-| 12 | A missing LEAPS mark blanks the P&L and nothing else | 12 | 3, 5, 7 |
-| 13 | A wide LEAPS spread flags the P&L | 13 | 5, 9 |
-| 14 | Header actions follow the position state | 14 (Record Assignment: `it.todo`) | 4, 8 |
-| 15 | A closed PMCC shows terminal lanes and frozen guardrails | 15 (+ US-120 conversion), dated 2027-08-23 | 7, 9, 10 |
-| 16 | A PMCC phase this story does not know renders a neutral hero | 16 | 4, 7, 9 |
-| 17 | A classic wheel is unchanged | 17 | 8, 9, 10 |
+| #   | Acceptance scenario (OPT-24)                                                                | E2e test                                   | Unit / component coverage |
+| --- | ------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------- |
+| 1   | The hero shows two lanes with their own status, never one verdict                           | 1                                          | Areas 3, 5, 7, 9          |
+| 2   | The guardrails strip carries the three PMCC-only numbers plus the cycle count               | 2                                          | 7, 9                      |
+| 3   | The two lanes disagree and the page says so plainly                                         | 3 (Record Assignment: `it.todo`, US-111)   | 3, 7, 9                   |
+| 4   | Approaching the short strike turns the lane gold before it turns red                        | 4                                          | 2, 3                      |
+| 5   | A short strike below the effective share cost is the structural error, and it wins the lane | 5                                          | 2, 3, 7                   |
+| 6   | The LEAPS lane turns gold inside the roll window                                            | 6                                          | 3, 8                      |
+| 7   | The LEAPS lane turns gold when delta drops below the floor                                  | 7                                          | 2, 3                      |
+| 8   | The LEAPS lane turns red when the stock is through the LEAPS strike                         | 8 (+ US-120 conversion)                    | 3                         |
+| 9   | Coverage in the red when a short outlasts the LEAPS                                         | 9                                          | 7                         |
+| 10  | LEAPS only — the short lane invites the next cycle                                          | 10                                         | 3, 4, 7, 8                |
+| 11  | An expired but unrecorded short call asks to be recorded                                    | 11 (Record Assignment: `it.todo`)          | 3, 4, 8                   |
+| 12  | A missing LEAPS mark blanks the P&L and nothing else                                        | 12                                         | 3, 5, 7                   |
+| 13  | A wide LEAPS spread flags the P&L                                                           | 13                                         | 5, 9                      |
+| 14  | Header actions follow the position state                                                    | 14 (Record Assignment: `it.todo`)          | 4, 8                      |
+| 15  | A closed PMCC shows terminal lanes and frozen guardrails                                    | 15 (+ US-120 conversion), dated 2027-08-23 | 7, 9, 10                  |
+| 16  | A PMCC phase this story does not know renders a neutral hero                                | 16                                         | 4, 7, 9                   |
+| 17  | A classic wheel is unchanged                                                                | 17                                         | 8, 9, 10                  |
 
 Every scenario has a passing e2e assertion. Three clauses wait on US-111's handler:
 

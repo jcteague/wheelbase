@@ -13,13 +13,13 @@ in by supplying a handler; none edits the state logic.
 
 ```typescript
 export const PMCC_ACTION_ORDER = [
-  'sellShort',        // US-115
+  'sellShort', // US-115
   'recordExpiration', // US-119
-  'rollShort',        // US-104
-  'closeShortEarly',  // US-119
+  'rollShort', // US-104
+  'closeShortEarly', // US-119
   'recordAssignment', // US-111
-  'rollLeaps',        // US-105
-  'closePosition'     // US-120
+  'rollLeaps', // US-105
+  'closePosition' // US-120
 ] as const
 export type PmccActionId = (typeof PMCC_ACTION_ORDER)[number]
 
@@ -32,20 +32,20 @@ export function pmccShortState(
 ): PmccShortState
 
 export function pmccActionsFor(input: {
-  phase: string          // position.phase, known or not
+  phase: string // position.phase, known or not
   short: PmccShortState
 }): readonly PmccActionId[]
 ```
 
 ## Behaviour
 
-| `phase` | `short` | Returns (in this order) |
-| --- | --- | --- |
-| `PMCC_OPEN` | `OPEN` | `rollShort`, `closeShortEarly`, `recordAssignment`, `rollLeaps` |
-| `PMCC_OPEN` | `EXPIRED` | `recordExpiration`, `recordAssignment`, `rollLeaps` |
-| `PMCC_OPEN` | `NONE` | `sellShort`, `rollLeaps`, `closePosition` |
-| `PMCC_CLOSED` | any | `[]` |
-| any other string | any | `[]` |
+| `phase`          | `short`   | Returns (in this order)                                         |
+| ---------------- | --------- | --------------------------------------------------------------- |
+| `PMCC_OPEN`      | `OPEN`    | `rollShort`, `closeShortEarly`, `recordAssignment`, `rollLeaps` |
+| `PMCC_OPEN`      | `EXPIRED` | `recordExpiration`, `recordAssignment`, `rollLeaps`             |
+| `PMCC_OPEN`      | `NONE`    | `sellShort`, `rollLeaps`, `closePosition`                       |
+| `PMCC_CLOSED`    | any       | `[]`                                                            |
+| any other string | any       | `[]`                                                            |
 
 Invariants (property-tested):
 

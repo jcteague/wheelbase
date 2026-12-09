@@ -48,16 +48,16 @@ All on `main` (`f23d799`), verified 2026-12-04 (research § Starting point):
 
 ## Acceptance coverage audit
 
-| Ref | Linear scenario → e2e test name                                                     | Areas     |
-| --- | ----------------------------------------------------------------------------------- | --------- |
-| S1  | A PMCC with no open short call raises a Management Queue alert                      | 2,4,5,7,8 |
-| S2  | Selling a new short call resolves the alert                                         | 2,4,8     |
-| S3  | Closing the PMCC resolves the alert                                                 | 4,5,8     |
-| S4  | A dismissed alert stays dismissed until a short is sold, then can fire again        | 4,8       |
-| S5  | A PMCC with an open short call raises no NO_SHORT_OPEN alert                        | 2,4,8     |
-| S6  | A no-short PMCC sorts at the top of the positions list                              | 3,6,8     |
-| S7  | Sorting does not depend on the alert's state                                        | 3,6,8     |
-| S8  | Leave classic wheels unaffected                                                     | 2,3,4,6,8 |
+| Ref | Linear scenario → e2e test name                                              | Areas     |
+| --- | ---------------------------------------------------------------------------- | --------- |
+| S1  | A PMCC with no open short call raises a Management Queue alert               | 2,4,5,7,8 |
+| S2  | Selling a new short call resolves the alert                                  | 2,4,8     |
+| S3  | Closing the PMCC resolves the alert                                          | 4,5,8     |
+| S4  | A dismissed alert stays dismissed until a short is sold, then can fire again | 4,8       |
+| S5  | A PMCC with an open short call raises no NO_SHORT_OPEN alert                 | 2,4,8     |
+| S6  | A no-short PMCC sorts at the top of the positions list                       | 3,6,8     |
+| S7  | Sorting does not depend on the alert's state                                 | 3,6,8     |
+| S8  | Leave classic wheels unaffected                                              | 2,3,4,6,8 |
 
 Total: 8 scenarios, 8 named e2e cases.
 
@@ -248,7 +248,7 @@ read one table (research ADR "Export the rule→leg table").
 - `src/main/services/evaluate-alerts.ts` — DEBUG `pmcc_alert_legs_selected` in
   `loadPmccEvaluableRows`; module header names the new rule.
 - `src/main/services/evaluate-alerts-pmcc.test.ts` — new `describe('evaluateAlerts — PMCC
-  with no open short call (US-123)')`; restate two US-106/US-107 tests.
+with no open short call (US-123)')`; restate two US-106/US-107 tests.
 - `src/main/services/evaluate-alerts.test.ts` — wheel regression only if a fixture needs
   `ticker` (it builds rows through the DB, so probably none).
 
@@ -288,7 +288,7 @@ DTE so US-107's window stays quiet):
   `{ positionId: PMCC_ID, leapsLegId: <LEAPS id>, shortLegId: null }` for the no-short PMCC
   and the short's id when one is open.
 - **Restate (research § Existing tests):** US-106 `excludes a PMCC whose short call was
-  closed by %s…` → rename "resolves the short-leg alerts of a PMCC whose short call was
+closed by %s…` → rename "resolves the short-leg alerts of a PMCC whose short call was
   closed by %s"; assert every row whose `RULE_LEG` is `short` is `resolved` and one
   `NO_SHORT_OPEN` row is `open`. US-107 S4 → expected open rows are the LEAPS row **and**
   the `NO_SHORT_OPEN` row (sorted by `rule_code`).
@@ -435,11 +435,11 @@ logging note.
 
 - `e2e/pmcc-no-short-alert.spec.ts` — new.
 - `e2e/pmcc-assignment-risk-alert.spec.ts` — restate `A PMCC with no open short call is not
-  evaluated` (research § Existing tests): assert `PMCC_ASSIGNMENT_RISK` and every other
+evaluated` (research § Existing tests): assert `PMCC_ASSIGNMENT_RISK` and every other
   short-leg row resolved; `expectNoLeapsReference` ignores `NO_SHORT_OPEN` rows (it guards
   short-leg summaries only); add a positive control that the `NO_SHORT_OPEN` row is open.
 - `e2e/pmcc-leaps-roll-window-alert.spec.ts` — S4 `A PMCC with only the LEAPS open is still
-  evaluated for this rule`: open XYZ rows are the LEAPS row and the `NO_SHORT_OPEN` row.
+evaluated for this rule`: open XYZ rows are the LEAPS row and the `NO_SHORT_OPEN` row.
 - Reuse `launch` / `disposeHarness` / `queueRowWith` / `seedMsftCoveredCall`
   (`pmcc-alert-helpers`), `runAlertEvaluation` / `listManagementQueueItems` /
   `readAlertRows` / `dismissAlertViaQueue` / `QUEUE_ROW` / `cspAtDte` (`alert-helpers`),

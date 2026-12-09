@@ -92,7 +92,7 @@ _Raw-row reads_ (`get-position.test.ts`, `list-positions.test.ts`; rows inserted
   chance).
 - `allSnapshots` orders by trade date, then insertion: insert dates `07-09`, `07-02`,
   `07-16T15:00`, `07-16T09:00` → `snapshotAt` dates `['2027-07-02', '2027-07-09', '2027-07-16',
-  '2027-07-16']` with the `T15:00` row before the `T09:00` row.
+'2027-07-16']` with the `T15:00` row before the `T09:00` row.
 - The existing "allSnapshots ordered snapshot_at ASC" test still passes unchanged (in-order rows).
 - `listPositions` for a wheel and a PMCC position, each with a backdated second row: the item's
   `effectiveCostBasis` and `premiumCollected` come from the second row (`'9.0500'` / `'1345.0000'`
@@ -117,23 +117,23 @@ xyzAtCycle8OpenBeforeLeapsRoll('seed'), SEEDED_AT)` + `recordXyzLeapsRoll(db, id
 
 - Buyback dated before the recorded LEAPS roll (§ 5.2): `closePmccShortEarlyPosition` at `0.55`,
   fill `2027-07-02`, `today '2027-07-19'` → `costBasisSnapshot` `{ triggerEvent:
-  'PMCC_SHORT_CLOSED', basisPerShare: '9.0500', totalPremiumCollected: '1345.0000' }`; equals
+'PMCC_SHORT_CLOSED', basisPerShare: '9.0500', totalPremiumCollected: '1345.0000' }`; equals
   `pmccLedgerFromLegs(readLegs(db, id))`'s `basisPerShare` / `shortCreditsTotal`.
 - Same, the list: `readPmccListItem(db, id)` has `effectiveCostBasis '9.0500'`,
   `premiumCollected '1345.0000'`.
 - Same, history: `allSnapshots.map(s => s.triggerEvent)` is `['PMCC_SHORT_CLOSED',
-  'PMCC_LEAPS_ROLL']`, the first `snapshotAt` starting `2027-07-02`.
+'PMCC_LEAPS_ROLL']`, the first `snapshotAt` starting `2027-07-02`.
 - Short-call roll dated before the recorded LEAPS roll (§ 5.3): `rollPmccShortCallPosition` buy
   `0.9`, sell `1.6`, `$114 · 2027-08-20`, fill `2027-07-02` → current `PMCC_SHORT_ROLL`
   `'7.8000'` / `'1470.0000'`, equal to the ledger from the legs.
 - Expiration recorded after a later-dated LEAPS roll (§ 5.4): Background without the 07-09 roll,
   `recordXyzLeapsRoll(db, id, '2027-07-19')` at 10:00, then `expirePmccShortPosition` (`today
-  '2027-07-19'`) at 11:00 → current `triggerEvent 'PMCC_SHORT_EXPIRED'`.
+'2027-07-19'`) at 11:00 → current `triggerEvent 'PMCC_SHORT_EXPIRED'`.
 - Closed the next morning on the last short's expiration date (§ 5.5): expiration recorded
   2027-07-17 15:00 (`today '2027-07-17'`), `closePmccPosition` at `24.1`, fill `2027-07-16`,
   recorded 2027-07-18 09:00 (`today '2027-07-18'`) → current `{ triggerEvent:
-  'PMCC_LEAPS_CLOSED', finalPnl: '1560.0000' }`; history `['PMCC_LEAPS_ROLL',
-  'PMCC_SHORT_EXPIRED', 'PMCC_LEAPS_CLOSED']`.
+'PMCC_LEAPS_CLOSED', finalPnl: '1560.0000' }`; history `['PMCC_LEAPS_ROLL',
+'PMCC_SHORT_EXPIRED', 'PMCC_LEAPS_CLOSED']`.
 - In date order, each on its own day (§ 5.7 PMCC) → current `PMCC_LEAPS_CLOSED` `'1560.0000'`;
   list `'8.5000'` / `'1400.0000'`; history in recording order.
 
@@ -142,12 +142,12 @@ recorded at 2027-03-22 18:00, § 5.6):
 
 - Roll recorded the next morning (`rollCcPosition` buy `1`, sell `2.8`, `$185 · 2027-05-21`, fill
   `2027-03-22`, recorded 2027-03-23 09:00) → `costBasisSnapshot` `{ triggerEvent: 'CC_ROLL',
-  basisPerShare: '172.4000', totalPremiumCollected: '760.0000' }`; `listPositions` item
+basisPerShare: '172.4000', totalPremiumCollected: '760.0000' }`; `listPositions` item
   `effectiveCostBasis '172.4000'`, `premiumCollected '760.0000'`.
 - The next leg builds on it: `recordCallAwayPosition` at 2027-05-21 16:30 →
   `costBasisSnapshot.finalPnl '1260.0000'` (not `'1080.0000'`).
 - History and running basis: `allSnapshots` triggers `['CSP_OPEN', 'CSP_ASSIGN', 'CC_OPEN',
-  'CC_ROLL']`; `deriveRunningBasis(legs, allSnapshots).map(l => l.runningCostBasis)` is
+'CC_ROLL']`; `deriveRunningBasis(legs, allSnapshots).map(l => l.runningCostBasis)` is
   `['176.5000', '176.5000', '174.2000', null, '172.4000']` (imports the renderer helper; it is a
   pure function).
 - In date order, each on its own day (§ 5.7 wheel) → current `'172.4000'` / `'760.0000'`, history
@@ -200,9 +200,9 @@ also needs Area 2.
 
 - `deriveRunningBasis.test.ts` — same-day roll recorded later at an earlier clock time: legs
   `[CSP_OPEN 2027-03-01, ASSIGN 2027-03-19, CC_OPEN 2027-03-22, ROLL_FROM 2027-03-22, ROLL_TO
-  2027-03-22]`, snapshots in server order `[03-01T10:00 176.5000, 03-19T16:30 176.5000,
-  03-22T18:00 174.2000, 03-22T09:00 172.4000]` → `['176.5000', '176.5000', '174.2000', null,
-  '172.4000']` (today: `'172.4000'` on `CC_OPEN`, `'174.2000'` on `ROLL_TO`).
+2027-03-22]`, snapshots in server order `[03-01T10:00 176.5000, 03-19T16:30 176.5000,
+03-22T18:00 174.2000, 03-22T09:00 172.4000]` → `['176.5000', '176.5000', '174.2000', null,
+'172.4000']` (today: `'172.4000'` on `CC_OPEN`, `'174.2000'` on `ROLL_TO`).
 - Days passed out of order are still sorted by date while each day keeps its input order: the
   same snapshots with the 03-01 row moved last → same result.
 - All existing cases pass unchanged (they pass snapshots in time order).
@@ -216,7 +216,7 @@ No property — renderer helper, not a core engine.
 **Green — implementation:**
 
 - `deriveRunningBasis`: `const sorted = [...snapshots].sort((a, b) =>
-  snapshotEventDate(a).localeCompare(snapshotEventDate(b)))` (stable; equal dates keep input
+snapshotEventDate(a).localeCompare(snapshotEventDate(b)))` (stable; equal dates keep input
   order). Doc comment: "`snapshots` in `positions:get`'s `allSnapshots` order — within a trade
   date, recording order; the clock time in `snapshotAt` orders nothing."
 - `snapshotEventDate(snapshot)` keeps `snapshot.snapshotAt.slice(0, 10)` with a comment that this is
@@ -252,15 +252,15 @@ dates relative to the run day (open question 5). `disposeTimeline` in `afterEach
 **Red — tests to write** (one per acceptance scenario; names mirror OPT-31):
 
 1. **A buyback dated before a recorded LEAPS roll becomes the current basis** — `Close Short
-   Early →`, cost `0.55`, fill `2027-07-02`, `Confirm Close`, `Done`. `currentSnapshot` reads
+Early →`, cost `0.55`, fill `2027-07-02`, `Confirm Close`, `Done`. `currentSnapshot` reads
    `{ triggerEvent: 'PMCC_SHORT_CLOSED', basisPerShare: '9.0500' }`; `listItem` reads
    `effectiveCostBasis '9.0500'`, `premiumCollected '1345.0000'`; both equal
    `getPosition(id).pmccLedger` (`basisPerShare`, `shortCreditsTotal`); the `Cost basis / share`
    drawer cell reads `$9.05`.
 2. **A short-call roll dated before a recorded LEAPS roll becomes the current basis** —
    `window.api.rollPmccShortCall({ positionId, costToClosePerContract: 0.9,
-   newPremiumPerContract: 1.6, newStrike: 114, newExpiration: '2027-08-20', fillDate:
-   '2027-07-02' })` (the Given). `currentSnapshot.basisPerShare` is `'7.8000'` and equals
+newPremiumPerContract: 1.6, newStrike: 114, newExpiration: '2027-08-20', fillDate:
+'2027-07-02' })` (the Given). `currentSnapshot.basisPerShare` is `'7.8000'` and equals
    `pmccLedger.basisPerShare`; `triggerEvent 'PMCC_SHORT_ROLL'`.
 3. **An expiration recorded after a later-dated LEAPS roll is the latest event** — Background
    LEAPS roll with `fillDate: '2027-07-19'` instead; `Record Expiration →`, `Confirm Expiration`.
@@ -268,9 +268,9 @@ dates relative to the run day (open question 5). `disposeTimeline` in `afterEach
 4. **A PMCC closed on the day its last short expired shows its final P&L** — record the
    expiration through the sheet, `setRecordedTime(…, 'PMCC_SHORT_EXPIRED', '15:00')`; close
    through `Close Position`, sale `24.10`, fill `2027-07-16`, then `setRecordedTime(…,
-   'PMCC_LEAPS_CLOSED', '09:00')`; reload. `currentSnapshot` is `{ triggerEvent:
-   'PMCC_LEAPS_CLOSED', finalPnl: '1560.0000' }` and the closed banner reads `Final P&L
-   +$1,560.00`.
+'PMCC_LEAPS_CLOSED', '09:00')`; reload. `currentSnapshot` is `{ triggerEvent:
+'PMCC_LEAPS_CLOSED', finalPnl: '1560.0000' }` and the closed banner reads `Final P&L
++$1,560.00`.
 5. **History keeps trade-date order** — after test 1's buyback, `snapshots(page, id)` lists
    `PMCC_SHORT_CLOSED` (its `snapshotAt` starting `2027-07-02`) before `PMCC_LEAPS_ROLL`
    (`2027-07-09`). Passes on `main`; it fails if history is moved to pure recording order.
@@ -279,7 +279,7 @@ dates relative to the run day (open question 5). `disposeTimeline` in `afterEach
    `localDate(30)`, fill today; `setRecordedTime(…, 'CC_OPEN', '18:00')`; `Roll CC →` to $185
    expiring `localDate(60)`, cost to close `1.00`, new premium `2.80`, fill today;
    `setRecordedTime(…, 'CC_ROLL', '09:00')`; reload. `currentSnapshot` is `{ triggerEvent:
-   'CC_ROLL', basisPerShare: '172.4000' }`; the AAPL `WheelCard` footer reads `Cost basis $172.40`
+'CC_ROLL', basisPerShare: '172.4000' }`; the AAPL `WheelCard` footer reads `Cost basis $172.40`
    and `Premium collected $760.00`.
 7. **The next wheel leg builds on the most recently recorded basis** — test 6's state, then
    `Record Call-Away`, submit. The success state shows `+$1,260.00` and not `$1,080`; the leg
@@ -316,17 +316,17 @@ Tests 1-4 and 6-8 fail on `main` (the "today" values in `data-model.md` § 5); 5
 
 ## AC Audit
 
-| #   | Acceptance scenario (OPT-31)                                                     | Service / unit test (Area)                              | E2e test |
-| --- | -------------------------------------------------------------------------------- | ------------------------------------------------------- | -------- |
-| 1   | A buyback dated before a recorded LEAPS roll becomes the current basis            | `snapshot-order-pmcc.test.ts` § 5.2 current, list (1)    | 1        |
-| 2   | A short-call roll dated before a recorded LEAPS roll becomes the current basis    | `snapshot-order-pmcc.test.ts` § 5.3 (1)                  | 2        |
-| 3   | An expiration recorded after a later-dated LEAPS roll is the latest event         | `snapshot-order-pmcc.test.ts` § 5.4 (1)                  | 3        |
-| 4   | A PMCC closed on the day its last short expired shows its final P&L               | `snapshot-order-pmcc.test.ts` § 5.5 (1)                  | 4        |
-| 5   | History keeps trade-date order                                                    | `snapshot-order-pmcc.test.ts` § 5.2 history; `get-position.test.ts` (1) | 5        |
-| 6   | A wheel roll recorded a day late becomes the current basis                        | `snapshot-order-wheel.test.ts` § 5.6 current, list (1)   | 6        |
-| 7   | The next wheel leg builds on the most recently recorded basis                     | `snapshot-order-wheel.test.ts` § 5.6 call-away (1)       | 7        |
-| 8   | Wheel history keeps trade-date order                                              | `snapshot-order-wheel.test.ts` history (1); `deriveRunningBasis.test.ts`, `PositionCockpit.spec.tsx` (2) | 8        |
-| 9   | Entries recorded in date order are unchanged                                      | § 5.7 tests in both scenario files; property (1)         | 9        |
+| #   | Acceptance scenario (OPT-31)                                                   | Service / unit test (Area)                                                                               | E2e test |
+| --- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | -------- |
+| 1   | A buyback dated before a recorded LEAPS roll becomes the current basis         | `snapshot-order-pmcc.test.ts` § 5.2 current, list (1)                                                    | 1        |
+| 2   | A short-call roll dated before a recorded LEAPS roll becomes the current basis | `snapshot-order-pmcc.test.ts` § 5.3 (1)                                                                  | 2        |
+| 3   | An expiration recorded after a later-dated LEAPS roll is the latest event      | `snapshot-order-pmcc.test.ts` § 5.4 (1)                                                                  | 3        |
+| 4   | A PMCC closed on the day its last short expired shows its final P&L            | `snapshot-order-pmcc.test.ts` § 5.5 (1)                                                                  | 4        |
+| 5   | History keeps trade-date order                                                 | `snapshot-order-pmcc.test.ts` § 5.2 history; `get-position.test.ts` (1)                                  | 5        |
+| 6   | A wheel roll recorded a day late becomes the current basis                     | `snapshot-order-wheel.test.ts` § 5.6 current, list (1)                                                   | 6        |
+| 7   | The next wheel leg builds on the most recently recorded basis                  | `snapshot-order-wheel.test.ts` § 5.6 call-away (1)                                                       | 7        |
+| 8   | Wheel history keeps trade-date order                                           | `snapshot-order-wheel.test.ts` history (1); `deriveRunningBasis.test.ts`, `PositionCockpit.spec.tsx` (2) | 8        |
+| 9   | Entries recorded in date order are unchanged                                   | § 5.7 tests in both scenario files; property (1)                                                         | 9        |
 
 Every AC scenario has a named e2e test whose name is the scenario's title. The PMCC "current
 cost-basis snapshot" and list figures are asserted through `positions:get` / `positions:list`,

@@ -84,9 +84,9 @@ TZ=America/New_York MAIN_VITE_LOG_LEVEL=debug pnpm test:e2e e2e/pmcc-no-short-al
   LEAPS-only with `recordEvent` (`e2e/pmcc-ledger-helpers.ts`, the
   `_test:pmcc-record-leg-event` seam) writing `SHORT_CALL_EXPIRED` filled `localToday()`.
 - Sell a new short through the real IPC: `window.api.sellPmccShort({ positionId, strike: 112,
-  expiration: localDate(30), contracts: 1, fillPrice: 2.1, fillDate: localToday(), fees: 0 })`.
+expiration: localDate(30), contracts: 1, fillPrice: 2.1, fillDate: localToday(), fees: 0 })`.
 - Close through the real IPC: `window.api.closePmcc({ positionId, salePricePerShare: 30,
-  fillDate: localToday(), fees: 0 })`.
+fillDate: localToday(), fees: 0 })`.
 - Dismiss with `dismissAlertViaQueue(page, 'XYZ')` (`e2e/alert-helpers.ts`).
 - Ordering: MSFT wheel CC at 7 DTE (`seedMsftCoveredCall(page, 7)`), ABC PMCC with a `$60`
   short at `localDate(12)` and a `$40` LEAPS at `localDate(287)`, AAPL CSP assigned into
