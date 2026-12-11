@@ -32,8 +32,8 @@ See [Dates and Time](../../domain/dates-and-time.md) for the full rules.
 
 ## Alternatives considered
 
-- **Host-local today** (`localToday()`, the original wheel convention) — rejected: correct only
-  when the host is in Eastern time.
+- **Host-local today** (`localToday()`, the original wheel convention, deleted by US-128) —
+  rejected: correct only when the host is in Eastern time.
 - **UTC today** — rejected: the UTC date changes at 7 PM or 8 PM Eastern, mid-evening, when traders
   journal.
 - **A user-configurable time zone** — rejected: the market's calendar does not change with the
@@ -43,11 +43,17 @@ See [Dates and Time](../../domain/dates-and-time.md) for the full rules.
 
 ## Consequences
 
-- `localToday()` and the host-zone default `now` in `computeDte` are departures, recorded in
-  [Dates and Time § Current state](../../domain/dates-and-time.md#current-state-2026-12-05) and
-  scheduled for removal by a Linear story.
+- `localToday()` and the host-zone default `now` in `computeDte` were departures from this
+  decision. [US-128](../../features/us-128-one-clock-for-today-and-dte.md) removed both: every
+  service takes `{ today }` (`ServiceToday` in `src/main/dates.ts`) from `easternToday()`,
+  `computeDte` takes a civil `today` with no default, and the renderer reads one clock
+  (`src/renderer/src/lib/app-clock.ts`). `localToday` / `localDate` no longer exist.
+- Host-zone independence is tested, not assumed: `*.zones.test.*` files run once per zone in
+  `HOST_ZONES`, and the e2e suite runs on a pinned instant. See
+  [Dates and Time § Proving host-zone independence](../../domain/dates-and-time.md#proving-host-zone-independence).
 - `snapshot_at` keeps its existing format until a migration splits it into a trade date and a
-  recording instant. Readers use only its first ten characters.
+  recording instant. Readers use only its first ten characters. It is the one remaining departure
+  ([Dates and Time § Current state](../../domain/dates-and-time.md#current-state-2026-12-11)).
 - New date fields declare whether they are civil dates or instants, and new rules take `today` as
   an argument.
 
@@ -55,5 +61,7 @@ See [Dates and Time](../../domain/dates-and-time.md) for the full rules.
 
 - `src/main/core/trading-calendar.ts` (`etDateOf`, `etInstantAt`)
 - `src/main/ipc/positions.ts` (`easternToday`)
-- US-119, US-120, US-115: the PMCC actions that already inject Eastern today
+- US-119, US-120, US-115: the PMCC actions that first injected Eastern today
+- [US-128](../../features/us-128-one-clock-for-today-and-dte.md): Eastern today in every service,
+  civil-day DTE, the renderer's one clock and the host-zone test matrix
 - US-126: recording order for the current snapshot

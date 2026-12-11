@@ -82,7 +82,7 @@ The done state — encoded as architectural rule rather than aspiration — is t
 
 <!-- /generated -->
 
-<!-- generated:from design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-18 -->
+<!-- generated:from design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-18,us-129 -->
 
 ## Token catalogue
 
@@ -147,9 +147,11 @@ Reusable components above shadcn that the design system relies on. Located in `s
 - `ErrorAlert({ children })` — `role="alert"` `bg-wb-red-dim` / `text-wb-red` block for inline errors.
 - `SectionCard({ header?, children })` — bordered surface card with optional uppercase header bar.
 - `NavItem({ href, label, icon, active })` — sidebar nav row using the `wb-nav-link` CSS hover class.
-- `PageLayout`, `StatGrid`, `Stat`, `Breadcrumb`, `FormField`, `FormButton`, `AlertBox`, `Caption`, `NumberInput`, `DatePicker`, `CcPnlPreview`, `TablePrimitives`, `Badge` — all live in `components/ui/`. Referenced for completeness; not exhaustively detailed here.
+- `LinkButton({ className?, ...buttonProps })` (`components/ui/LinkButton.tsx`, US-129) — a `type="button"` that reads as a teal text link (`text-wb-teal`, `font-wb-mono`, no border or background). Used for the PMCC entry's `Not listed? Enter strike and expiration`, `Pick from the chain`, `Edit` and `Done`.
+- `DatePicker` (`components/ui/date-picker.tsx`) — the popover calendar behind every date field. Since US-129 it takes a `ref` for its trigger button, so React Hook Form's `setFocus` can reach a date field; `LegDatePicker` (`components/LegDatePicker.tsx`) is the `Controller` wrapper that passes the ref through.
+- `PageLayout`, `StatGrid`, `Stat`, `Breadcrumb`, `FormField`, `FormButton`, `AlertBox`, `Caption`, `NumberInput`, `CcPnlPreview`, `TablePrimitives`, `Badge` — all live in `components/ui/`. Referenced for completeness; not exhaustively detailed here.
 
-`src/renderer/src/lib/format.ts` (`fmtMoney`, `fmtPct`, `fmtDate`, `pnlColor`, `computeDte`) and `src/renderer/src/lib/phase.ts` (`PHASE_LABEL`, `PHASE_LABEL_SHORT`, `PHASE_COLOR`) are the canonical pure-function modules every page imports.
+`src/renderer/src/lib/format.ts` (`fmtMoney`, `fmtPct`, `fmtDate`, `pnlColor`, `computeDte`) and `src/renderer/src/lib/phase.ts` (`PHASE_LABEL`, `PHASE_LABEL_SHORT`, `PHASE_COLOR`) are the canonical pure-function modules every page imports. Money text shared with the main process comes from `src/shared/money-text.ts` (`fmtMoneyGrouped`, `signedMoneyGrouped`, `minusMoneyGrouped`); US-129 added `fmtStrikeShort` there, a short strike label that drops the cents on a whole-dollar strike (`$90`, but `$107.50`), used by the step tabs and the fill rows.
 
 ## Position-card primitives
 
@@ -164,6 +166,19 @@ Reusable components above shadcn that the design system relies on. Located in `s
 - `styles.ts` — shared class strings `EYEBROW`, `HEADLINE_FIGURE`, `SUB`, `TICKER_LINK`, `OPEN_LINK`, and `TONE_TEXT_CLASS: Record<CardTone, string>`.
 
 `CardTone` and `CardAction` come from `src/renderer/src/lib/card-actions.ts`; `CardAccent` is defined in `position-card/types.ts`. Referenced for completeness — the card anatomy is on [us-18 — Position cards](../features/us-18-position-cards.md).
+
+## PMCC entry steps and chain picker
+
+US-129 added the pieces the three-step PMCC entry and the Sell Short Call sheet compose. They live in `src/renderer/src/components/`, use Tailwind and `wb-*` tokens only, and carry their state in ARIA attributes rather than test ids:
+
+- `PmccStepTabs({ current, reachable, picks, errors, onStep, disabled? })` — a `nav` labelled `Steps` holding three buttons, `1 · LEAPS`, `2 · Short call` and `3 · Fills`. The current step has `aria-current="step"` and is gold (`border-wb-gold text-wb-gold`). A set leg's tab shows its pick (`Sep 17 '27 $90`) under the name. A step not yet reachable is `disabled`. A step whose fields hold an error shows a `bg-wb-red` dot and adds `, has an error` to its accessible name. Step names, ownership and reachability come from `lib/pmcc-entry-steps.ts` (`STEP_NAME`, `STEP_FIELDS`, `reachableSteps`, `stepErrorFlags`, `pickLabel`).
+- `ExpirationStrikePicker({ legLabel, chain, selectedContractId, onSelect, onManual, today })` — two button groups and a notice:
+  - **Expiration chips** — a `role="group"` labelled `<Leg> expiration`. Each chip is a two-line button, the date (`Sep 17 '27`) over the DTE (`286 DTE`), with `aria-pressed`; the pressed chip is `border-wb-gold text-wb-gold`.
+  - **Ladder rows** — a `role="group"` labelled `<Leg> strikes` under the column heads Strike, Δ, Bid × Ask and Mid. Each row is a real `button` on a four-column grid with `aria-pressed`, an accessible name from `ladderRowLabel` and a `data-contract-id`. The pressed row is `border-wb-gold bg-wb-gold-dim text-wb-gold`; the others are `bg-wb-bg-elevated` with `hover:bg-wb-bg-hover`. A contract without Greeks shows `—` for Δ. The ladder lists in-band strikes only (plus a kept selection and contracts without Greeks); there is no dimmed out-of-band row.
+  - **Chain notice** — one `role="status"` block per leg (`bg-wb-gold-dim text-wb-gold`), then the `Not listed? Enter strike and expiration` `LinkButton`.
+- `FillDetails({ today })` — the Fills step's disclosure for fees and fill dates, read from the form context. Collapsed, it is one line from `fillDetailsSummary` (`Filled today · $0.00 fees`) with an `Edit` link. Expanded, it is a bordered two-column grid of LEAPS fill date, Short fill date, LEAPS fees and Short fees with a `Done` link. It stays open while any of its four fields holds an error, so a rejected fee or date is never hidden.
+
+How the steps route errors and what a pick writes are on [us-129 — PMCC entry in three steps](../features/us-129-pmcc-entry-steps.md) and in [ADR: call-chain picker](./02-adrs/call-chain-picker-client-side-delta-band.md).
 
 ## Mount-point contract
 
@@ -183,7 +198,7 @@ Every Sheet's `createPortal(..., document.getElementById('sheet-portal'))` mount
 
 <!-- /generated -->
 
-<!-- generated:from design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-18 -->
+<!-- generated:from design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-18,us-129 -->
 
 ## Driven by
 
@@ -199,6 +214,7 @@ Every Sheet's `createPortal(..., document.getElementById('sheet-portal'))` mount
 - [us-12 — Roll a CSP](../features/us-12-roll-csp.md)
 - [us-34 — Position cockpit](../features/us-34-position-cockpit.md)
 - [us-18 — Position cards](../features/us-18-position-cards.md)
+- [us-129 — PMCC entry in three steps](../features/us-129-pmcc-entry-steps.md)
 
 ## Related ADRs
 
@@ -207,6 +223,7 @@ Every Sheet's `createPortal(..., document.getElementById('sheet-portal'))` mount
 - [shadcn collapsible drawers](./02-adrs/shadcn-collapsible-drawers.md) — where shadcn primitives sit beneath the `wb-*` token surface.
 - [wouter hash routing](./02-adrs/wouter-hash-routing-query-prefill.md) — the routing layer the layout primitives live inside.
 - [Position-card primitives shared across strategies](./02-adrs/position-card-primitives-shared-across-strategies.md) — one card primitive set for wheel and PMCC cards.
+- [Call-chain picker](./02-adrs/call-chain-picker-client-side-delta-band.md) — the expiration chips and strike ladder, and what a pick writes.
 
 <!-- /generated -->
 
