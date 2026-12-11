@@ -257,14 +257,19 @@ describe('[US-126] recordCallAwayPosition — after the covered call was rolled'
   function rolledCallPosition(db: ReturnType<typeof makeTestDb>): string {
     const positionId = makeCcOpenPosition(db).positionId
     vi.setSystemTime(at(ROLL_DATE, 11))
-    rollCcPosition(db, positionId, {
+    rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1,
-      newPremiumPerContract: 2.75,
-      newStrike: 185,
-      newExpiration: ROLLED_EXPIRATION,
-      fillDate: ROLL_DATE
-    })
+      {
+        positionId,
+        costToClosePerContract: 1,
+        newPremiumPerContract: 2.75,
+        newStrike: 185,
+        newExpiration: ROLLED_EXPIRATION,
+        fillDate: ROLL_DATE
+      },
+      { today: ROLL_DATE }
+    )
     return positionId
   }
 

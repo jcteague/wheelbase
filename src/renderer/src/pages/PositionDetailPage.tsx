@@ -24,6 +24,7 @@ import { LoadingState } from '../components/ui/LoadingState'
 import { usePosition } from '../hooks/usePosition'
 import { useOptionSnapshots, type ActiveLegSummary } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
+import { openCoveredCallLeg } from '../../../shared/covered-call-leg'
 import { buildOccSymbol } from '../../../shared/option-symbol'
 import { pmccShortState } from '../../../main/core/pmcc-actions'
 import { latestFillDate } from '../../../main/core/pmcc-rules'
@@ -167,6 +168,8 @@ export function PositionDetailPage(): React.JSX.Element {
   const ccExpired =
     position.phase === 'CC_OPEN' && activeLeg ? computeDte(activeLeg.expiration) <= 0 : false
   const assignLeg = legs.find((leg) => leg.legRole === 'ASSIGN')
+  // [US-127] The call a roll buys back: the CC_OPEN, or the ROLL_TO of an earlier roll.
+  const openCall = openCoveredCallLeg(activeLeg)
   const leapsLedger = pmccLeapsLedger(pmccLedger)
   // Only an open PMCC with its LEAPS and no short call sells one — except that the sheet's own
   // sale opens the short, and the sheet then stays on its success view until it is closed.
@@ -331,15 +334,16 @@ export function PositionDetailPage(): React.JSX.Element {
           onClose={handleCloseRollCsp}
         />
       )}
-      {rollCcOpen && activeLeg && costBasisSnapshot && (
+      {rollCcOpen && openCall && costBasisSnapshot && (
         <RollCcSheet
           open
           positionId={position.id}
           ticker={position.ticker}
-          strike={activeLeg.strike}
-          expiration={activeLeg.expiration}
-          contracts={activeLeg.contracts}
-          premiumPerContract={activeLeg.premiumPerContract}
+          strike={openCall.strike}
+          expiration={openCall.expiration}
+          contracts={openCall.contracts}
+          premiumPerContract={openCall.premiumPerContract}
+          ccOpenFillDate={openCall.fillDate}
           basisPerShare={costBasisSnapshot.basisPerShare}
           totalPremiumCollected={costBasisSnapshot.totalPremiumCollected}
           onClose={handleCloseRollCc}

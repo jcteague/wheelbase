@@ -68,14 +68,19 @@ function buildFullLifecycle(db: ReturnType<typeof makeTestDb>): string {
   })
 
   // CC roll-up to $52: net credit = 2.80 - 2.00 = 0.80 (strike delta ignored for CC)
-  rollCcPosition(db, position.id, {
-    positionId: position.id,
-    costToClosePerContract: 2.0,
-    newPremiumPerContract: 2.8,
-    newStrike: 52,
-    newExpiration: '2026-05-15',
-    fillDate: '2026-03-01'
-  })
+  rollCcPosition(
+    db,
+    position.id,
+    {
+      positionId: position.id,
+      costToClosePerContract: 2.0,
+      newPremiumPerContract: 2.8,
+      newStrike: 52,
+      newExpiration: '2026-05-15',
+      fillDate: '2026-03-01'
+    },
+    { today: '2026-03-01' }
+  )
 
   return position.id
 }

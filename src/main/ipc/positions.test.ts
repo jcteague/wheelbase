@@ -871,7 +871,8 @@ describe('registerPositionsHandlers', () => {
       }
     })
 
-    registerPositionsHandlers(db)
+    // [US-127] 02:30Z on the 20th is still the 19th in New York: the roll is judged on the 19th.
+    registerPositionsHandlers(db, { getCurrentDate: () => new Date('2027-04-20T02:30:00Z') })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -886,13 +887,18 @@ describe('registerPositionsHandlers', () => {
       newStrike: 190
     })
 
-    expect(rollCcPosition).toHaveBeenCalledWith(db, '11111111-1111-4111-8111-111111111111', {
-      positionId: '11111111-1111-4111-8111-111111111111',
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: '2026-05-16',
-      newStrike: 190
-    })
+    expect(rollCcPosition).toHaveBeenCalledWith(
+      db,
+      '11111111-1111-4111-8111-111111111111',
+      {
+        positionId: '11111111-1111-4111-8111-111111111111',
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: '2026-05-16',
+        newStrike: 190
+      },
+      { today: '2027-04-19' }
+    )
     expect(result).toMatchObject({
       ok: true,
       position: { phase: 'CC_OPEN' },

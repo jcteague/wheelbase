@@ -137,6 +137,12 @@ describe('RollCspPayloadSchema', () => {
       RollCspPayloadSchema.parse({ ...VALID_ROLL_CSP_PAYLOAD, newExpiration: '' })
     ).toThrow()
   })
+
+  // [US-127] tightened only the covered-call roll's fill date; the CSP roll's is unchanged.
+  it('still accepts a fillDate that is not YYYY-MM-DD', () => {
+    const result = RollCspPayloadSchema.parse({ ...VALID_ROLL_CSP_PAYLOAD, fillDate: '3/19/2027' })
+    expect(result.fillDate).toBe('3/19/2027')
+  })
 })
 
 const VALID_ROLL_CC_PAYLOAD = {
@@ -181,6 +187,18 @@ describe('RollCcPayloadSchema', () => {
       RollCcPayloadSchema.safeParse({ ...VALID_ROLL_CC_PAYLOAD, newExpiration: '04/13/2026' })
         .success
     ).toBe(false)
+  })
+
+  // [US-127] The fill-date floor compares ISO days as strings, so the fill date must be one.
+  it('rejects a fillDate that is not YYYY-MM-DD, on fillDate', () => {
+    const result = RollCcPayloadSchema.safeParse({
+      ...VALID_ROLL_CC_PAYLOAD,
+      fillDate: '3/19/2027'
+    })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['fillDate'], message: 'Must be a valid date (YYYY-MM-DD)' })
+    ])
   })
 })
 

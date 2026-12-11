@@ -826,54 +826,111 @@ describe('rollCsp', () => {
 // ---------------------------------------------------------------------------
 
 describe('rollCc', () => {
-  function validRollCcInput(overrides: Partial<RollCcInput> = {}): RollCcInput {
+  // [US-127] The AAPL covered call: $182.00 · 2027-04-16, sold 2027-03-22; today is 2027-04-19.
+  function validRoll(overrides: Partial<RollCcInput> = {}): RollCcInput {
     return {
       currentPhase: 'CC_OPEN',
-      currentStrike: '185.00',
-      currentExpiration: '2026-04-18',
+      openCall: { strike: '182.0000', expiration: '2027-04-16', fillDate: '2027-03-22' },
+      fillDate: '2027-03-22',
+      referenceDate: '2027-04-19',
+      newStrike: '185.0000',
+      newExpiration: '2027-05-21',
+      costToClosePerContract: '1.0000',
+      newPremiumPerContract: '2.8000',
+      ...overrides
+    }
+  }
+
+  // The pre-US-127 cases: a $185.00 · 2026-04-18 call, rolled on the day it was sold.
+  const CALL_185 = { strike: '185.00', expiration: '2026-04-18', fillDate: '2026-04-01' }
+  function validRollCcInput(overrides: Partial<RollCcInput> = {}): RollCcInput {
+    return validRoll({
+      openCall: CALL_185,
+      fillDate: '2026-04-01',
+      referenceDate: '2026-04-01',
       newStrike: '190.00',
       newExpiration: '2026-05-16',
       costToClosePerContract: '2.50',
       newPremiumPerContract: '3.00',
       ...overrides
-    }
+    })
   }
 
+  const issueOf = (input: RollCcInput): { field: string; code: string; message: string } => {
+    const { field, code, message } = catchValidation(() => rollCc(input))
+    return { field, code, message }
+  }
+
+  describe('[US-127] fill-date window', () => {
+    it('refuses a roll dated before the call it replaces was sold, naming the sale date', () => {
+      expect(issueOf(validRoll({ fillDate: '2027-03-19' }))).toEqual({
+        field: 'fillDate',
+        code: 'close_date_before_open',
+        message: 'Fill date cannot be before the call being rolled was sold (2027-03-22)'
+      })
+    })
+
+    it('records a roll on the day the call was sold', () => {
+      expect(rollCc(validRoll({ fillDate: '2027-03-22' }))).toEqual({ phase: 'CC_OPEN' })
+    })
+
+    it('refuses a roll dated after the call it replaces expired, naming the expiration', () => {
+      expect(issueOf(validRoll({ fillDate: '2027-04-19' }))).toEqual({
+        field: 'fillDate',
+        code: 'close_date_after_expiration',
+        message: 'Fill date cannot be after the call being rolled expired (2027-04-16)'
+      })
+    })
+
+    it('records a roll on the expiration day', () => {
+      expect(rollCc(validRoll({ fillDate: '2027-04-16' }))).toEqual({ phase: 'CC_OPEN' })
+    })
+
+    it('refuses a roll dated after the reference date as in the future', () => {
+      expect(issueOf(validRoll({ fillDate: '2027-04-02', referenceDate: '2027-04-01' }))).toEqual({
+        field: 'fillDate',
+        code: 'cannot_be_future',
+        message: 'Fill date cannot be in the future'
+      })
+    })
+
+    it('refuses a CC_OPEN position with no open covered call', () => {
+      expect(issueOf(validRoll({ openCall: null }))).toEqual({
+        field: '__root__',
+        code: 'no_open_covered_call',
+        message: 'No open covered call on this position'
+      })
+    })
+
+    it('reports the phase before a missing open call', () => {
+      expect(issueOf(validRoll({ currentPhase: 'CSP_OPEN', openCall: null }))).toEqual({
+        field: '__phase__',
+        code: 'invalid_phase',
+        message: 'No open covered call on this position'
+      })
+    })
+
+    it('reports the fill date before the money', () => {
+      expect(
+        issueOf(validRoll({ fillDate: '2027-03-19', costToClosePerContract: '0' }))
+      ).toMatchObject({ field: 'fillDate', code: 'close_date_before_open' })
+    })
+  })
+
   it('throws must_be_on_or_after_current when newExpiration is before currentExpiration', () => {
-    const e = catchValidation(() =>
-      rollCc(
-        validRollCcInput({
-          currentExpiration: '2026-04-18',
-          newExpiration: '2026-03-01'
-        })
-      )
-    )
+    const e = catchValidation(() => rollCc(validRollCcInput({ newExpiration: '2026-03-01' })))
     expect(e.field).toBe('newExpiration')
     expect(e.code).toBe('must_be_on_or_after_current')
   })
 
   it('accepts same expiration (>= not >)', () => {
-    const result = rollCc(
-      validRollCcInput({
-        currentExpiration: '2026-04-18',
-        newExpiration: '2026-04-18',
-        currentStrike: '185.00',
-        newStrike: '190.00'
-      })
-    )
+    const result = rollCc(validRollCcInput({ newExpiration: '2026-04-18', newStrike: '190.00' }))
     expect(result.phase).toBe('CC_OPEN')
   })
 
   it('throws no_change when strike and expiration are both unchanged', () => {
     const e = catchValidation(() =>
-      rollCc(
-        validRollCcInput({
-          currentStrike: '185.00',
-          newStrike: '185.00',
-          currentExpiration: '2026-04-18',
-          newExpiration: '2026-04-18'
-        })
-      )
+      rollCc(validRollCcInput({ newStrike: '185.00', newExpiration: '2026-04-18' }))
     )
     expect(e.field).toBe('__roll__')
     expect(e.code).toBe('no_change')
@@ -892,52 +949,22 @@ describe('rollCc', () => {
   })
 
   it('returns { phase: CC_OPEN } on valid roll up and out', () => {
-    const result = rollCc(
-      validRollCcInput({
-        currentStrike: '185.00',
-        newStrike: '190.00',
-        currentExpiration: '2026-04-18',
-        newExpiration: '2026-05-16',
-        costToClosePerContract: '2.50',
-        newPremiumPerContract: '3.00'
-      })
-    )
+    const result = rollCc(validRollCcInput({ newStrike: '190.00', newExpiration: '2026-05-16' }))
     expect(result.phase).toBe('CC_OPEN')
   })
 
   it('returns { phase: CC_OPEN } on roll up (same expiration, higher strike)', () => {
-    const result = rollCc(
-      validRollCcInput({
-        currentStrike: '185.00',
-        newStrike: '190.00',
-        currentExpiration: '2026-04-18',
-        newExpiration: '2026-04-18'
-      })
-    )
+    const result = rollCc(validRollCcInput({ newStrike: '190.00', newExpiration: '2026-04-18' }))
     expect(result.phase).toBe('CC_OPEN')
   })
 
   it('returns { phase: CC_OPEN } on roll down (same expiration, lower strike)', () => {
-    const result = rollCc(
-      validRollCcInput({
-        currentStrike: '185.00',
-        newStrike: '180.00',
-        currentExpiration: '2026-04-18',
-        newExpiration: '2026-04-18'
-      })
-    )
+    const result = rollCc(validRollCcInput({ newStrike: '180.00', newExpiration: '2026-04-18' }))
     expect(result.phase).toBe('CC_OPEN')
   })
 
   it('returns { phase: CC_OPEN } on roll out (same strike, later expiration)', () => {
-    const result = rollCc(
-      validRollCcInput({
-        currentStrike: '185.00',
-        newStrike: '185.00',
-        currentExpiration: '2026-04-18',
-        newExpiration: '2026-05-16'
-      })
-    )
+    const result = rollCc(validRollCcInput({ newStrike: '185.00', newExpiration: '2026-05-16' }))
     expect(result.phase).toBe('CC_OPEN')
   })
 
@@ -952,8 +979,8 @@ describe('rollCc', () => {
       'CC_CLOSED_PROFIT',
       'CC_CLOSED_LOSS',
       'WHEEL_COMPLETE'
-    ])('throws invalid_phase when currentPhase is %s', (phase) => {
-      const e = catchValidation(() => rollCc(validRollCcInput({ currentPhase: phase as never })))
+    ] as const)('throws invalid_phase when currentPhase is %s', (phase) => {
+      const e = catchValidation(() => rollCc(validRollCcInput({ currentPhase: phase })))
       expect(e.field).toBe('__phase__')
       expect(e.code).toBe('invalid_phase')
     })

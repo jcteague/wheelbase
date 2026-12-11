@@ -3,21 +3,21 @@ import { money4 } from '../../shared/decimal-text'
 import { randomUUID } from 'node:crypto'
 import { calculateRollBasis } from '../core/costbasis'
 import { ValidationError, rollCc } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { RollCcPayload, RollCcResult } from '../schemas'
+import { openCoveredCallLeg } from '../../shared/covered-call-leg'
 import { getPosition } from './get-position'
+import { logPmccRollRejection } from './pmcc-roll-record'
 
 export function rollCcPosition(
   db: Database.Database,
   positionId: string,
-  payload: RollCcPayload
+  payload: RollCcPayload,
+  { today }: ServiceToday
 ): RollCcResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
-
-  logger.debug({ positionId, fillDate }, 'roll_cc_position_inputs')
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {
@@ -29,20 +29,29 @@ export function rollCcPosition(
     throw new ValidationError('__root__', 'no_active_leg', 'Position has no active leg')
   }
 
+  const openCall = openCoveredCallLeg(activeLeg)
+  logger.debug(
+    { positionId, fillDate, today, openCallFillDate: openCall?.fillDate ?? null },
+    'roll_cc_position_inputs'
+  )
+
   const costToCloseFormatted = money4(payload.costToClosePerContract)
   const newPremiumFormatted = money4(payload.newPremiumPerContract)
   const newStrikeFormatted = money4(payload.newStrike ?? activeLeg.strike)
 
   // Lifecycle validation
-  rollCc({
-    currentPhase: positionDetail.position.phase,
-    currentStrike: activeLeg.strike,
-    currentExpiration: activeLeg.expiration,
-    newStrike: newStrikeFormatted,
-    newExpiration: payload.newExpiration,
-    costToClosePerContract: costToCloseFormatted,
-    newPremiumPerContract: newPremiumFormatted
-  })
+  logPmccRollRejection(positionId, 'cc_roll_rejected', () =>
+    rollCc({
+      currentPhase: positionDetail.position.phase,
+      openCall,
+      fillDate,
+      referenceDate: today,
+      newStrike: newStrikeFormatted,
+      newExpiration: payload.newExpiration,
+      costToClosePerContract: costToCloseFormatted,
+      newPremiumPerContract: newPremiumFormatted
+    })
+  )
 
   // Cost basis calculation
   const prevSnapshot = positionDetail.costBasisSnapshot

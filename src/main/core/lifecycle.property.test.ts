@@ -158,8 +158,9 @@ describe('phase guards', () => {
       run: (currentPhase) =>
         rollCc({
           currentPhase,
-          currentStrike: '100',
-          currentExpiration: DAY,
+          openCall: { strike: '100', expiration: DAY, fillDate: DAY },
+          fillDate: DAY,
+          referenceDate: DAY,
           newStrike: '105',
           newExpiration: DAY,
           costToClosePerContract: '1',
@@ -426,10 +427,16 @@ describe('rollCc', () => {
           premium
         ) => {
           fc.pre(otherStrike !== currentStrike && laterExpiration !== currentExpiration)
+          // Sold and rolled on the current expiration day: inside the fill-date window.
           const input = {
             currentPhase: 'CC_OPEN' as const,
-            currentStrike,
-            currentExpiration,
+            openCall: {
+              strike: currentStrike,
+              expiration: currentExpiration,
+              fillDate: currentExpiration
+            },
+            fillDate: currentExpiration,
+            referenceDate: currentExpiration,
             newStrike: sameStrike ? currentStrike : otherStrike,
             newExpiration: sameExpiration ? currentExpiration : laterExpiration,
             costToClosePerContract: cost,
@@ -442,6 +449,47 @@ describe('rollCc', () => {
           }
         }
       )
+    )
+  })
+})
+
+// [US-127] A covered-call roll's fill date sits between the open call's sale and its expiration,
+// and not after today. Every other input is valid, so the window alone decides.
+describe('rollCc — fill-date window', () => {
+  const NEAR_DAYS = 3
+  const WINDOW_DAYS = 3
+  const shiftDay = (day: string, days: number): string =>
+    format(addDays(parseISO(day), days), 'yyyy-MM-dd')
+  // The fill anywhere, or within a few days of one of the three bounds.
+  const windowRoll = orderedDays(WINDOW_DAYS).chain(([openedOn, expiration, today]) =>
+    fc
+      .oneof(
+        isoDay,
+        ...[openedOn, expiration, today].map((bound) =>
+          fc.integer({ min: -NEAR_DAYS, max: NEAR_DAYS }).map((days) => shiftDay(bound, days))
+        )
+      )
+      .map((fillDate) => ({ openedOn, expiration, today, fillDate }))
+  )
+
+  it('accepts iff the sale ≤ the fill ≤ the expiration and the fill ≤ today', () => {
+    fc.assert(
+      fc.property(windowRoll, ({ openedOn, expiration, today, fillDate }) => {
+        const roll = (): unknown =>
+          rollCc({
+            currentPhase: 'CC_OPEN',
+            openCall: { strike: '100.0000', expiration, fillDate: openedOn },
+            fillDate,
+            referenceDate: today,
+            newStrike: '105.0000',
+            newExpiration: expiration,
+            costToClosePerContract: '1.0000',
+            newPremiumPerContract: '2.0000'
+          })
+        const inWindow = openedOn <= fillDate && fillDate <= expiration && fillDate <= today
+        if (inWindow) expect(roll()).toEqual({ phase: 'CC_OPEN' })
+        else expect(validationErrorOf(roll).field).toBe('fillDate')
+      })
     )
   })
 })

@@ -20,6 +20,11 @@ import type {
   RollPmccShortCallInput
 } from './lifecycle'
 import type { AssignPmccShortPayload, PmccAssignmentSettlement } from '../schemas'
+import {
+  CLOSE_FILL_DATE_IN_FUTURE,
+  fillDateWindowIssues,
+  type FillDateWindowWording
+} from './fill-date-window'
 
 /** The leg values the cross-leg rules read. `undefined` marks a value that is not yet decided
  *  (a form field mid-edit); every rule that reads it is skipped. */
@@ -498,13 +503,6 @@ export const FEES_NOT_NEGATIVE = {
   message: 'Fees cannot be negative.'
 } as const satisfies PmccRule
 
-/** A closing fill cannot be after today — shared by US-119's Close Short Early and US-120's LEAPS
- *  sale. Unlike `FILL_DATE_IN_FUTURE` it has no full stop: the wheel engines' wording. */
-export const CLOSE_FILL_DATE_IN_FUTURE = {
-  code: 'cannot_be_future',
-  message: 'Fill date cannot be in the future'
-} as const satisfies PmccRule
-
 /** Record Expiration waits until after the expiration; the message names that date. */
 export const expirationNotPassedMessage = (expiration: string): string =>
   `Cannot record expiration until after the expiration date (${expiration})`
@@ -520,29 +518,22 @@ export interface PmccShortCloseInput {
 /** The field the close-early rules report on — a real input key, shared with the form. */
 export type PmccShortCloseField = Extract<keyof PmccShortCloseInput, 'fillDate'>
 
+const PMCC_SHORT_CLOSE_WORDING: FillDateWindowWording = {
+  beforeOpen: (openedOn) => `Fill date cannot be before the short call was sold (${openedOn})`,
+  afterExpiration: (expiration) => `Fill date cannot be after the expiration (${expiration})`
+}
+
 /**
  * Every broken close-early fill-date rule, in the order `closePmccShortEarly` checks them:
- * before the short was sold → after its expiration → in the future. A fill after the expiration
- * is usually in the future too; the expiration issue leads because it is the one the trader
- * needs. The messages name the bound's date, which the form does not show. ISO dates compare
- * as strings.
+ * before the short was sold → after its expiration → in the future (the shared
+ * `fillDateWindowIssues`). The messages name the bound's date, which the form does not show.
  */
 export function pmccShortCloseIssues({
   openShort,
   fillDate,
   today
 }: PmccShortCloseInput): PmccIssue<PmccShortCloseField>[] {
-  return [
-    ...issueIf(fillDate < openShort.fillDate, 'fillDate', {
-      code: 'close_date_before_open',
-      message: `Fill date cannot be before the short call was sold (${openShort.fillDate})`
-    }),
-    ...issueIf(fillDate > openShort.expiration, 'fillDate', {
-      code: 'close_date_after_expiration',
-      message: `Fill date cannot be after the expiration (${openShort.expiration})`
-    }),
-    ...issueIf(fillDate > today, 'fillDate', CLOSE_FILL_DATE_IN_FUTURE)
-  ]
+  return fillDateWindowIssues({ openLeg: openShort, fillDate, today }, PMCC_SHORT_CLOSE_WORDING)
 }
 
 // [US-120] Closing a PMCC by selling its LEAPS.

@@ -4,7 +4,6 @@ import {
   beforeLeapsBought,
   beforePreviousShortRetired,
   beforeShortRetired,
-  CLOSE_FILL_DATE_IN_FUTURE,
   exceedsLeapsContracts,
   EXPIRATION_NOT_AFTER_FILL,
   expirationNotPassedMessage,
@@ -50,6 +49,7 @@ import {
   type PmccSubsequentShortInput,
   type PmccSubsequentShortValues
 } from './pmcc-rules'
+import { CLOSE_FILL_DATE_IN_FUTURE } from './fill-date-window'
 
 const TODAY = '2026-09-14'
 

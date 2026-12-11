@@ -597,7 +597,10 @@ export type RollCspResult = RollResultBase<'CSP_OPEN'>
 // Roll CC schemas
 // ---------------------------------------------------------------------------
 
-export const RollCcPayloadSchema = RollPayloadBaseSchema
+// [US-127] The fill-date window compares ISO days as strings, so the fill date must be one.
+export const RollCcPayloadSchema = RollPayloadBaseSchema.extend({
+  fillDate: IsoDateSchema.optional()
+})
 
 export type RollCcPayload = z.infer<typeof RollCcPayloadSchema>
 

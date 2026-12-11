@@ -86,9 +86,26 @@ vi.mock('../components/RollCspSheet', () => ({
 
 // Mock RollCcSheet to avoid testing it in isolation here
 vi.mock('../components/RollCcSheet', () => ({
-  RollCcSheet: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+  RollCcSheet: ({
+    open,
+    strike,
+    expiration,
+    ccOpenFillDate,
+    onClose
+  }: {
+    open: boolean
+    strike: string
+    expiration: string
+    ccOpenFillDate: string
+    onClose: () => void
+  }) =>
     open ? (
-      <div data-testid="roll-cc-sheet">
+      <div
+        data-testid="roll-cc-sheet"
+        data-strike={strike}
+        data-expiration={expiration}
+        data-cc-open-fill-date={ccOpenFillDate}
+      >
         <button data-testid="roll-cc-sheet-close" onClick={onClose}>
           Close
         </button>
@@ -1085,6 +1102,36 @@ it('PositionDetailPage: closes RollCcSheet when cancelled', async () => {
   expect(screen.getByTestId('roll-cc-sheet')).toBeInTheDocument()
   await user.click(screen.getByTestId('roll-cc-sheet-close'))
   expect(screen.queryByTestId('roll-cc-sheet')).not.toBeInTheDocument()
+})
+
+// [US-127] A rolled call is judged by the call the roll opened, not the original CC_OPEN.
+it('PositionDetailPage: hands RollCcSheet the ROLL_TO call a previous roll opened', async () => {
+  const user = userEvent.setup()
+  mockUsePosition.mockReturnValue({
+    isLoading: false,
+    isError: false,
+    data: {
+      ...CC_OPEN_DETAIL,
+      activeLeg: {
+        ...CC_OPEN_DETAIL.activeLeg,
+        id: 'leg-roll-to',
+        legRole: 'ROLL_TO' as const,
+        strike: '185.0000',
+        expiration: '2027-05-21',
+        fillDate: '2027-03-25',
+        rollChainId: 'chain-1'
+      }
+    },
+    error: null
+  } as unknown as ReturnType<typeof usePosition>)
+
+  render(<PositionDetailPage />)
+  await user.click(screen.getByTestId('roll-cc-btn'))
+
+  const sheet = screen.getByTestId('roll-cc-sheet')
+  expect(sheet).toHaveAttribute('data-strike', '185.0000')
+  expect(sheet).toHaveAttribute('data-expiration', '2027-05-21')
+  expect(sheet).toHaveAttribute('data-cc-open-fill-date', '2027-03-25')
 })
 
 it('PositionDetailPage: blurs content when RollCcSheet is open (overlayOpen=true)', async () => {

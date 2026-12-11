@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
+import type { ServiceToday } from '../dates'
+import { logger } from '../logger'
 import { isoDate, makeTestDb } from '../test-utils'
+import { closeCoveredCallPosition } from './close-covered-call-position'
+import { getPosition } from './get-position'
+import { recordAaplWheelThroughCcOpen } from './test-fixtures/wheel-chain'
 import { assignCspPosition } from './assign-csp-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { createPosition } from './positions'
@@ -8,6 +13,9 @@ import { rollCcPosition } from './roll-cc-position'
 import type { RollCcPayload } from '../schemas'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** The day the pre-US-127 cases record on: they open their call on the wall clock's today. */
+const asOfToday = (): ServiceToday => ({ today: isoDate(0) })
 
 function makeOpenCcPosition(db: ReturnType<typeof makeTestDb>): {
   positionId: string
@@ -48,13 +56,18 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId, ccExpiration } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60),
-      newStrike: 188
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60),
+        newStrike: 188
+      },
+      asOfToday()
+    )
 
     expect(result.position.phase).toBe('CC_OPEN')
     expect(result.position.status).toBe('ACTIVE')
@@ -81,13 +94,18 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60),
-      newStrike: 188
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60),
+        newStrike: 188
+      },
+      asOfToday()
+    )
 
     expect(result.costBasisSnapshot.triggerEvent).toBe('CC_ROLL')
   })
@@ -96,12 +114,17 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 3.0,
-      newPremiumPerContract: 2.0,
-      newExpiration: isoDate(60)
-    })
+      {
+        positionId,
+        costToClosePerContract: 3.0,
+        newPremiumPerContract: 2.0,
+        newExpiration: isoDate(60)
+      },
+      asOfToday()
+    )
 
     // Net debit increases basis
     const prevBasis = 176.5
@@ -112,13 +135,18 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60),
-      newStrike: 188
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60),
+        newStrike: 188
+      },
+      asOfToday()
+    )
 
     expect(result.rollFromLeg.contracts).toBe(1)
     expect(result.rollToLeg.contracts).toBe(1)
@@ -129,12 +157,17 @@ describe('rollCcPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      rollCcPosition(db, fakeId, {
-        positionId: fakeId,
-        costToClosePerContract: 1.5,
-        newPremiumPerContract: 2.2,
-        newExpiration: isoDate(60)
-      })
+      rollCcPosition(
+        db,
+        fakeId,
+        {
+          positionId: fakeId,
+          costToClosePerContract: 1.5,
+          newPremiumPerContract: 2.2,
+          newExpiration: isoDate(60)
+        },
+        asOfToday()
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -151,12 +184,17 @@ describe('rollCcPosition', () => {
     db.prepare('DELETE FROM cost_basis_snapshots WHERE position_id = ?').run(positionId)
 
     try {
-      rollCcPosition(db, positionId, {
+      rollCcPosition(
+        db,
         positionId,
-        costToClosePerContract: 1.5,
-        newPremiumPerContract: 2.2,
-        newExpiration: isoDate(60)
-      })
+        {
+          positionId,
+          costToClosePerContract: 1.5,
+          newPremiumPerContract: 2.2,
+          newExpiration: isoDate(60)
+        },
+        asOfToday()
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -176,12 +214,17 @@ describe('rollCcPosition', () => {
     })
 
     try {
-      rollCcPosition(db, position.id, {
-        positionId: position.id,
-        costToClosePerContract: 1.5,
-        newPremiumPerContract: 2.2,
-        newExpiration: isoDate(60)
-      })
+      rollCcPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          costToClosePerContract: 1.5,
+          newPremiumPerContract: 2.2,
+          newExpiration: isoDate(60)
+        },
+        asOfToday()
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -196,13 +239,18 @@ describe('rollCcPosition', () => {
     const strikeNum = parseFloat(ccStrike)
 
     try {
-      rollCcPosition(db, positionId, {
+      rollCcPosition(
+        db,
         positionId,
-        costToClosePerContract: 1.5,
-        newPremiumPerContract: 2.2,
-        newExpiration: ccExpiration,
-        newStrike: strikeNum
-      })
+        {
+          positionId,
+          costToClosePerContract: 1.5,
+          newPremiumPerContract: 2.2,
+          newExpiration: ccExpiration,
+          newStrike: strikeNum
+        },
+        asOfToday()
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -215,12 +263,17 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId, ccStrike } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60)
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60)
+      },
+      asOfToday()
+    )
 
     expect(result.rollToLeg.strike).toBe(ccStrike)
   })
@@ -229,12 +282,17 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60)
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60)
+      },
+      asOfToday()
+    )
 
     const today = isoDate(0)
     expect(result.rollFromLeg.fillDate).toBe(today)
@@ -245,12 +303,17 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60)
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60)
+      },
+      asOfToday()
+    )
 
     const rollFromRow = db
       .prepare(`SELECT roll_chain_id FROM legs WHERE position_id = ? AND leg_role = 'ROLL_FROM'`)
@@ -281,7 +344,7 @@ describe('rollCcPosition', () => {
       db.prepare(`UPDATE positions SET phase = 'CSP_OPEN' WHERE id = ?`).run(positionId)
 
       try {
-        rollCcPosition(db, positionId, rollPayload(positionId))
+        rollCcPosition(db, positionId, rollPayload(positionId), asOfToday())
         expect.fail('Expected ValidationError')
       } catch (err) {
         expect(err).toBeInstanceOf(ValidationError)
@@ -313,7 +376,7 @@ describe('rollCcPosition', () => {
       db.prepare(`UPDATE positions SET phase = ? WHERE id = ?`).run(phase, positionId)
 
       try {
-        rollCcPosition(db, positionId, rollPayload(positionId))
+        rollCcPosition(db, positionId, rollPayload(positionId), asOfToday())
         expect.fail('Expected ValidationError')
       } catch (err) {
         expect(err).toBeInstanceOf(ValidationError)
@@ -338,13 +401,18 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 2.0,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60),
-      newStrike: 190
-    })
+      {
+        positionId,
+        costToClosePerContract: 2.0,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60),
+        newStrike: 190
+      },
+      asOfToday()
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('175.7000')
     expect(result.rollToLeg.strike).toBe('190.0000')
@@ -357,13 +425,18 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.0,
-      newExpiration: isoDate(60),
-      newStrike: 180
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.0,
+        newExpiration: isoDate(60),
+        newStrike: 180
+      },
+      asOfToday()
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('176.0000')
     expect(result.rollToLeg.strike).toBe('180.0000')
@@ -376,14 +449,218 @@ describe('rollCcPosition', () => {
     const db = makeTestDb()
     const { positionId } = makeOpenCcPosition(db)
 
-    const result = rollCcPosition(db, positionId, {
+    const result = rollCcPosition(
+      db,
       positionId,
-      costToClosePerContract: 1.5,
-      newPremiumPerContract: 2.2,
-      newExpiration: isoDate(60),
-      newStrike: 188
-    })
+      {
+        positionId,
+        costToClosePerContract: 1.5,
+        newPremiumPerContract: 2.2,
+        newExpiration: isoDate(60),
+        newStrike: 188
+      },
+      asOfToday()
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('175.8000')
+  })
+})
+
+// ── [US-127] Fill-date window ─────────────────────────────────────────────────
+
+describe('[US-127] fill-date window', () => {
+  // The AAPL wheel: $182.00 · 2027-04-16 call sold 2027-03-22, basis $174.20.
+  const TODAY = '2027-04-19'
+  const at = (month: number, day: number, hour: number, minute = 0): Date =>
+    new Date(2027, month - 1, day, hour, minute)
+
+  /** The roll to the $185.00 · 2027-05-21 call, buying back at $1.00 and selling at $2.80. */
+  const ROLL_TO_185: Omit<RollCcPayload, 'positionId'> = {
+    costToClosePerContract: 1,
+    newPremiumPerContract: 2.8,
+    newStrike: 185,
+    newExpiration: '2027-05-21'
+  }
+  const ROLL_TO_187_50: Omit<RollCcPayload, 'positionId'> = {
+    costToClosePerContract: 2.9,
+    newPremiumPerContract: 3.4,
+    newStrike: 187.5,
+    newExpiration: '2027-06-18'
+  }
+
+  let db: ReturnType<typeof makeTestDb>
+  let positionId: string
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    db = makeTestDb()
+    positionId = recordAaplWheelThroughCcOpen(db, {
+      cspOpen: at(3, 1, 10),
+      assign: at(3, 19, 16, 30),
+      ccOpen: at(3, 22, 10)
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  /** Records the roll at `recordedAt`: same-day legs tie-break on when they were recorded. */
+  function roll(
+    payload: Omit<RollCcPayload, 'positionId'>,
+    recordedAt: Date,
+    today: string = TODAY
+  ): ReturnType<typeof rollCcPosition> {
+    vi.setSystemTime(recordedAt)
+    return rollCcPosition(db, positionId, { positionId, ...payload }, { today })
+  }
+
+  function rejectionOf(run: () => unknown): Pick<ValidationError, 'field' | 'code' | 'message'> {
+    try {
+      run()
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return { field: err.field, code: err.code, message: err.message }
+      }
+      throw err
+    }
+    return expect.fail('Expected ValidationError')
+  }
+
+  const openCallStrike = (): string | undefined => getPosition(db, positionId)?.activeLeg?.strike
+
+  const rowCounts = (): { legs: unknown; snapshots: unknown } => ({
+    legs: db.prepare('SELECT COUNT(*) AS n FROM legs WHERE position_id = ?').get(positionId),
+    snapshots: db
+      .prepare('SELECT COUNT(*) AS n FROM cost_basis_snapshots WHERE position_id = ?')
+      .get(positionId)
+  })
+
+  it('refuses a roll dated before the call it replaces, writing nothing', () => {
+    const before = rowCounts()
+
+    expect(
+      rejectionOf(() => roll({ ...ROLL_TO_185, fillDate: '2027-03-19' }, at(4, 19, 12)))
+    ).toEqual({
+      field: 'fillDate',
+      code: 'close_date_before_open',
+      message: 'Fill date cannot be before the call being rolled was sold (2027-03-22)'
+    })
+    expect(rowCounts()).toEqual(before)
+    expect(openCallStrike()).toBe('182.0000')
+  })
+
+  it('records a roll on the day the call was sold', () => {
+    const result = roll({ ...ROLL_TO_185, fillDate: '2027-03-22' }, at(3, 22, 11))
+
+    expect(result.costBasisSnapshot.basisPerShare).toBe('172.4000')
+    expect(getPosition(db, positionId)?.activeLeg).toMatchObject({
+      legRole: 'ROLL_TO',
+      strike: '185.0000'
+    })
+  })
+
+  it('judges a second roll against the call the first roll opened', () => {
+    roll({ ...ROLL_TO_185, fillDate: '2027-03-25' }, at(3, 25, 11))
+
+    expect(
+      rejectionOf(() => roll({ ...ROLL_TO_187_50, fillDate: '2027-03-24' }, at(3, 25, 12)))
+    ).toEqual({
+      field: 'fillDate',
+      code: 'close_date_before_open',
+      message: 'Fill date cannot be before the call being rolled was sold (2027-03-25)'
+    })
+  })
+
+  it('records two rolls on the same day', () => {
+    roll({ ...ROLL_TO_185, fillDate: '2027-03-22' }, at(3, 22, 11))
+    roll({ ...ROLL_TO_187_50, fillDate: '2027-03-22' }, at(3, 22, 12))
+
+    expect(openCallStrike()).toBe('187.5000')
+  })
+
+  it('refuses a roll dated after the call it replaces expired', () => {
+    expect(
+      rejectionOf(() => roll({ ...ROLL_TO_185, fillDate: '2027-04-19' }, at(4, 19, 12)))
+    ).toEqual({
+      field: 'fillDate',
+      code: 'close_date_after_expiration',
+      message: 'Fill date cannot be after the call being rolled expired (2027-04-16)'
+    })
+    expect(openCallStrike()).toBe('182.0000')
+  })
+
+  it('records a roll on the expiration day', () => {
+    const result = roll(
+      { ...ROLL_TO_185, costToClosePerContract: 0.4, fillDate: '2027-04-16' },
+      at(4, 16, 15)
+    )
+
+    expect(result.costBasisSnapshot.basisPerShare).toBe('171.8000')
+    expect(openCallStrike()).toBe('185.0000')
+  })
+
+  it('refuses a roll dated after today', () => {
+    expect(
+      rejectionOf(() =>
+        roll({ ...ROLL_TO_185, fillDate: '2027-04-02' }, at(4, 1, 12), '2027-04-01')
+      )
+    ).toEqual({
+      field: 'fillDate',
+      code: 'cannot_be_future',
+      message: 'Fill date cannot be in the future'
+    })
+  })
+
+  it('judges a blank fill date as today: refused once the call has expired', () => {
+    expect(rejectionOf(() => roll(ROLL_TO_185, at(4, 19, 12)))).toMatchObject({
+      field: 'fillDate',
+      code: 'close_date_after_expiration'
+    })
+  })
+
+  it('records a blank fill date as today', () => {
+    const result = roll(ROLL_TO_185, at(4, 10, 12), '2027-04-10')
+
+    expect([result.rollFromLeg.fillDate, result.rollToLeg.fillDate]).toEqual([
+      '2027-04-10',
+      '2027-04-10'
+    ])
+  })
+
+  it('closes the call a same-day roll opened when the trader closes early', () => {
+    roll({ ...ROLL_TO_185, fillDate: '2027-03-22' }, at(3, 22, 11))
+    vi.setSystemTime(at(4, 1, 12))
+
+    const { leg } = closeCoveredCallPosition(db, positionId, {
+      positionId,
+      closePricePerContract: 1.5
+    })
+
+    expect(leg).toMatchObject({ legRole: 'CC_CLOSE', strike: '185.0000', expiration: '2027-05-21' })
+  })
+
+  it('refuses a position with no assignment leg to build the basis on', () => {
+    db.prepare(`DELETE FROM legs WHERE position_id = ? AND leg_role = 'ASSIGN'`).run(positionId)
+
+    expect(
+      rejectionOf(() => roll({ ...ROLL_TO_185, fillDate: '2027-03-22' }, at(3, 22, 11)))
+    ).toEqual({
+      field: '__root__',
+      code: 'no_assign_leg',
+      message: 'Position has no assignment leg'
+    })
+  })
+
+  it('logs a refused roll at INFO with its field and code', () => {
+    const infoSpy = vi.spyOn(logger, 'info')
+
+    rejectionOf(() => roll({ ...ROLL_TO_185, fillDate: '2027-03-19' }, at(4, 19, 12)))
+
+    expect(infoSpy).toHaveBeenCalledWith(
+      { positionId, field: 'fillDate', code: 'close_date_before_open' },
+      'cc_roll_rejected'
+    )
   })
 })

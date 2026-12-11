@@ -24,6 +24,7 @@ import {
   type PmccSubsequentShortContext,
   type PmccSubsequentShortField
 } from './pmcc-rules'
+import { ccRollFillDateIssues, type OpenLegDates } from './fill-date-window'
 import { PMCC_ASSIGNMENT_SETTLEMENT } from '../schemas'
 import type { OptionInstrumentType, PmccClosedPhase, PmccOpenPhase, WheelPhase } from './types'
 
@@ -526,10 +527,17 @@ export function rollCsp(input: RollCspInput): RollCspResult {
   return { phase: 'CSP_OPEN' }
 }
 
+/** [US-127] The open covered call a roll buys back: its strike and its fill-date window. */
+export type OpenCoveredCallTerms = OpenLegDates & { readonly strike: string }
+
 export interface RollCcInput {
   currentPhase: WheelPhase
-  currentStrike: string
-  currentExpiration: string
+  /** The open covered call being rolled; `null` when the position has none. */
+  openCall: OpenCoveredCallTerms | null
+  /** The roll's fill date. */
+  fillDate: string
+  /** Eastern ISO day the fill date is judged against. */
+  referenceDate: string
   newStrike: string
   newExpiration: string
   costToClosePerContract: string
@@ -540,10 +548,27 @@ export interface RollCcResult {
   phase: 'CC_OPEN'
 }
 
+/**
+ * Validates rolling a covered call. Rules run in a fixed order and the first failure throws:
+ * phase → open call → [US-127] fill-date window (on/after the open call's sale, on/before its
+ * expiration, not after `referenceDate`) → new expiration on/after current → changed → money.
+ */
 export function rollCc(input: RollCcInput): RollCcResult {
   requireCcOpenPhase(input.currentPhase)
 
-  if (input.newExpiration < input.currentExpiration) {
+  const { openCall } = input
+  if (openCall === null) {
+    throw new ValidationError('__root__', 'no_open_covered_call', NO_OPEN_COVERED_CALL_MESSAGE)
+  }
+
+  const [fillDateIssue] = ccRollFillDateIssues({
+    openLeg: openCall,
+    fillDate: input.fillDate,
+    today: input.referenceDate
+  })
+  if (fillDateIssue) throwIssue(fillDateIssue)
+
+  if (input.newExpiration < openCall.expiration) {
     throw new ValidationError(
       'newExpiration',
       'must_be_on_or_after_current',
@@ -551,7 +576,7 @@ export function rollCc(input: RollCcInput): RollCcResult {
     )
   }
 
-  if (input.newStrike === input.currentStrike && input.newExpiration === input.currentExpiration) {
+  if (input.newStrike === openCall.strike && input.newExpiration === openCall.expiration) {
     throw new ValidationError(
       '__roll__',
       'no_change',

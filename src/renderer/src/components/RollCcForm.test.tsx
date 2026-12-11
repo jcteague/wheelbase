@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { useForm } from 'react-hook-form'
 import { describe, expect, it, vi } from 'vitest'
 import { RollCcForm } from './RollCcForm'
+import type { RollCcFormValues } from '../schemas/roll-cc'
 
 vi.mock('@/components/ui/date-picker', () => ({
   DatePicker: ({
@@ -26,14 +27,6 @@ vi.mock('@/components/ui/date-picker', () => ({
     />
   )
 }))
-
-type RollCcFormValues = {
-  new_strike: string
-  new_expiration: string
-  cost_to_close: string
-  new_premium: string
-  fill_date?: string
-}
 
 type WrapperProps = {
   strike?: string
@@ -85,6 +78,7 @@ function Wrapper({
       newPremium={newPremium}
       newStrike={newStrike}
       newExpiration={newExpiration}
+      fillDateError={undefined}
       isPending={isPending}
       onSubmit={vi.fn()}
       onClose={vi.fn()}

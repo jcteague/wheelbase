@@ -42,6 +42,7 @@ import { positionDetail } from './pmcc-roll-helpers'
 import { VARIANTS, openDetail, seedXyz } from './pmcc-timeline-helpers'
 import { cardFor, footerText } from './position-card-helpers'
 import { currentSnapshot, listItem, setRecordedTime } from './snapshot-order-helpers'
+import { openWheelDetail, seedAaplCcOpen } from './wheel-roll-helpers'
 
 afterEach(async () => {
   await disposeClose()
@@ -119,37 +120,15 @@ const triggers = async (page: Page, id: string): Promise<string[]> =>
 type WheelDates = { cspFill: string; assigned: string; ccFill: string }
 
 /** AAPL $180 put at $3.50, assigned, then the $182 call at $2.30 expiring in 30 days. */
-async function aaplCcOpen(page: Page, dates: WheelDates): Promise<string> {
-  return page.evaluate(
-    async ({ cspFill, assigned, ccFill, expiration }) => {
-      const created = await window.api.createPosition({
-        ticker: 'AAPL',
-        strike: 180,
-        expiration,
-        contracts: 1,
-        premiumPerContract: 3.5,
-        fillDate: cspFill
-      })
-      if (!created.ok) throw new Error(`createPosition failed: ${JSON.stringify(created)}`)
-      const positionId = created.position.id
-      const assignedResult = await window.api.assignPosition({
-        positionId,
-        assignmentDate: assigned
-      })
-      if (!assignedResult.ok) throw new Error(`assignPosition failed`)
-      const cc = await window.api.openCoveredCall({
-        positionId,
-        strike: 182,
-        expiration,
-        contracts: 1,
-        premiumPerContract: 2.3,
-        fillDate: ccFill
-      })
-      if (!cc.ok) throw new Error(`openCoveredCall failed: ${JSON.stringify(cc)}`)
-      return positionId
-    },
-    { ...dates, expiration: localDate(30) }
-  )
+async function aaplCcOpen(page: Page, { cspFill, assigned, ccFill }: WheelDates): Promise<string> {
+  const expiration = localDate(30)
+  return seedAaplCcOpen(page, {
+    putFill: cspFill,
+    putExpiration: expiration,
+    assigned,
+    callFill: ccFill,
+    callExpiration: expiration
+  })
 }
 
 /** The $185 call expiring in 60 days: cost to close $1.00, new premium $2.80, filled today. */
@@ -183,13 +162,6 @@ function openSheet(page: Page, bodyText: string): Locator {
   return page
     .getByTestId('sheet-subtitle')
     .locator(`xpath=ancestor::*[contains(normalize-space(.), "${bodyText}")][1]`)
-}
-
-async function openWheelDetail(page: Page, positionId: string): Promise<void> {
-  await page.evaluate((id) => {
-    location.hash = `#/positions/${id}`
-  }, positionId)
-  await page.waitForSelector('[data-testid="position-detail"]')
 }
 
 /** Back to the positions list, refetched. */

@@ -1,52 +1,28 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, useWatch } from 'react-hook-form'
-import { z } from 'zod'
 import { createPortal } from 'react-dom'
 import type { RollCcResponse } from '../api/positions'
 import { useRollCc } from '../hooks/useRollCc'
-import type { RollCcFormValues } from './RollCcForm'
+import { newYorkToday } from '../lib/dates'
+import { applyIpcFieldErrors, fieldTargetFrom } from '../lib/ipc-field-errors'
+import { rollCcFillDateIssue, rollCcSchema, type RollCcFormValues } from '../schemas/roll-cc'
 import { RollCcForm } from './RollCcForm'
 import { RollCcSuccess } from './RollCcSuccess'
 import { getSheetPortal } from '../lib/portal'
 import { SheetOverlay, SheetPanel } from './ui/Sheet'
 
-function makeRollCcSchema(currentExpiration: string): z.ZodObject<{
-  cost_to_close: z.ZodString
-  new_premium: z.ZodString
-  new_expiration: z.ZodString
-  new_strike: z.ZodString
-  fill_date: z.ZodOptional<z.ZodString>
-}> {
-  return z.object({
-    cost_to_close: z
-      .string()
-      .refine(
-        (v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0,
-        'Cost to close must be greater than zero'
-      ),
-    new_premium: z
-      .string()
-      .refine(
-        (v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0,
-        'New premium must be greater than zero'
-      ),
-    new_expiration: z
-      .string()
-      .min(1, 'New expiration is required')
-      .refine(
-        (v) => v >= currentExpiration,
-        'New expiration must be on or after the current expiration'
-      ),
-    new_strike: z
-      .string()
-      .refine(
-        (v) => !isNaN(parseFloat(v)) && parseFloat(v) > 0,
-        'Strike must be greater than zero'
-      ),
-    fill_date: z.string().optional()
-  })
-}
+const SAVE_FAILED = 'Could not record the roll. Your entries are preserved. Try again.'
+
+// A rejected roll's payload fields land on the input of the same meaning; any other field
+// (`__root__`, `__phase__`, `__roll__`) is the save alert.
+const errorTarget = fieldTargetFrom({
+  fillDate: 'fill_date',
+  newExpiration: 'new_expiration',
+  newStrike: 'new_strike',
+  costToClosePerContract: 'cost_to_close',
+  newPremiumPerContract: 'new_premium'
+} as const)
 
 export interface RollCcSheetProps {
   open: boolean
@@ -58,21 +34,35 @@ export interface RollCcSheetProps {
   premiumPerContract: string
   basisPerShare: string
   totalPremiumCollected: string
+  /** [US-127] The day the open call was sold: a roll cannot be dated before it. */
+  ccOpenFillDate: string
+  /** The Eastern day a blank fill date records as, and the latest allowed. */
+  today?: string
   onClose: () => void
 }
 
-export function RollCcSheet(props: RollCcSheetProps): React.JSX.Element | null {
+export function RollCcSheet({
+  today = newYorkToday(),
+  ...props
+}: RollCcSheetProps): React.JSX.Element | null {
   const [successState, setSuccessState] = useState<RollCcResponse | null>(null)
   const [prevBasis, setPrevBasis] = useState<string>(props.basisPerShare)
   const { mutate, isPending } = useRollCc({ onSuccess: setSuccessState })
+  const schemaContext = useMemo(
+    () => ({ openCall: { fillDate: props.ccOpenFillDate, expiration: props.expiration }, today }),
+    [props.ccOpenFillDate, props.expiration, today]
+  )
+  const schema = useMemo(() => rollCcSchema(schemaContext), [schemaContext])
 
   const {
     register,
     handleSubmit,
     control,
+    setError,
     formState: { errors }
   } = useForm<RollCcFormValues>({
-    resolver: zodResolver(makeRollCcSchema(props.expiration)),
+    mode: 'onChange',
+    resolver: zodResolver(schema),
     defaultValues: {
       new_strike: parseFloat(props.strike).toFixed(2),
       cost_to_close: '',
@@ -82,23 +72,39 @@ export function RollCcSheet(props: RollCcSheetProps): React.JSX.Element | null {
     }
   })
 
-  const [costToClose, newPremium, newStrike, newExpiration] = useWatch({
+  const [costToClose, newPremium, newStrike, newExpiration, fillDate] = useWatch({
     control,
-    name: ['cost_to_close', 'new_premium', 'new_strike', 'new_expiration']
+    name: ['cost_to_close', 'new_premium', 'new_strike', 'new_expiration', 'fill_date']
   })
+  // Judged as the values stand, not only once a field changes: a blank fill date is today, and
+  // on an expired call it is refused before the trader touches anything. A fill_date error the
+  // form holds (from the resolver or a server refusal) is shown first; the resolver's is
+  // refreshed whenever the date changes.
+  const fillDateError =
+    errors.fill_date?.message ?? rollCcFillDateIssue(schemaContext, fillDate)?.message
 
   if (!props.open) return null
 
   function onSubmit(values: RollCcFormValues): void {
     setPrevBasis(props.basisPerShare)
-    mutate({
-      positionId: props.positionId,
-      costToClosePerContract: parseFloat(values.cost_to_close),
-      newPremiumPerContract: parseFloat(values.new_premium),
-      newExpiration: values.new_expiration,
-      newStrike: parseFloat(values.new_strike),
-      fillDate: values.fill_date || undefined
-    })
+    mutate(
+      {
+        positionId: props.positionId,
+        costToClosePerContract: parseFloat(values.cost_to_close),
+        newPremiumPerContract: parseFloat(values.new_premium),
+        newExpiration: values.new_expiration,
+        newStrike: parseFloat(values.new_strike),
+        fillDate: values.fill_date || undefined
+      },
+      {
+        onError: (error) =>
+          applyIpcFieldErrors(error, setError, {
+            target: errorTarget,
+            saveMessage: SAVE_FAILED,
+            showUnplacedMessages: true
+          })
+      }
+    )
   }
 
   function handleFormSubmit(): void {
@@ -126,10 +132,11 @@ export function RollCcSheet(props: RollCcSheetProps): React.JSX.Element | null {
             register={register}
             errors={errors}
             control={control}
-            costToClose={costToClose ?? ''}
-            newPremium={newPremium ?? ''}
-            newStrike={newStrike ?? ''}
-            newExpiration={newExpiration ?? ''}
+            costToClose={costToClose}
+            newPremium={newPremium}
+            newStrike={newStrike}
+            newExpiration={newExpiration}
+            fillDateError={fillDateError}
             isPending={isPending}
             onSubmit={handleFormSubmit}
             onClose={props.onClose}

@@ -165,7 +165,7 @@ export function registerPositionsHandlers(
     'positions:roll-cc',
     'positions_roll_cc_unhandled_error',
     RollCcPayloadSchema,
-    rollCcPosition
+    (db, positionId, payload) => rollCcPosition(db, positionId, payload, { today: easternToday() })
   )
 
   registerParsedPositionHandler(

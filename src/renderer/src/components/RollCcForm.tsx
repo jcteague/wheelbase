@@ -1,7 +1,9 @@
 import type { Control, FieldErrors, UseFormRegister } from 'react-hook-form'
 import { Controller } from 'react-hook-form'
 import { DatePicker } from '@/components/ui/date-picker'
+import { fieldErrorId } from '../lib/field-error-id'
 import { computeDte, fmtMoney } from '../lib/format'
+import type { RollCcFormValues } from '../schemas/roll-cc'
 import {
   computeNetCreditDebit,
   getCcRollTypeDetail,
@@ -18,14 +20,6 @@ import { SectionCard } from './ui/SectionCard'
 import { SheetBody, SheetFooter, SheetHeader } from './ui/Sheet'
 import { SummaryRow } from './ui/SummaryRow'
 
-export type RollCcFormValues = {
-  new_strike: string
-  new_expiration: string
-  cost_to_close: string
-  new_premium: string
-  fill_date?: string
-}
-
 type RollCcFormProps = {
   ticker: string
   strike: string
@@ -40,6 +34,8 @@ type RollCcFormProps = {
   newPremium: string
   newStrike: string
   newExpiration: string
+  /** The Fill Date's refusal: the form's own rule, or the server's. */
+  fillDateError: string | undefined
   isPending: boolean
   onSubmit: () => void
   onClose: () => void
@@ -119,6 +115,7 @@ export function RollCcForm({
   newPremium,
   newStrike,
   newExpiration,
+  fillDateError,
   isPending,
   onSubmit,
   onClose
@@ -252,7 +249,7 @@ export function RollCcForm({
               </Field>
             </div>
 
-            <Field label="Fill Date" htmlFor="roll-fill-date">
+            <Field label="Fill Date" htmlFor="roll-fill-date" error={fillDateError}>
               <Controller
                 name="fill_date"
                 control={control}
@@ -261,6 +258,8 @@ export function RollCcForm({
                     id="roll-fill-date"
                     aria-label="Fill Date"
                     value={field.value ?? ''}
+                    hasError={Boolean(fillDateError)}
+                    aria-describedby={fillDateError ? fieldErrorId('roll-fill-date') : undefined}
                     onChange={field.onChange}
                   />
                 )}
@@ -271,6 +270,12 @@ export function RollCcForm({
 
         {rollType === 'No Change' && (
           <AlertBox variant="error">Roll must change the expiration, strike, or both.</AlertBox>
+        )}
+
+        {errors.root?.save?.message && (
+          <AlertBox variant="error" role="alert">
+            {errors.root.save.message}
+          </AlertBox>
         )}
 
         {belowCostBasis && (
@@ -299,7 +304,7 @@ export function RollCcForm({
           label="Confirm Roll"
           pendingLabel="Rolling…"
           isPending={isPending}
-          disabled={rollType === 'No Change'}
+          disabled={rollType === 'No Change' || Boolean(fillDateError)}
           onClick={onSubmit}
           style={{ flex: 1 }}
         />

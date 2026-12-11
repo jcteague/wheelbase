@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 import {
   beforeLeapsBought,
   beforeShortRetired,
-  CLOSE_FILL_DATE_IN_FUTURE,
   FEES_NOT_NEGATIVE,
   SALE_PRICE_NOT_POSITIVE
 } from '../../../main/core/pmcc-rules'
+import { CLOSE_FILL_DATE_IN_FUTURE } from '../../../main/core/fill-date-window'
 import {
   closePmccDefaults,
   closePmccSchema,

@@ -5,6 +5,9 @@ export type Clock = {
   now(): Date
 }
 
+/** The Eastern market day a service judges fill dates by, injected by its IPC handler. */
+export type ServiceToday = { readonly today: string }
+
 /** Returns today's date as YYYY-MM-DD in the local timezone. */
 export function localToday(): string {
   return format(new Date(), 'yyyy-MM-dd')

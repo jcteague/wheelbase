@@ -15,16 +15,26 @@ import { recordAaplWheelThroughCcOpen } from './test-fixtures/wheel-chain'
 const at = (month: number, day: number, hour: number, minute = 0): Date =>
   new Date(2027, month - 1, day, hour, minute)
 
-/** The roll of § 5.6: buy back the $182 call at $1.00, sell the $185 · 2027-05-21 at $2.80. */
-function rollTo185(db: Database.Database, positionId: string, fillDate: string): void {
-  rollCcPosition(db, positionId, {
+/** The roll of § 5.6: buy back the $182 call at $1.00, sell the $185 · 2027-05-21 at $2.80,
+ *  recorded on `today`. */
+function rollTo185(
+  db: Database.Database,
+  positionId: string,
+  { fillDate, today }: { fillDate: string; today: string }
+): void {
+  rollCcPosition(
+    db,
     positionId,
-    costToClosePerContract: 1,
-    newPremiumPerContract: 2.8,
-    newStrike: 185,
-    newExpiration: '2027-05-21',
-    fillDate
-  })
+    {
+      positionId,
+      costToClosePerContract: 1,
+      newPremiumPerContract: 2.8,
+      newStrike: 185,
+      newExpiration: '2027-05-21',
+      fillDate
+    },
+    { today }
+  )
 }
 
 /** § 5.6: the CC open recorded 2027-03-22 18:00, the same-day roll recorded the next morning. */
@@ -35,7 +45,7 @@ function recordRollADayLate(db: Database.Database): string {
     ccOpen: at(3, 22, 18)
   })
   vi.setSystemTime(at(3, 23, 9))
-  rollTo185(db, positionId, '2027-03-22')
+  rollTo185(db, positionId, { fillDate: '2027-03-22', today: '2027-03-23' })
   return positionId
 }
 
@@ -47,7 +57,7 @@ function recordInDateOrder(db: Database.Database): string {
     ccOpen: at(3, 22, 10)
   })
   vi.setSystemTime(at(3, 29, 10))
-  rollTo185(db, positionId, '2027-03-29')
+  rollTo185(db, positionId, { fillDate: '2027-03-29', today: '2027-03-29' })
   return positionId
 }
 
