@@ -2,7 +2,6 @@
 // the current LEAPS, the open short call, the replacement fields, the net preview with the
 // re-anchored effective share cost, the advisories, and the footer. Presentational: the sheet
 // owns the form.
-import { parseISO } from 'date-fns'
 import { useFormContext, useWatch } from 'react-hook-form'
 import type { LegDetail } from '../api/positions'
 import { computeDteFromInput, fmtMoney } from '../lib/format'
@@ -78,7 +77,7 @@ export function RollPmccLeapsForm({
       }
     }
   )
-  const dte = (date: string): number | null => computeDteFromInput(date, parseISO(today))
+  const dte = (date: string): number | null => computeDteFromInput(date, today)
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex h-full min-h-0 flex-1 flex-col">

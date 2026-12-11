@@ -4,6 +4,7 @@
 
 import Database from 'better-sqlite3'
 import { closePmccShortEarly } from '../core/lifecycle'
+import type { ServiceClock } from '../dates'
 import { logger } from '../logger'
 import type { ClosePmccShortPayload, ClosePmccShortResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
@@ -12,15 +13,14 @@ import {
   recordPmccShortRetirement,
   retiredCycleFor,
   retiredCycleLogFields,
-  retireByBuyback,
-  type RetirePmccShortOptions
+  retireByBuyback
 } from './pmcc-short-retire-record'
 
 function recordClose(
   db: Database.Database,
   positionId: string,
   payload: ClosePmccShortPayload,
-  { today, now = new Date().toISOString() }: RetirePmccShortOptions
+  { today, now = new Date().toISOString() }: ServiceClock
 ): ClosePmccShortResult {
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   // The buyback's decided terms: what the engine checks is exactly what the leg row stores.
@@ -59,7 +59,7 @@ export function closePmccShortEarlyPosition(
   db: Database.Database,
   positionId: string,
   payload: ClosePmccShortPayload,
-  options: RetirePmccShortOptions
+  options: ServiceClock
 ): ClosePmccShortResult {
   logger.debug({ positionId, payload, today: options.today }, 'pmcc_short_close_payload')
   return logPmccRollRejection(positionId, 'pmcc_short_close_rejected', () =>

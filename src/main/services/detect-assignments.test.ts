@@ -4,7 +4,7 @@ import type { BrokerActivity, BrokerProvider } from '../integrations/broker-prov
 import { BrokerError } from '../integrations/broker-provider'
 import { buildOccSymbol } from '../core/option-symbol'
 import { logger } from '../logger'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { createPmccPosition, createPosition } from './positions'
 import { detectAssignments } from './detect-assignments'
 
@@ -39,14 +39,18 @@ const AAPL_SYMBOL = buildOccSymbol({
 })
 
 function makeAaplPosition(db: ReturnType<typeof makeTestDb>): ReturnType<typeof createPosition> {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: '2026-01-19',
-    contracts: 1,
-    premiumPerContract: 3.5,
-    fillDate: '2026-01-03'
-  })
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: '2026-01-19',
+      contracts: 1,
+      premiumPerContract: 3.5,
+      fillDate: '2026-01-03'
+    },
+    { today: TEST_TODAY }
+  )
 }
 
 describe('detectAssignments', () => {
@@ -65,12 +69,16 @@ describe('detectAssignments', () => {
         fillDate: isoDate(0),
         fees: 0
       }
-      const { shortLeg } = createPmccPosition(db, {
-        strategy: 'PMCC',
-        ticker: 'XYZ',
-        long: { ...leg, strike: 80, expiration: isoDate(368), fillPrice: 25 },
-        short: { ...leg, strike: 110, expiration: isoDate(32), fillPrice: 2 }
-      })
+      const { shortLeg } = createPmccPosition(
+        db,
+        {
+          strategy: 'PMCC',
+          ticker: 'XYZ',
+          long: { ...leg, strike: 80, expiration: isoDate(368), fillPrice: 25 },
+          short: { ...leg, strike: 110, expiration: isoDate(32), fillPrice: 2 }
+        },
+        { today: TEST_TODAY }
+      )
       const shortSymbol = buildOccSymbol({
         ticker: 'XYZ',
         expiration: shortLeg.expiration!,
@@ -215,14 +223,18 @@ describe('detectAssignments', () => {
     it('creates multiple rows for multiple OPASN events in one batch', async () => {
       const db = makeTestDb()
       makeAaplPosition(db)
-      createPosition(db, {
-        ticker: 'TSLA',
-        strike: 200,
-        expiration: '2026-01-19',
-        contracts: 1,
-        premiumPerContract: 5.0,
-        fillDate: '2026-01-03'
-      })
+      createPosition(
+        db,
+        {
+          ticker: 'TSLA',
+          strike: 200,
+          expiration: '2026-01-19',
+          contracts: 1,
+          premiumPerContract: 5.0,
+          fillDate: '2026-01-03'
+        },
+        { today: TEST_TODAY }
+      )
 
       const tslaSymbol = buildOccSymbol({
         ticker: 'TSLA',

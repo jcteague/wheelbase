@@ -16,7 +16,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Locator, Page } from 'playwright'
 import { cleanupDb } from './assignment-helpers'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 import {
   BACKGROUND_LEDGER,
@@ -120,7 +120,7 @@ describe('US-108: PMCC position card', () => {
       .toEqual({
         tag: 'L',
         marks: '',
-        title: `$80.00 LEAPS · ${localDate(315)}`,
+        title: `$80.00 LEAPS · ${e2eDate(315)}`,
         dte: '315d',
         mark: '$26.10',
         trailing: 'Δ 0.82 · $25.00 debit'
@@ -129,7 +129,7 @@ describe('US-108: PMCC position card', () => {
     expect(await legParts(shortBlock(card))).toEqual({
       tag: 'S',
       marks: '◷',
-      title: `$108.00 call · ${localDate(14)}`,
+      title: `$108.00 call · ${e2eDate(14)}`,
       dte: '14d',
       mark: '$0.90',
       trailing: '50.0% of maxTARGET'
@@ -460,7 +460,7 @@ describe('US-108: PMCC position card', () => {
         {
           label: 'Earnings',
           text: '⚑',
-          title: `Earnings in 2 days before your ${localDate(4)} expiration`
+          title: `Earnings in 2 days before your ${e2eDate(4)} expiration`
         }
       ])
     expect(await classOf(awarenessTags(inWindow))).toContain('text-wb-gold')
@@ -574,7 +574,7 @@ describe('US-108: PMCC position card', () => {
         {
           label: 'Earnings',
           text: '⚑',
-          title: `Earnings in 7 days before your ${localDate(25)} expiration`
+          title: `Earnings in 7 days before your ${e2eDate(25)} expiration`
         },
         {
           label: 'Wide spread',
@@ -714,8 +714,8 @@ describe('US-108: PMCC position card', () => {
       proceedsPerContract: 26,
       replacementDebitPerContract: 23.5,
       newStrike: 85,
-      newExpiration: localDate(440),
-      fillDate: localToday()
+      newExpiration: e2eDate(440),
+      fillDate: E2E_TODAY
     })
     expect(roll.ok).toBe(true)
     expect(await readLedger(page, id)).toEqual({
@@ -758,8 +758,8 @@ describe('US-108: PMCC position card', () => {
     const card = xyzCard(page)
 
     await expect.poll(() => pnlLines(card, 'XYZ'), POLL).toEqual(['+$1,200.00', '+18.9% of basis'])
-    expect((await legParts(leapsBlock(card))).title).toBe(`$80.00 LEAPS ×3 · ${localDate(315)}`)
-    expect((await legParts(shortBlock(card))).title).toBe(`$108.00 call ×3 · ${localDate(14)}`)
+    expect((await legParts(leapsBlock(card))).title).toBe(`$80.00 LEAPS ×3 · ${e2eDate(315)}`)
+    expect((await legParts(shortBlock(card))).title).toBe(`$108.00 call ×3 · ${e2eDate(14)}`)
     expect(await card.getByText('3 × 100 sh', { exact: true }).count()).toBe(1)
     expect(await footerCell(card, 'Credits collected')).toEqual([
       '$1,140.00',
@@ -784,8 +784,8 @@ describe('US-108: PMCC position card', () => {
       await card.getByText('LEAPS + short call open · 1 of 3 covered', { exact: true }).count()
     ).toBe(1)
     expect(await card.getByText('3 × 100 sh', { exact: true }).count()).toBe(1)
-    expect((await legParts(leapsBlock(card))).title).toBe(`$80.00 LEAPS ×3 · ${localDate(315)}`)
-    expect((await legParts(shortBlock(card))).title).toBe(`$108.00 call · ${localDate(14)}`)
+    expect((await legParts(leapsBlock(card))).title).toBe(`$80.00 LEAPS ×3 · ${e2eDate(315)}`)
+    expect((await legParts(shortBlock(card))).title).toBe(`$108.00 call · ${e2eDate(14)}`)
   })
 
   async function activeOrder(page: Page): Promise<string[]> {
@@ -843,7 +843,7 @@ describe('US-108: PMCC position card', () => {
     expect(await legParts(leapsBlock(card))).toEqual({
       tag: 'L',
       marks: '',
-      title: `$80.00 LEAPS · ${localDate(315)}`,
+      title: `$80.00 LEAPS · ${e2eDate(315)}`,
       dte: '—',
       mark: '—',
       trailing: ''
@@ -851,7 +851,7 @@ describe('US-108: PMCC position card', () => {
     expect(await legParts(shortBlock(card))).toEqual({
       tag: 'S',
       marks: '',
-      title: `$108.00 call · ${localDate(14)}`,
+      title: `$108.00 call · ${e2eDate(14)}`,
       dte: '—',
       mark: '—',
       trailing: ''

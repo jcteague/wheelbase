@@ -9,6 +9,7 @@ import {
   type LegPreset,
   type ShortCallChainBounds
 } from '../lib/pmcc-entry'
+import { marketTodayDate } from '../lib/app-clock'
 import { tickerSchema } from '../schemas/common'
 import { marketDataQueryKeys } from './marketDataQueryKeys'
 
@@ -53,7 +54,7 @@ export function useCallChain({
   enabled = true
 }: UseCallChainInput): UseCallChainResult {
   const parsed = tickerSchema.safeParse(ticker)
-  const expirationWindow = chainWindow(preset, new Date(), bounds)
+  const expirationWindow = chainWindow(preset, marketTodayDate(), bounds)
   // No `limit`: the adapter follows every page only when the caller is not paging itself, and a
   // 180+ DTE call window on a liquid name runs well past one 250-contract page.
   const filter: OptionChainFilter = {

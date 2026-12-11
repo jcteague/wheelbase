@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssignCspResponse } from '../api/positions'
 import { useAssignPosition } from '../hooks/useAssignPosition'
 import { AssignmentSheet } from './AssignmentSheet'
@@ -149,6 +149,37 @@ describe('AssignmentSheet', () => {
 
     expect(screen.getByText('This date is in the future — are you sure?')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /confirm assignment/i })).toBeEnabled()
+  })
+
+  // [US-128] 20:30 ET on 2027-07-16 is already the 17th in UTC and in London.
+  describe('judges a future date against the market day of the app clock', () => {
+    beforeEach(() => {
+      vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it("warns for the day after New York's today", async () => {
+      const user = userEvent.setup()
+      render(<AssignmentSheet {...DEFAULT_PROPS} />)
+
+      await user.type(screen.getByLabelText(/assignment date/i), '2027-07-17')
+
+      expect(screen.getByText('This date is in the future — are you sure?')).toBeInTheDocument()
+    })
+
+    it("does not warn for New York's today", async () => {
+      const user = userEvent.setup()
+      render(<AssignmentSheet {...DEFAULT_PROPS} />)
+
+      await user.type(screen.getByLabelText(/assignment date/i), '2027-07-16')
+
+      expect(screen.getByLabelText(/assignment date/i)).toHaveValue('2027-07-16')
+      expect(
+        screen.queryByText('This date is in the future — are you sure?')
+      ).not.toBeInTheDocument()
+    })
   })
 
   it('calls onClose when Cancel is clicked', async () => {

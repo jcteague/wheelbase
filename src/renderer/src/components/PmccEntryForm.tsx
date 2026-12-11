@@ -22,7 +22,7 @@ import { ipcFieldErrorsOf } from '../api/error'
 import type { CreatePmccPositionResponse } from '../api/positions'
 import { useCreatePmccPosition } from '../hooks/useCreatePmccPosition'
 import { usePmccLegChain } from '../hooks/usePmccLegChain'
-import { localToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { applyIpcFieldErrors } from '../lib/ipc-field-errors'
 import { parseInputDecimal, parsePositiveInputDecimal } from '../lib/decimal-input'
 import { fmtMoneyGrouped } from '../lib/format'
@@ -155,7 +155,7 @@ export function PmccEntryForm({
   onPendingChange,
   defaultTicker,
   active = true,
-  today = localToday()
+  today = marketToday()
 }: PmccEntryFormProps): React.JSX.Element {
   const schema = useMemo(() => pmccEntrySchema(today), [today])
   // `shouldUnregister` stays `false` (the default): a step's fields unmount when the trader

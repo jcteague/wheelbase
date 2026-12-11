@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OptionChainQuote } from '../api/market-data'
 import { LEAPS_PRESET, SHORT_PRESET, type ShortCallChainBounds } from '../lib/pmcc-entry'
 import { useCallChain } from './useCallChain'
@@ -94,6 +94,30 @@ describe('useCallChain', () => {
       type: 'call',
       expirationFrom: '2026-10-04',
       expirationTo: '2026-10-29',
+      strikeFrom: '100.00'
+    })
+  })
+
+  // [US-128] The window opens dteMin days after the market day of the app clock, not the
+  // system clock's day.
+  it('counts the window from the market day of the app clock', async () => {
+    vi.stubGlobal('api', { ...window.api, testClockNow: () => '2027-07-14T16:00:00.000Z' })
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    mockOptionChain.mockResolvedValue({ ok: true, snapshots: [], nextCursor: null })
+
+    renderHook(
+      () => useCallChain({ ticker: 'XYZ', preset: SHORT_PRESET, underlyingPrice: '100.00' }),
+      { wrapper: makeWrapper() }
+    )
+
+    await waitFor(() => expect(mockOptionChain).toHaveBeenCalledOnce())
+    expect(mockOptionChain).toHaveBeenCalledWith({
+      underlying: 'XYZ',
+      type: 'call',
+      expirationFrom: '2027-08-03',
+      expirationTo: '2027-08-28',
       strikeFrom: '100.00'
     })
   })

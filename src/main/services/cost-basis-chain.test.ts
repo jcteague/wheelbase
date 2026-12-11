@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { makeTestDb } from '../test-utils'
+import { makeTestDb, TEST_TODAY } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { createPosition } from './positions'
@@ -25,47 +25,66 @@ interface SnapshotRow {
  * Step 6 — CC roll-up to $52:  net credit $0.80 (no strike Δ)  → basis $41.70, total $530.00
  */
 function buildFullLifecycle(db: ReturnType<typeof makeTestDb>): string {
-  const { position } = createPosition(db, {
-    ticker: 'AAPL',
-    strike: 50,
-    expiration: '2026-01-31',
-    contracts: 1,
-    premiumPerContract: 2,
-    fillDate: '2026-01-03'
-  })
+  const { position } = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 50,
+      expiration: '2026-01-31',
+      contracts: 1,
+      premiumPerContract: 2,
+      fillDate: '2026-01-03'
+    },
+    { today: TEST_TODAY }
+  )
 
   // Same-strike roll: net credit = 1.50 - 0.80 = 0.70
-  rollCspPosition(db, position.id, {
-    positionId: position.id,
-    costToClosePerContract: 0.8,
-    newPremiumPerContract: 1.5,
-    newExpiration: '2026-02-28',
-    fillDate: '2026-01-10'
-  })
+  rollCspPosition(
+    db,
+    position.id,
+    {
+      positionId: position.id,
+      costToClosePerContract: 0.8,
+      newPremiumPerContract: 1.5,
+      newExpiration: '2026-02-28',
+      fillDate: '2026-01-10'
+    },
+    { today: TEST_TODAY }
+  )
 
   // Roll-down $50 → $47: net credit = 1.50 - 1.20 = 0.30
-  rollCspPosition(db, position.id, {
-    positionId: position.id,
-    costToClosePerContract: 1.2,
-    newPremiumPerContract: 1.5,
-    newStrike: 47,
-    newExpiration: '2026-03-31',
-    fillDate: '2026-01-17'
-  })
+  rollCspPosition(
+    db,
+    position.id,
+    {
+      positionId: position.id,
+      costToClosePerContract: 1.2,
+      newPremiumPerContract: 1.5,
+      newStrike: 47,
+      newExpiration: '2026-03-31',
+      fillDate: '2026-01-17'
+    },
+    { today: TEST_TODAY }
+  )
 
   assignCspPosition(db, position.id, {
     positionId: position.id,
     assignmentDate: '2026-02-07'
   })
 
-  openCoveredCallPosition(db, position.id, {
-    positionId: position.id,
-    strike: 50,
-    expiration: '2026-04-17',
-    contracts: 1,
-    premiumPerContract: 1.5,
-    fillDate: '2026-02-10'
-  })
+  openCoveredCallPosition(
+    db,
+    position.id,
+    {
+      positionId: position.id,
+      strike: 50,
+      expiration: '2026-04-17',
+      contracts: 1,
+      premiumPerContract: 1.5,
+      fillDate: '2026-02-10'
+    },
+    { today: TEST_TODAY }
+  )
 
   // CC roll-up to $52: net credit = 2.80 - 2.00 = 0.80 (strike delta ignored for CC)
   rollCcPosition(

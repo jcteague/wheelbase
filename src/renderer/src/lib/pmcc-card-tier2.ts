@@ -1,10 +1,10 @@
 // The PMCC card's tier-2 panel [US-108]: the once-a-cycle checks, as label / value / note
 // cells in the mockup's order, from the pmcc-card cues.
 
-import { differenceInCalendarDays, parseISO } from 'date-fns'
 import Decimal from 'decimal.js'
 import type { PmccListSummary } from '../api/positions'
 import { isNumeric } from '../../../main/core/alerts'
+import { daysBetween } from '../../../main/core/dte'
 import {
   LEAPS_DELTA_FLOOR,
   pmccBreakeven,
@@ -23,7 +23,8 @@ export interface PmccTier2Input {
   leaps: LegQuote
   nearestShort: LegQuote | undefined
   price: string | null
-  now: Date
+  /** The market's calendar day (YYYY-MM-DD) that "days since opening" counts up to. */
+  today: string
 }
 
 const DASH = '—'
@@ -110,8 +111,8 @@ function leapsMarkCell({ leaps }: PmccTier2Input): Tier2Cell {
   }
 }
 
-function entryDebitCell({ pmcc, now }: PmccTier2Input): Tier2Cell {
-  const opened = `opened ${pmcc.openedAt} · ${differenceInCalendarDays(now, parseISO(pmcc.openedAt))}d ago`
+function entryDebitCell({ pmcc, today }: PmccTier2Input): Tier2Cell {
+  const opened = `opened ${pmcc.openedAt} · ${daysBetween(pmcc.openedAt, today)}d ago`
   const { entryDebit } = pmcc
   if (entryDebit === null) return { label: 'Entry net debit', value: DASH, note: opened }
   return {

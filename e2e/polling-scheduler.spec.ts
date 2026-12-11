@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- the scheduler runs on wall time: deadlines and elapsed time, not dates */
 // [US-46] PollingScheduler service — E2E tests.
 //
 // These tests boot the real Electron app with FAKE_BROKER=true and exercise the

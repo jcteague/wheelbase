@@ -1,10 +1,10 @@
 // [US-104][US-105] Helpers for the PMCC roll e2e specs: reach each AC Background, drive the
 // `Roll Short Call` and `Roll LEAPS` sheets, and compute the dates, DTE and labels they show.
 // Dates are relative to the run day, so every label a spec expects is derived here from the same
-// `localDate` values with `date-fns`.
+// `e2eDate` values with `date-fns`.
 import { differenceInCalendarDays, format, isSameMonth, isSameYear, parseISO } from 'date-fns'
 import type { Locator, Page } from 'playwright'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { selectDate } from './helpers'
 import { fieldOf } from './pmcc-helpers'
 import {
@@ -18,38 +18,38 @@ import {
   recordEvents
 } from './pmcc-ledger-helpers'
 
-// ── Dates (SHORT_2's expiration is `localDate(67)`, the LEAPS's `localDate(368)`) ──
+// ── Dates (SHORT_2's expiration is `e2eDate(67)`, the LEAPS's `e2eDate(368)`) ──
 
-export const CURRENT_SHORT_EXP = localDate(67)
-export const REPLACEMENT_EXP = localDate(95)
-export const LEAPS_EXP = localDate(368)
-export const ROLLS_IN_EXP = localDate(60)
+export const CURRENT_SHORT_EXP = e2eDate(67)
+export const REPLACEMENT_EXP = e2eDate(95)
+export const LEAPS_EXP = e2eDate(368)
+export const ROLLS_IN_EXP = e2eDate(60)
 /**
- * The Background's events are dated ahead of the run day (SHORT_2 fills at `localDate(35)`), so
+ * The Background's events are dated ahead of the run day (SHORT_2 fills at `e2eDate(35)`), so
  * a roll takes US-103's `SHORT_ROLL` fill date: on or after SHORT_2's fill (the engine and form
  * reject an earlier one) and after it in the date-ordered snapshot chain. The sheet's fill date
  * defaults to today, which is before SHORT_2, so `fillRoll` sets this unless told otherwise.
  */
-export const ROLL_FILL_DATE = localDate(63)
+export const ROLL_FILL_DATE = e2eDate(63)
 
-// ── US-105 dates (SHORT_ROLL leaves the $112 short at `localDate(95)` over the `LEAPS_EXP` LEAPS) ──
+// ── US-105 dates (SHORT_ROLL leaves the $112 short at `e2eDate(95)` over the `LEAPS_EXP` LEAPS) ──
 
-export const SHORT_EXP = localDate(95)
-export const UP_OUT_EXP = localDate(494)
-export const TOO_MUCH_EXP = localDate(860)
-export const SHORTENS_EXP = localDate(340)
-export const BEFORE_SHORT_EXP = localDate(81)
+export const SHORT_EXP = e2eDate(95)
+export const UP_OUT_EXP = e2eDate(494)
+export const TOO_MUCH_EXP = e2eDate(860)
+export const SHORTENS_EXP = e2eDate(340)
+export const BEFORE_SHORT_EXP = e2eDate(81)
 /**
- * A LEAPS roll's fill date: after the Background's `SHORT_ROLL` (`localDate(63)`) so its snapshot
+ * A LEAPS roll's fill date: after the Background's `SHORT_ROLL` (`e2eDate(63)`) so its snapshot
  * ends the date-ordered chain — US-103's `LEAPS_ROLL` date. The sheet defaults to today.
  */
-export const LEAPS_ROLL_FILL_DATE = localDate(84)
-/** After `EXPIRE_2` (`localDate(95)`), for the no-short Background. */
-export const NO_SHORT_ROLL_FILL_DATE = localDate(96)
+export const LEAPS_ROLL_FILL_DATE = e2eDate(84)
+/** After `EXPIRE_2` (`e2eDate(95)`), for the no-short Background. */
+export const NO_SHORT_ROLL_FILL_DATE = e2eDate(96)
 
 /** Calendar days from today to `iso` — the sheet's DTE. */
 export const dteOf = (iso: string): number =>
-  differenceInCalendarDays(parseISO(iso), parseISO(localToday()))
+  differenceInCalendarDays(parseISO(iso), parseISO(E2E_TODAY))
 
 /** `Oct 2027` — a month in the LEAPS roll label. */
 export const monthYearLabel = (iso: string): string => format(parseISO(iso), 'MMM yyyy')

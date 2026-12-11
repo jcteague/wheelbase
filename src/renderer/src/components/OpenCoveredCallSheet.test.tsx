@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react'
-import { vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { useOpenCoveredCall } from '../hooks/useOpenCoveredCall'
 import { OpenCoveredCallSheet } from './OpenCoveredCallSheet'
 import type { CcForm } from './OpenCcForm'
@@ -44,6 +44,18 @@ beforeEach(() => {
     mutate: mockMutate,
     isPending: false
   } as unknown as ReturnType<typeof useOpenCoveredCall>)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+// [US-128] 20:30 ET on 2027-07-16 is already the 17th in UTC and in London.
+it('opens with the Fill Date at the market day of the app clock', () => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+  render(<OpenCoveredCallSheet {...PROPS} />)
+
+  expect(formProps!.fillDate).toBe('2027-07-16')
 })
 
 it('submits the camelCase payload the handler accepts', () => {

@@ -1,5 +1,6 @@
+import { parseISO } from 'date-fns'
 import type { Page } from 'playwright'
-import { localToday } from './dates'
+import { E2E_TODAY } from './dates'
 
 export async function selectDate(page: Page, triggerSelector: string, iso: string): Promise<void> {
   const [year, month, day] = iso.split('-').map(Number)
@@ -20,7 +21,7 @@ export async function selectDate(page: Page, triggerSelector: string, iso: strin
   for (let i = 0; i < 36; i++) {
     const heading = await popover.locator('.rdp-month_caption').textContent()
     if (heading?.includes(targetHeading)) break
-    const currentDate = heading ? new Date(`${heading} 1`) : new Date()
+    const currentDate = heading ? new Date(`${heading} 1`) : parseISO(E2E_TODAY)
     const targetDate = new Date(year, month - 1, 1)
     const next = targetDate > currentDate
     const btn = popover.locator(
@@ -88,13 +89,13 @@ export async function reachHoldingSharesState(
     day?: number
   } = {}
 ): Promise<string> {
-  const today = localToday()
+  const today = E2E_TODAY
   const {
     ticker = 'AAPL',
     strike = '180',
     contracts = '1',
     premium = '3.50',
-    year = 2027,
+    year = 2028,
     month = 1,
     day = 17
   } = opts

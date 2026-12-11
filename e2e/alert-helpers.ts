@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import type { Page } from 'playwright'
 import { seedCsp, type CspFixture } from './assignment-helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { sqlite } from './pmcc-helpers'
 
 export const QUEUE_ROW = '[data-testid="management-queue-row"]'
@@ -33,7 +33,7 @@ export interface AlertRow {
 }
 
 export function cspAtDte(ticker: string, strike: number, dte: number): CspFixture {
-  const expiration = localDate(dte)
+  const expiration = e2eDate(dte)
   const [year, month, day] = expiration.split('-')
   const occStrike = String(strike * 1000).padStart(8, '0')
   return {

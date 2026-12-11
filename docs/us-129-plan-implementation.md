@@ -96,7 +96,7 @@ flowchart TD
 | 5   | A ticker change returns to `1 · LEAPS` with both legs unset       | `restartLegs` in `PmccEntryForm` (ticker `onChange`, `setShared`) |
 | 6   | Manual mode is per leg and owned by the form                      | `manual` state in `PmccEntryForm`; the sell section owns its own  |
 | 7   | Both legs' chains keep polling whatever the step                  | the two `usePmccLegChain` calls in `PmccEntryForm`                |
-| 8   | `today` stays `localToday()`                                      | `PmccEntryForm`'s default prop; new code takes `today` as a prop  |
+| 8   | `today` defaults to `marketToday()` (US-128's app clock)          | `PmccEntryForm`'s default prop; new code takes `today` as a prop  |
 
 ## Tests
 

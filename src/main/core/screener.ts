@@ -3,9 +3,10 @@
 // yield-per-delta. No DB, provider, or logger imports: plain values in, plain
 // results out.
 import Decimal from 'decimal.js'
-import { compareAsc, differenceInCalendarDays, format, parseISO, startOfDay } from 'date-fns'
+import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import type { CandidateStrike } from './candidate-chain'
-import { computeDte } from './dte'
+import { computeDte, daysBetween } from './dte'
+import { etDateOf } from './trading-calendar'
 import { fixed4 } from '../../shared/decimal-text'
 
 /** Calendar-day annualization basis — the wheel is a calendar-time trade, so 365,
@@ -187,18 +188,14 @@ export function formatObservedOn(observedAt: string): string {
 }
 
 /** Whether an earnings print lands inside the holding window — on or after the
- *  trader's current calendar day, and on or before the strike's expiry. A print
+ *  market's current (Eastern) day `today`, and on or before the strike's expiry. A print
  *  already in the past is history, not gap risk, even if the feed still reports it. */
 export function earningsWithinHolding(
   earningsDate: string,
   expiration: string,
-  currentDate: Date
+  today: string
 ): boolean {
-  const earnings = parseISO(earningsDate)
-  return (
-    compareAsc(earnings, startOfDay(currentDate)) >= 0 &&
-    compareAsc(earnings, parseISO(expiration)) <= 0
-  )
+  return daysBetween(today, earningsDate) >= 0 && daysBetween(earningsDate, expiration) >= 0
 }
 
 /**
@@ -212,7 +209,7 @@ export function candidateEarnings(
   earnings: EarningsLookup,
   handling: EarningsHandling,
   expiration: string,
-  currentDate: Date
+  today: string
 ): CandidateEarnings {
   switch (earnings.status) {
     case 'none':
@@ -220,7 +217,7 @@ export function candidateEarnings(
     case 'unavailable':
       return { status: 'unavailable' }
     case 'found': {
-      if (handling !== 'flag' || !earningsWithinHolding(earnings.date, expiration, currentDate)) {
+      if (handling !== 'flag' || !earningsWithinHolding(earnings.date, expiration, today)) {
         return { status: 'clear' }
       }
       return {
@@ -233,14 +230,14 @@ export function candidateEarnings(
 }
 
 /** Everything one strike is judged against: the quote itself plus the ticker-level
- *  context (price, earnings, today's date) the per-strike chain doesn't carry. */
+ *  context (price, earnings, the market's Eastern day) the per-strike chain doesn't carry. */
 export type FilterInput = {
   strike: CandidateStrike
   dte: number | null
   underlyingPrice: string | null
   ivRank: IvRank | null
   earnings: EarningsLookup
-  currentDate: Date
+  today: string
 }
 
 type FilterContext = FilterInput & StrikeMetrics
@@ -296,8 +293,7 @@ const FILTERS: FilterDefinition[] = [
     applies: (ctx, criteria) =>
       criteria.earningsHandling === 'exclude' && ctx.earnings.status === 'found',
     // An earnings print between now and expiry is a gap risk the trader would hold.
-    test: (ctx) =>
-      earningsWithinHolding(earningsDateOf(ctx), ctx.strike.expiration, ctx.currentDate),
+    test: (ctx) => earningsWithinHolding(earningsDateOf(ctx), ctx.strike.expiration, ctx.today),
     reason: (ctx) => `earnings ${earningsDateOf(ctx)} falls on or before expiry`
   },
   {
@@ -444,9 +440,9 @@ function judgeStrike(
   strike: CandidateStrike,
   input: TickerScreeningInput,
   criteria: ScreeningCriteria,
-  currentDate: Date
+  today: string
 ): StrikeVerdict {
-  const dte = computeDte(strike.expiration, currentDate)
+  const dte = computeDte(strike.expiration, today)
   const failure = evaluateFilters(
     {
       strike,
@@ -454,7 +450,7 @@ function judgeStrike(
       underlyingPrice: input.underlyingPrice,
       ivRank: input.ivRank,
       earnings: input.earnings,
-      currentDate
+      today
     },
     criteria
   )
@@ -482,7 +478,7 @@ function judgeStrike(
       input.ticker,
       dte!,
       input.ivRank,
-      candidateEarnings(input.earnings, criteria.earningsHandling, strike.expiration, currentDate)
+      candidateEarnings(input.earnings, criteria.earningsHandling, strike.expiration, today)
     )
   }
 }
@@ -498,7 +494,9 @@ export function screenTicker(
   criteria: ScreeningCriteria,
   currentDate: Date
 ): TickerScreeningResult {
-  const verdicts = input.strikes.map((strike) => judgeStrike(strike, input, criteria, currentDate))
+  // The market's day is read once per run, not once per strike.
+  const today = etDateOf(currentDate)
+  const verdicts = input.strikes.map((strike) => judgeStrike(strike, input, criteria, today))
 
   // Best first: earnings certainty, then highest yield-per-delta, ties going to the
   // lower strike — the more conservative entry.

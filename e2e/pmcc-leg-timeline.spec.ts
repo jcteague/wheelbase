@@ -4,7 +4,7 @@
 // `Leg timeline` first. Literals are plans/us-109/plan.md § 11.
 import { afterEach, describe, expect, it } from 'vitest'
 import { listManagementQueueItems, runAlertEvaluation } from './alert-helpers'
-import { localDate } from './dates'
+import { E2E_NOW, e2eDate } from './dates'
 import { openDetailFor, reachCcOpenState, selectDate } from './helpers'
 import { cell } from './pmcc-ledger-helpers'
 import {
@@ -378,13 +378,11 @@ describe('US-109 — PMCC leg timeline', () => {
   })
 
   it("A classic wheel's leg history is unchanged", async () => {
-    // The one test on the real clock: wheel entry validates fill dates against the real
-    // `localToday()` and there is no wheel seed channel, so the clock cannot be pinned here
-    // (research.md, "Wheel e2e test and the real clock"). The dates are inputs only — every
-    // assertion below is structural (status text, a role count, absent PMCC sections) and reads
-    // no date value.
-    const page = await launchTimeline(null)
-    const today = await reachCcOpenState(page, '182', '2.30', localDate(60))
+    // On the suite's default clock (E2E_NOW): there is no wheel seed channel, so the wheel is
+    // entered through the UI. The dates are inputs only — every assertion below is structural
+    // (status text, a role count, absent PMCC sections) and reads no date value.
+    const page = await launchTimeline(E2E_NOW)
+    const today = await reachCcOpenState(page, '182', '2.30', e2eDate(60))
     await page.click('[data-testid="close-cc-early-btn"]')
     await page.fill('[data-testid="cc-close-price"]', '1.10')
     await selectDate(page, '[data-testid="cc-close-fill-date"]', today)

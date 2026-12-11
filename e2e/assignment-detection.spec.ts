@@ -22,10 +22,10 @@ import {
   seedCsp,
   tmpDb
 } from './assignment-helpers'
-import { localToday } from './dates'
+import { E2E_TODAY } from './dates'
 
 // Transaction time must be >= the CSP fill date (today) for confirmPending → assignCspPosition.
-const TRANSACTION_TIME = `${localToday()}T08:00:00Z`
+const TRANSACTION_TIME = `${E2E_TODAY}T08:00:00Z`
 
 const aaplOpasn = (activityId = 'act-aapl-1'): ReturnType<typeof makeOpasn> =>
   makeOpasn(AAPL_PUT_180, { activityId, transactionTime: TRANSACTION_TIME })

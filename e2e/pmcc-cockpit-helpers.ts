@@ -16,19 +16,18 @@ import { openDetail } from './pmcc-timeline-helpers'
 /** Cycle 9's $118 · 2027-08-20 short call's OCC symbol. */
 export const SHORT_SYMBOL = 'XYZ270820C00118000'
 
-/** `fakeNow: null` leaves the real clock, which the wheel's services read. */
-type Launch = { fakeNow?: string | null; quotes?: Quotes }
+type Launch = { fakeNow?: string; quotes?: Quotes }
 
-let launched: (CloseApp & { fakeNow: string | null }) | undefined
+let launched: (CloseApp & { fakeNow: string }) | undefined
 
-async function start(dbPath: string, fakeNow: string | null, quotes: Quotes): Promise<CloseApp> {
+async function start(dbPath: string, fakeNow: string, quotes: Quotes): Promise<CloseApp> {
   // A closed session keeps the interval jobs (alert evaluation among them) from racing a test.
   const env: Record<string, string> = {
     ...buildLaunchEnv(dbPath, { marketStatus: CLOSED_SESSION, withoutBrokerCredentials: true }),
     WHEELBASE_MOCK_STOCK_QUOTES: JSON.stringify(quotes.stocks),
-    WHEELBASE_MOCK_OPTION_SNAPSHOTS: JSON.stringify(quotes.options)
+    WHEELBASE_MOCK_OPTION_SNAPSHOTS: JSON.stringify(quotes.options),
+    WHEELBASE_FAKE_NOW: fakeNow
   }
-  if (fakeNow !== null) env.WHEELBASE_FAKE_NOW = fakeNow
   const app: ElectronApplication = await launchElectron(env)
   launched = { app, page: await getPage(app), dbPath, fakeNow }
   return launched
@@ -53,7 +52,7 @@ export async function relaunchCockpit(
   if (!launched) throw new Error('relaunchCockpit: nothing launched')
   const { app, dbPath } = launched
   await app.close()
-  const next = await start(dbPath, fakeNow === undefined ? launched.fakeNow : fakeNow, quotes)
+  const next = await start(dbPath, fakeNow ?? launched.fakeNow, quotes)
   await openDetail(next.page, positionId)
   return next
 }

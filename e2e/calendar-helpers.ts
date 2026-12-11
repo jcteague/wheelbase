@@ -1,9 +1,9 @@
 import type { Page } from 'playwright'
-import { addDays, differenceInCalendarMonths, format, parseISO, startOfMonth } from 'date-fns'
-import { localToday } from './dates'
+import { differenceInCalendarMonths, parseISO, startOfMonth } from 'date-fns'
+import { E2E_TODAY, e2eDate } from './dates'
 
 export function futureDate(offsetDays: number): string {
-  return format(addDays(new Date(), offsetDays), 'yyyy-MM-dd')
+  return e2eDate(offsetDays)
 }
 
 /** Convert a hex color (e.g. '#e6a817') to the `rgb(r, g, b)` string a browser reports via getComputedStyle. */
@@ -73,7 +73,7 @@ export async function seedCcOpenPosition(page: Page, opts: SeedCcOptions): Promi
     expiration: futureDate(1)
   })
 
-  const today = localToday()
+  const today = E2E_TODAY
   await assignCsp(page, positionId, today)
 
   const ccResult = (await page.evaluate(
@@ -134,7 +134,7 @@ export async function seedHoldingSharesPosition(
     expiration: futureDate(1)
   })
 
-  await assignCsp(page, positionId, localToday())
+  await assignCsp(page, positionId, E2E_TODAY)
 
   return positionId
 }
@@ -150,7 +150,7 @@ export async function goToCalendar(page: Page): Promise<void> {
 export async function navigateToMonthOf(page: Page, targetIso: string): Promise<void> {
   const diff = differenceInCalendarMonths(
     startOfMonth(parseISO(targetIso)),
-    startOfMonth(new Date())
+    startOfMonth(parseISO(E2E_TODAY))
   )
   const button = diff > 0 ? '›' : '‹'
   for (let i = 0; i < Math.abs(diff); i++) {

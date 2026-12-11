@@ -48,23 +48,9 @@ import { savePositionAlertOverrides } from '../services/save-position-alert-over
 import { sellPmccShortPosition } from '../services/sell-pmcc-short-position'
 import { etDateOf } from '../core/trading-calendar'
 import type { CreatePositionPayload } from '../schemas'
+import type { ServiceToday } from '../dates'
 import type { IvrOnDemand } from '../services/ivr-on-demand'
 import { createIvRunState, type IvRunState } from '../services/iv-run-state'
-
-function registerParsedPositionHandler<Payload extends { positionId: string }>(
-  db: Database.Database,
-  channel: string,
-  logLabel: string,
-  schema: ZodType<Payload>,
-  handler: (db: Database.Database, positionId: string, payload: Payload) => object
-): void {
-  ipcMain.handle(channel, (_, payload: unknown) =>
-    handleIpcCall(logLabel, () => {
-      const parsed = schema.parse(payload)
-      return handler(db, parsed.positionId, parsed)
-    })
-  )
-}
 
 export function registerPositionsHandlers(
   db: Database.Database,
@@ -74,22 +60,47 @@ export function registerPositionsHandlers(
     runState = createIvRunState()
   }: { ivrOnDemand?: IvrOnDemand; getCurrentDate?: () => Date; runState?: IvRunState } = {}
 ): void {
-  // The Eastern day of the injected clock: the `today` the PMCC services judge fill dates and
-  // expirations by (US-119 research.md ADR). positions:get derives the same day from its one
-  // clock read, so its valuation day and IVR instant agree.
+  // The Eastern day of the injected clock: the `today` every service judges fill dates and
+  // expirations by (US-128). positions:get derives the same day from its one clock read, so its
+  // valuation day and IVR instant agree.
   const easternToday = (): string => etDateOf(getCurrentDate())
 
-  ipcMain.handle('positions:list', () => listPositions(db))
+  // Every parsed position action is handed the same Eastern `today` (US-128).
+  function registerParsedPositionHandler<Payload extends { positionId: string }>(
+    channel: string,
+    logLabel: string,
+    schema: ZodType<Payload>,
+    handler: (
+      db: Database.Database,
+      positionId: string,
+      payload: Payload,
+      clock: ServiceToday
+    ) => object
+  ): void {
+    ipcMain.handle(channel, (_, payload: unknown) =>
+      handleIpcCall(logLabel, () => {
+        const parsed = schema.parse(payload)
+        return handler(db, parsed.positionId, parsed, { today: easternToday() })
+      })
+    )
+  }
+
+  ipcMain.handle('positions:list', () => listPositions(db, { now: getCurrentDate() }))
 
   ipcMain.handle('positions:create', (_, payload: CreatePositionPayload) =>
     handleIpcCall('positions_create_unhandled_error', () =>
-      createPosition(db, payload, ivrOnDemand)
+      createPosition(db, payload, { today: easternToday() }, ivrOnDemand)
     )
   )
 
   ipcMain.handle('positions:create-pmcc', (_, payload: unknown) =>
     handleIpcCall('positions_create_pmcc_unhandled_error', () =>
-      createPmccPosition(db, CreatePmccPositionPayloadSchema.parse(payload), ivrOnDemand)
+      createPmccPosition(
+        db,
+        CreatePmccPositionPayloadSchema.parse(payload),
+        { today: easternToday() },
+        ivrOnDemand
+      )
     )
   )
 
@@ -103,7 +114,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:close-csp',
     'positions_close_csp_unhandled_error',
     CloseCspPayloadSchema,
@@ -111,7 +121,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:assign-csp',
     'positions_assign_csp_unhandled_error',
     AssignCspPayloadSchema,
@@ -119,7 +128,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:expire-csp',
     'positions_expire_csp_unhandled_error',
     ExpireCspPayloadSchema,
@@ -127,7 +135,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:open-cc',
     'positions_open_cc_unhandled_error',
     OpenCcPayloadSchema,
@@ -135,7 +142,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:close-cc-early',
     'positions_close_cc_early_unhandled_error',
     CloseCcPayloadSchema,
@@ -143,7 +149,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:record-call-away',
     'positions_record_call_away_unhandled_error',
     RecordCallAwayPayloadSchema,
@@ -153,12 +158,11 @@ export function registerPositionsHandlers(
   ipcMain.handle('positions:expire-cc', (_, payload: unknown) =>
     handleIpcCall('positions_expire_cc_unhandled_error', () => {
       const parsed = ExpireCcPayloadSchema.parse(payload)
-      return expireCcPosition(db, parsed.positionId, parsed)
+      return expireCcPosition(db, parsed.positionId, parsed, { today: easternToday() })
     })
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:roll-csp',
     'positions_roll_csp_unhandled_error',
     RollCspPayloadSchema,
@@ -166,7 +170,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:roll-cc',
     'positions_roll_cc_unhandled_error',
     RollCcPayloadSchema,
@@ -174,7 +177,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:roll-pmcc-short',
     'positions_roll_pmcc_short_unhandled_error',
     RollPmccShortCallPayloadSchema,
@@ -182,7 +184,6 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:roll-pmcc-leaps',
     'positions_roll_pmcc_leaps_unhandled_error',
     RollPmccLeapsPayloadSchema,
@@ -190,52 +191,41 @@ export function registerPositionsHandlers(
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:close-pmcc',
     'positions_close_pmcc_unhandled_error',
     ClosePmccPayloadSchema,
-    (db, positionId, payload) =>
-      closePmccPosition(db, positionId, payload, { today: easternToday() })
+    closePmccPosition
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:sell-pmcc-short',
     'positions_sell_pmcc_short_unhandled_error',
     SellPmccShortPayloadSchema,
-    (db, positionId, payload) =>
-      sellPmccShortPosition(db, positionId, payload, { today: easternToday() })
+    sellPmccShortPosition
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:expire-pmcc-short',
     'positions_expire_pmcc_short_unhandled_error',
     ExpirePmccShortPayloadSchema,
-    (db, positionId, payload) =>
-      expirePmccShortPosition(db, positionId, payload, { today: easternToday() })
+    expirePmccShortPosition
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:close-pmcc-short',
     'positions_close_pmcc_short_unhandled_error',
     ClosePmccShortPayloadSchema,
-    (db, positionId, payload) =>
-      closePmccShortEarlyPosition(db, positionId, payload, { today: easternToday() })
+    closePmccShortEarlyPosition
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:assign-pmcc-short',
     'positions_assign_pmcc_short_unhandled_error',
     AssignPmccShortPayloadSchema,
-    (db, positionId, payload) =>
-      assignPmccShortPosition(db, positionId, payload, { today: easternToday() })
+    assignPmccShortPosition
   )
 
   registerParsedPositionHandler(
-    db,
     'positions:save-alert-overrides',
     'positions_save_alert_overrides_unhandled_error',
     SaveAlertOverridesPayloadSchema,

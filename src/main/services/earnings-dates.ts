@@ -129,8 +129,8 @@ function needsRefresh(row: EarningsRow | undefined, horizon: Date, now: Date): b
 
 /** Whether a next-print date still answers the caller's next-print question. The same
  *  rule gates a freshly fetched verdict and a stored one, so the two cannot drift. */
-function answersNextPrint(next: string | null, now: Date): boolean {
-  return next === null || next >= etDateOf(now)
+function answersNextPrint(next: string | null, today: string): boolean {
+  return next === null || next >= today
 }
 
 /**
@@ -153,7 +153,7 @@ function storedVerdict(row: EarningsRow, horizon: Date, now: Date): KnownCalenda
   const answers =
     row.next_earnings === null
       ? row.checked_through >= etDateOf(horizon)
-      : answersNextPrint(row.next_earnings, now)
+      : answersNextPrint(row.next_earnings, etDateOf(now))
 
   return answers ? { status: 'read', next: row.next_earnings, last: row.last_earnings } : null
 }
@@ -269,12 +269,13 @@ export async function getEarningsCalendar(
     'earnings_date_read'
   )
 
+  const today = etDateOf(now)
   // Resolve each ticker independently. A successful refresh wins, while an unavailable
   // refresh may retain the prior next date but must not reuse its last-print knowledge.
   return new Map(
     requested.map((ticker): [string, EarningsCalendarKnowledge] => {
       const learned = refreshed.get(ticker)
-      if (learned?.status === 'read' && answersNextPrint(learned.next, now)) {
+      if (learned?.status === 'read' && answersNextPrint(learned.next, today)) {
         return [ticker, { next: nextLookup(learned), last: learned.last }]
       }
 
@@ -304,20 +305,20 @@ export async function getEarnings(
 }
 
 /**
- * The stored next print on or after today (ET) per ticker — a synchronous read of the store
+ * The stored next print on or after `today` (ET) per ticker — a synchronous read of the store
  * that never fetches, for the positions list. A ticker with no row, a null date or a print
  * already past is absent; a read failure degrades to an empty map (logged by `readRows`).
  */
 export function readStoredNextEarnings(
   db: Database.Database,
   tickers: readonly string[],
-  now: Date
+  today: string
 ): Map<string, string> {
   const rows = readRows(db, [...new Set(tickers)])
   return new Map(
     [...rows].flatMap(
       ([ticker, row]): Array<[string, string]> =>
-        row.next_earnings !== null && answersNextPrint(row.next_earnings, now)
+        row.next_earnings !== null && answersNextPrint(row.next_earnings, today)
           ? [[ticker, row.next_earnings]]
           : []
     )

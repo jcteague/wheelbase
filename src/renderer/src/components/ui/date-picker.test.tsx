@@ -2,7 +2,7 @@
 // it; its calendar reports the day picked.
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DatePicker } from './date-picker'
 
 it('forwards aria-describedby to the trigger button', () => {
@@ -80,5 +80,22 @@ describe('the calendar', () => {
     await user.click(screen.getByRole('button', { name: /April 3rd, 2027/ }))
     expect(onChange).not.toHaveBeenCalled()
     expect(screen.getByRole('grid')).toBeInTheDocument()
+  })
+
+  // [US-128] The calendar's "today" is the market day of the app clock, not the computer's.
+  it('marks the market day of the app clock as today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-07-24T16:00:00.000Z'))
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+    const user = userEvent.setup()
+    render(<DatePicker onChange={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Pick a date' }))
+    expect(
+      screen.getByRole('button', { name: /^Today, Wednesday, July 14th, 2027/ })
+    ).toBeInTheDocument()
   })
 })

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { vi } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import type { CloseCcEarlyResponse } from '../api/positions'
 import { useCloseCoveredCallEarly } from '../hooks/useCloseCoveredCallEarly'
 import { CloseCcEarlySheet } from './CloseCcEarlySheet'
@@ -179,6 +179,26 @@ it('shows inline error "Fill date cannot be before the CC open date" for fill da
   await waitFor(() => {
     expect(screen.getByText(/fill date cannot be before the cc open date/i)).toBeInTheDocument()
   })
+})
+
+// [US-128] 20:30 ET on 2027-07-16 is already the 17th in UTC and in London.
+it('records a blank fill date as the market day of the app clock', async () => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const user = userEvent.setup()
+  render(
+    <CloseCcEarlySheet {...DEFAULT_PROPS} ccOpenFillDate="2027-07-01" ccExpiration="2027-07-16" />
+  )
+
+  await user.type(screen.getByLabelText('Premium / Share'), '1.10')
+  await user.click(screen.getByRole('button', { name: /confirm close/i }))
+
+  expect(mockMutate).toHaveBeenCalledWith(
+    { positionId: 'pos-123', closePricePerContract: 1.1, fillDate: '2027-07-16' },
+    expect.anything()
+  )
 })
 
 it('renders success state with hero card "+$120.00" after successful profit close', async () => {

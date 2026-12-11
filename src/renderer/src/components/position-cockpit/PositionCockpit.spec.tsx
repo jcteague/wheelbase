@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within } from '@testing-library/react'
+import { addDays, format, parseISO } from 'date-fns'
 import { PositionCockpit } from './PositionCockpit'
 import type { PositionDetail, LegDetail, PmccOpenLegs, SnapshotDetail } from '../../api/positions'
 import type { OptionSnapshot } from '../../api/market-data'
@@ -7,11 +8,20 @@ import { XYZ_TIMELINE } from './PmccLegTimeline.fixture'
 import { BACKGROUND_MODEL } from './PmccCockpit.fixture'
 import { NO_IV_CONTEXT } from '../../test-fixtures/ivr-pairs'
 
+// [US-128] The app clock is pinned to noon Eastern on TODAY, so DTE never depends on the run date.
+const TODAY = '2027-07-14'
+
 function daysFromToday(n: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + n)
-  return d.toISOString().slice(0, 10)
+  return format(addDays(parseISO(TODAY), n), 'yyyy-MM-dd')
 }
+
+beforeEach(() => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const baseLeg: LegDetail = {
   id: 'leg-1',

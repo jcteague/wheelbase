@@ -13,6 +13,7 @@
 // which is how a staleness spec silently turns into a DTE-window spec; holding `now`
 // still keeps each test about the one thing it names.
 import { addMinutes, addDays, format, parseISO } from 'date-fns'
+import { E2E_TODAY } from './dates'
 
 /** `days` calendar days after BASE_DAY, as YYYY-MM-DD. */
 export function daysAfterBaseDay(days: number): string {
@@ -23,24 +24,19 @@ function isWeekend(day: Date): boolean {
   return day.getDay() === 0 || day.getDay() === 6
 }
 
-function mostRecentWeekday(): string {
-  let day = new Date()
+function mostRecentWeekday(from: string): string {
+  let day = parseISO(from)
   while (isWeekend(day)) day = addDays(day, -1)
   return format(day, 'yyyy-MM-dd')
 }
 
 /**
  * The Eastern calendar day every fixture is anchored to: the most recent weekday on or
- * before today. `ivr-helpers.ts` re-exports it as FAKE_NOW_DAY, so chain expirations and
- * session arithmetic cannot drift apart.
- *
- * Derived rather than pinned. The screener runs on this fake clock while position
- * creation validates expirations against the real one, so a fixed base guarantees a
- * date on which every promoted-expiration fixture turns into a past date and the
- * promote specs start failing — a deadline baked into the suite. Anchoring to the real
- * date keeps the two clocks in step for good.
+ * before E2E_TODAY. `ivr-helpers.ts` re-exports it as FAKE_NOW_DAY, so chain expirations and
+ * session arithmetic cannot drift apart. [US-128] Pinned: position creation now validates
+ * against the same fake clock the screener runs on, so the two clocks cannot drift apart.
  */
-export const BASE_DAY = mostRecentWeekday()
+export const BASE_DAY = mostRecentWeekday(E2E_TODAY)
 
 /** The `k`th weekday strictly before `from`; `k = 0` returns `from` itself. */
 export function sessionsBefore(from: string, k: number): string {

@@ -5,10 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { format, parseISO } from 'date-fns'
 import { ValidationError } from '../core/lifecycle'
-import { localToday } from '../dates'
 import { logger } from '../logger'
 import type { RollPmccLeapsPayload } from '../schemas'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { getPosition } from './get-position'
 import { createPmccPosition, createPosition } from './positions'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
@@ -21,7 +20,7 @@ import { pmccFixtures, pmccOpenPayload, recordPmccLegEvent } from './test-fixtur
 
 /** OPEN → EXPIRE_1 → SHORT_2 → SHORT_ROLL (→ EXPIRE_2 when `withShort` is false). */
 function seedBackground(db: Database.Database, { withShort = true } = {}): string {
-  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate))
+  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
   const F = pmccFixtures(position.id, isoDate)
   recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
   recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -83,7 +82,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { rollFromLeg } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const { rollFromLeg } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(rollFromLeg).toMatchObject({
       positionId,
@@ -104,7 +105,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { rollToLeg } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const { rollToLeg } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(rollToLeg).toMatchObject({
       positionId,
@@ -125,7 +128,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(result.rollChainId).toEqual(expect.any(String))
     expect(result.rollFromLeg.rollChainId).toBe(result.rollChainId)
@@ -136,7 +141,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { costBasisSnapshot } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const { costBasisSnapshot } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(costBasisSnapshot).toMatchObject({
       positionId,
@@ -151,7 +158,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { ledger } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const { ledger } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(ledger.basisTotal).toBe('1930.0000')
     expect(ledger.leapsCostPerShare).toBe('22.5000')
@@ -162,7 +171,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(result.leapsRollNumber).toBe(1)
   })
@@ -171,7 +182,9 @@ describe('rollPmccLeapsPosition — roll up & out (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(result.position).toEqual({
       id: positionId,
@@ -190,7 +203,7 @@ describe('rollPmccLeapsPosition — what it writes (US-105)', () => {
     const positionId = seedBackground(db)
     const before = counts(db, positionId)
 
-    rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
 
     expect(counts(db, positionId)).toEqual({
       legs: before.legs + 2,
@@ -202,7 +215,9 @@ describe('rollPmccLeapsPosition — what it writes (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { costBasisSnapshot } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const { costBasisSnapshot } = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     const row = db
       .prepare(
@@ -227,7 +242,7 @@ describe('rollPmccLeapsPosition — what it writes (US-105)', () => {
       db.prepare('SELECT phase, status, updated_at FROM positions WHERE id = ?').get(positionId)
     const before = readRow()
 
-    rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
 
     expect(readRow()).toEqual(before)
   })
@@ -237,7 +252,7 @@ describe('rollPmccLeapsPosition — what it writes (US-105)', () => {
     const positionId = seedBackground(db)
     const shortBefore = getPosition(db, positionId)?.pmccOpenLegs?.short
 
-    rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
 
     const openLegs = getPosition(db, positionId)?.pmccOpenLegs
     expect(openLegs?.long.strike).toBe('85.0000')
@@ -254,13 +269,18 @@ describe('rollPmccLeapsPosition — variants (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const result = rollPmccLeapsPosition(db, positionId, {
+    const result = rollPmccLeapsPosition(
+      db,
       positionId,
-      proceedsPerContract: 26.0,
-      replacementDebitPerContract: 29.2,
-      newExpiration: isoDate(494),
-      fillDate: isoDate(84)
-    })
+      {
+        positionId,
+        proceedsPerContract: 26.0,
+        replacementDebitPerContract: 29.2,
+        newExpiration: isoDate(494),
+        fillDate: isoDate(84)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.rollToLeg.strike).toBe('80.0000')
     expect(result.costBasisSnapshot.basisPerShare).toBe('25.0000')
@@ -270,16 +290,21 @@ describe('rollPmccLeapsPosition — variants (US-105)', () => {
   it('numbers a second LEAPS roll on the same position 2, in its own chain', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
-    const first = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const first = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
 
-    const second = rollPmccLeapsPosition(db, positionId, {
+    const second = rollPmccLeapsPosition(
+      db,
       positionId,
-      proceedsPerContract: 24.0,
-      replacementDebitPerContract: 25.0,
-      newStrike: 90,
-      newExpiration: isoDate(600),
-      fillDate: isoDate(90)
-    })
+      {
+        positionId,
+        proceedsPerContract: 24.0,
+        replacementDebitPerContract: 25.0,
+        newStrike: 90,
+        newExpiration: isoDate(600),
+        fillDate: isoDate(90)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(second.leapsRollNumber).toBe(2)
     expect(second.rollFromLeg.strike).toBe('85.0000')
@@ -291,15 +316,16 @@ describe('rollPmccLeapsPosition — variants (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
     const rollDay = isoDate(84)
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(parseISO(`${rollDay}T12:00:00`))
+    const result = rollPmccLeapsPosition(
+      db,
+      positionId,
+      {
+        ...upAndOut(positionId),
+        fillDate: undefined
+      },
+      { today: rollDay }
+    )
 
-    const result = rollPmccLeapsPosition(db, positionId, {
-      ...upAndOut(positionId),
-      fillDate: undefined
-    })
-
-    expect(localToday()).toBe(rollDay)
     expect(result.rollFromLeg.fillDate).toBe(rollDay)
     expect(result.rollToLeg.fillDate).toBe(rollDay)
   })
@@ -308,12 +334,17 @@ describe('rollPmccLeapsPosition — variants (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db, { withShort: false })
 
-    const result = rollPmccLeapsPosition(db, positionId, {
-      ...upAndOut(positionId),
-      newStrike: 112,
-      newExpiration: isoDate(97),
-      fillDate: isoDate(96)
-    })
+    const result = rollPmccLeapsPosition(
+      db,
+      positionId,
+      {
+        ...upAndOut(positionId),
+        newStrike: 112,
+        newExpiration: isoDate(97),
+        fillDate: isoDate(96)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.rollToLeg.strike).toBe('112.0000')
     expect(result.rollToLeg.expiration).toBe(isoDate(97))
@@ -330,10 +361,15 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, {
-        ...upAndOut(positionId),
-        newExpiration: isoDate(95)
-      })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        {
+          ...upAndOut(positionId),
+          newExpiration: isoDate(95)
+        },
+        { today: TEST_TODAY }
+      )
     )
 
     expect(err).toMatchObject({ field: 'newExpiration', code: 'long_not_after_short' })
@@ -347,7 +383,12 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, { ...upAndOut(positionId), newStrike: 112 })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        { ...upAndOut(positionId), newStrike: 112 },
+        { today: TEST_TODAY }
+      )
     )
 
     expect(err).toMatchObject({ field: 'newStrike', code: 'strike_not_below_short' })
@@ -360,7 +401,12 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, { ...upAndOut(positionId), fillDate: isoDate(-1) })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        { ...upAndOut(positionId), fillDate: isoDate(-1) },
+        { today: TEST_TODAY }
+      )
     )
 
     expect(err).toMatchObject({ field: 'fillDate', code: 'before_last_event' })
@@ -374,7 +420,12 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, { ...upAndOut(positionId), fillDate: isoDate(62) })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        { ...upAndOut(positionId), fillDate: isoDate(62) },
+        { today: TEST_TODAY }
+      )
     )
 
     expect(err).toMatchObject({
@@ -390,10 +441,15 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const db = makeTestDb()
     const positionId = seedBackground(db)
 
-    const { rollToLeg } = rollPmccLeapsPosition(db, positionId, {
-      ...upAndOut(positionId),
-      fillDate: isoDate(63)
-    })
+    const { rollToLeg } = rollPmccLeapsPosition(
+      db,
+      positionId,
+      {
+        ...upAndOut(positionId),
+        fillDate: isoDate(63)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(rollToLeg.fillDate).toBe(isoDate(63))
   })
@@ -404,11 +460,16 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, {
-        ...upAndOut(positionId),
-        newExpiration: isoDate(700),
-        fillDate: isoDate(369)
-      })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        {
+          ...upAndOut(positionId),
+          newExpiration: isoDate(700),
+          fillDate: isoDate(369)
+        },
+        { today: TEST_TODAY }
+      )
     )
 
     expect(err).toMatchObject({ field: 'fillDate', code: 'close_date_after_expiration' })
@@ -423,11 +484,16 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
       const before = counts(db, positionId)
 
       const err = captureValidationError(() =>
-        rollPmccLeapsPosition(db, positionId, {
-          ...upAndOut(positionId),
-          newExpiration: isoDate(day),
-          fillDate: isoDate(96)
-        })
+        rollPmccLeapsPosition(
+          db,
+          positionId,
+          {
+            ...upAndOut(positionId),
+            newExpiration: isoDate(day),
+            fillDate: isoDate(96)
+          },
+          { today: TEST_TODAY }
+        )
       )
 
       expect(err).toMatchObject({ field: 'newExpiration', code: 'expiration_not_after_fill' })
@@ -439,25 +505,31 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const db = makeTestDb()
     const missing = '00000000-0000-4000-8000-000000000000'
 
-    const err = captureValidationError(() => rollPmccLeapsPosition(db, missing, upAndOut(missing)))
+    const err = captureValidationError(() =>
+      rollPmccLeapsPosition(db, missing, upAndOut(missing), { today: TEST_TODAY })
+    )
 
     expect(err).toMatchObject({ field: '__root__', code: 'not_found' })
   })
 
   it('rejects a wheel position id as invalid_phase', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     const before = counts(db, position.id)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, position.id, upAndOut(position.id))
+      rollPmccLeapsPosition(db, position.id, upAndOut(position.id), { today: TEST_TODAY })
     )
 
     expect(err).toMatchObject({ field: '__phase__', code: 'invalid_phase' })
@@ -471,7 +543,7 @@ describe('rollPmccLeapsPosition — rejections write nothing (US-105)', () => {
     const before = counts(db, positionId)
 
     const err = captureValidationError(() =>
-      rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+      rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
     )
 
     expect(err).toMatchObject({
@@ -493,9 +565,9 @@ describe('rollPmccLeapsPosition — atomicity (US-105)', () => {
     db.exec(`CREATE TRIGGER fail_snapshot BEFORE INSERT ON cost_basis_snapshots
              BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END;`)
 
-    expect(() => rollPmccLeapsPosition(db, positionId, upAndOut(positionId))).toThrow(
-      'simulated storage failure'
-    )
+    expect(() =>
+      rollPmccLeapsPosition(db, positionId, upAndOut(positionId), { today: TEST_TODAY })
+    ).toThrow('simulated storage failure')
 
     expect(counts(db, positionId)).toEqual(before)
     const orphans = db
@@ -515,13 +587,18 @@ describe('rollPmccLeapsPosition — live expiration coverage (US-102)', () => {
     (day) => {
       const db = makeTestDb()
       const positionId = seedBackground(db)
-      rollPmccShortCallPosition(db, positionId, {
+      rollPmccShortCallPosition(
+        db,
         positionId,
-        costToClosePerContract: 2,
-        newPremiumPerContract: 2.5,
-        newExpiration: isoDate(130),
-        fillDate: isoDate(80)
-      })
+        {
+          positionId,
+          costToClosePerContract: 2,
+          newPremiumPerContract: 2.5,
+          newExpiration: isoDate(130),
+          fillDate: isoDate(80)
+        },
+        { today: TEST_TODAY }
+      )
       const readState = (): unknown => ({
         position: db.prepare('SELECT * FROM positions WHERE id = ?').get(positionId),
         legs: db.prepare('SELECT * FROM legs WHERE position_id = ? ORDER BY id').all(positionId),
@@ -533,10 +610,15 @@ describe('rollPmccLeapsPosition — live expiration coverage (US-102)', () => {
       const before = readState()
 
       const err = captureValidationError(() =>
-        rollPmccLeapsPosition(db, positionId, {
-          ...upAndOut(positionId),
-          newExpiration: isoDate(day)
-        })
+        rollPmccLeapsPosition(
+          db,
+          positionId,
+          {
+            ...upAndOut(positionId),
+            newExpiration: isoDate(day)
+          },
+          { today: TEST_TODAY }
+        )
       )
 
       expect(err).toMatchObject({
@@ -558,7 +640,9 @@ describe('rollPmccLeapsPosition — logging (US-105)', () => {
     const positionId = seedBackground(db)
     const infoSpy = vi.spyOn(logger, 'info')
 
-    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId))
+    const result = rollPmccLeapsPosition(db, positionId, upAndOut(positionId), {
+      today: TEST_TODAY
+    })
 
     expect(infoSpy).toHaveBeenCalledWith(
       {
@@ -579,7 +663,12 @@ describe('rollPmccLeapsPosition — logging (US-105)', () => {
     const infoSpy = vi.spyOn(logger, 'info')
 
     expect(() =>
-      rollPmccLeapsPosition(db, positionId, { ...upAndOut(positionId), newStrike: 112 })
+      rollPmccLeapsPosition(
+        db,
+        positionId,
+        { ...upAndOut(positionId), newStrike: 112 },
+        { today: TEST_TODAY }
+      )
     ).toThrow(ValidationError)
 
     expect(infoSpy).toHaveBeenCalledWith(

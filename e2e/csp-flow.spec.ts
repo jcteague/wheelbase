@@ -4,17 +4,17 @@ import type { ElectronApplication } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
 
 // Future expiration — dynamic so tests don't rot
-const EXPIRATION_ISO = localDate(30)
+const EXPIRATION_ISO = e2eDate(30)
 
-// Expire test: use today in local time — must match the service's fillDate default (localToday())
-const EXPIRE_ISO = localToday()
+// Expire test: use today in local time — must match the service's fillDate default (E2E_TODAY)
+const EXPIRE_ISO = E2E_TODAY
 
 describe('close CSP early flow', () => {
   let app: ElectronApplication

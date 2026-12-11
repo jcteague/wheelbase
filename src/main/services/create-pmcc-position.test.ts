@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openPmcc, ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 import type { CreatePmccPositionPayload } from '../schemas'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY, TEST_NOW } from '../test-utils'
 import { createPmccPosition, getPosition, listPositions } from './positions'
 import { saveAlertDefaults } from './alert-defaults'
 import type { IvrOnDemand } from './ivr-on-demand'
@@ -69,7 +69,7 @@ afterEach(() => {
 describe('createPmccPosition', () => {
   it('returns the PMCC position, both legs, the opening snapshot and the opening debit', () => {
     const db = makeTestDb()
-    const result = createPmccPosition(db, makePayload())
+    const result = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
 
     expect(result.position).toMatchObject({
       ticker: 'XYZ',
@@ -117,7 +117,9 @@ describe('createPmccPosition', () => {
 
   it('persists one position, two legs (LEAPS first) and one snapshot', () => {
     const db = makeTestDb()
-    const { position, longLeg, shortLeg } = createPmccPosition(db, makePayload())
+    const { position, longLeg, shortLeg } = createPmccPosition(db, makePayload(), {
+      today: TEST_TODAY
+    })
 
     expect(countRows(db, 'positions')).toBe(1)
     expect(countRows(db, 'legs')).toBe(2)
@@ -171,7 +173,9 @@ describe('createPmccPosition', () => {
 
   it('carries per-leg fees into the legs, the snapshot and the opening debit', () => {
     const db = makeTestDb()
-    const result = createPmccPosition(db, makePayload({ long: { fees: 1 }, short: { fees: 1 } }))
+    const result = createPmccPosition(db, makePayload({ long: { fees: 1 }, short: { fees: 1 } }), {
+      today: TEST_TODAY
+    })
 
     expect(result.longLeg.fees).toBe('1.0000')
     expect(result.shortLeg.fees).toBe('1.0000')
@@ -189,7 +193,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     let caught: unknown
     try {
-      createPmccPosition(db, INVALID_PAYLOAD)
+      createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY })
     } catch (err) {
       caught = err
     }
@@ -208,7 +212,7 @@ describe('createPmccPosition', () => {
       throw new Error('boom')
     })
 
-    expect(() => createPmccPosition(db, makePayload())).toThrow('boom')
+    expect(() => createPmccPosition(db, makePayload(), { today: TEST_TODAY })).toThrow('boom')
 
     expect(infoSpy).not.toHaveBeenCalledWith(expect.anything(), 'pmcc_entry_rejected')
     expect(countRows(db, 'positions')).toBe(0)
@@ -220,7 +224,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     db.exec('DROP TABLE cost_basis_snapshots')
 
-    expect(() => createPmccPosition(db, makePayload())).toThrow()
+    expect(() => createPmccPosition(db, makePayload(), { today: TEST_TODAY })).toThrow()
 
     expect(countRows(db, 'positions')).toBe(0)
     expect(countRows(db, 'legs')).toBe(0)
@@ -233,7 +237,7 @@ describe('createPmccPosition', () => {
       expect(countRows(db, 'positions')).toBe(1)
     })
 
-    createPmccPosition(db, makePayload(), ivr)
+    createPmccPosition(db, makePayload(), { today: TEST_TODAY }, ivr)
 
     expect(ivr.collect).toHaveBeenCalledTimes(1)
     expect(ivr.collect).toHaveBeenCalledWith('XYZ')
@@ -243,13 +247,15 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const ivr = makeIvr()
 
-    expect(() => createPmccPosition(db, INVALID_PAYLOAD, ivr)).toThrow(ValidationError)
+    expect(() => createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY }, ivr)).toThrow(
+      ValidationError
+    )
     expect(ivr.collect).not.toHaveBeenCalled()
   })
 
   it('reads back through getPosition with both legs, no active leg and the PMCC snapshot', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePayload())
+    const { position } = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
 
     const detail = getPosition(db, position.id)
 
@@ -261,9 +267,9 @@ describe('createPmccPosition', () => {
 
   it('still lists through listPositions', () => {
     const db = makeTestDb()
-    createPmccPosition(db, makePayload())
+    createPmccPosition(db, makePayload(), { today: TEST_TODAY })
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
 
     expect(items).toHaveLength(1)
     expect(items[0].ticker).toBe('XYZ')
@@ -276,14 +282,7 @@ describe('createPmccPosition', () => {
       short: { expiration: '2026-12-01', fillDate: '2026-11-06' }
     }
 
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(new Date(2026, 10, 6, 12, 0))
-    })
-
-    afterEach(() => {
-      vi.useRealTimers()
-    })
+    const ENTRY_DAY = { today: '2026-11-06' }
 
     it('resolves the saved management window (30) and the stored next earnings date', () => {
       const db = makeTestDb()
@@ -293,7 +292,7 @@ describe('createPmccPosition', () => {
          VALUES ('XYZ', '2026-11-18', '2026-12-31', '2026-11-06T12:00:00.000Z', 'finnhub')`
       ).run()
 
-      const { position, listItem } = createPmccPosition(db, makePayload(ENTRY))
+      const { position, listItem } = createPmccPosition(db, makePayload(ENTRY), ENTRY_DAY)
 
       expect(listItem).toMatchObject({
         id: position.id,
@@ -312,9 +311,9 @@ describe('createPmccPosition', () => {
     it('is the row listPositions returns for the new position', () => {
       const db = makeTestDb()
 
-      const { listItem } = createPmccPosition(db, makePayload(ENTRY))
+      const { listItem } = createPmccPosition(db, makePayload(ENTRY), ENTRY_DAY)
 
-      expect(listPositions(db)).toEqual([listItem])
+      expect(listPositions(db, { now: new Date('2026-11-06T17:00:00.000Z') })).toEqual([listItem])
     })
   })
 
@@ -322,7 +321,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const infoSpy = vi.spyOn(logger, 'info')
 
-    const { position } = createPmccPosition(db, makePayload())
+    const { position } = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -339,7 +338,9 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const infoSpy = vi.spyOn(logger, 'info')
 
-    expect(() => createPmccPosition(db, INVALID_PAYLOAD)).toThrow(ValidationError)
+    expect(() => createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY })).toThrow(
+      ValidationError
+    )
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -383,14 +383,19 @@ export function recordXyzLeapsRoll(
   positionId: string,
   fillDate: string
 ): RollPmccLeapsResult {
-  return rollPmccLeapsPosition(db, positionId, {
+  return rollPmccLeapsPosition(
+    db,
     positionId,
-    proceedsPerContract: 26,
-    replacementDebitPerContract: 23.5,
-    newStrike: 85,
-    newExpiration: '2028-01-21',
-    fillDate
-  })
+    {
+      positionId,
+      proceedsPerContract: 26,
+      replacementDebitPerContract: 23.5,
+      newStrike: 85,
+      newExpiration: '2028-01-21',
+      fillDate
+    },
+    { today: fillDate }
+  )
 }
 
 /**

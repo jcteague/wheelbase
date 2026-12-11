@@ -1,7 +1,6 @@
 // [US-104][US-105] One axis from today to the furthest dated mark: a fill bar to `fillTo`, a tick
 // per dated mark, a legend row per mark and the caller's note. Each roll form supplies its own
 // marks and note; the `accent` mark is the proposed contract and takes the ruler's gold / red.
-import { parseISO } from 'date-fns'
 import { computeDteFromInput } from '../lib/format'
 import type { PmccRollCoverage, PmccRulerMark, PmccRulerTone } from '../lib/pmcc-roll-coverage'
 
@@ -39,7 +38,7 @@ export function PmccCoverageRuler({
   marks,
   note
 }: PmccCoverageRulerProps): React.JSX.Element {
-  const dte = (date: string): number => computeDteFromInput(date, parseISO(today)) ?? 0
+  const dte = (date: string): number => computeDteFromInput(date, today) ?? 0
   const dated = marks.flatMap((mark) =>
     mark.date === null ? [] : [{ ...mark, dte: dte(mark.date) }]
   )

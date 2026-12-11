@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ApiError, ApiFieldError, CloseCcEarlyResponse } from '../api/positions'
-import { localToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { useCloseCoveredCallEarly } from '../hooks/useCloseCoveredCallEarly'
 import { CloseCcEarlyForm } from './CloseCcEarlyForm'
 import { CloseCcEarlySuccess } from './CloseCcEarlySuccess'
@@ -37,7 +37,7 @@ export function CloseCcEarlySheet(props: CloseCcEarlySheetProps): React.JSX.Elem
   const validate = (): boolean => {
     let valid = true
     const parsedPrice = Number.parseFloat(closePrice)
-    const effectiveFillDate = fillDate || localToday()
+    const effectiveFillDate = fillDate || marketToday()
 
     if (!closePrice || Number.isNaN(parsedPrice) || parsedPrice <= 0) {
       setPriceError('Close price must be greater than zero')
@@ -66,7 +66,7 @@ export function CloseCcEarlySheet(props: CloseCcEarlySheetProps): React.JSX.Elem
       {
         positionId: props.positionId,
         closePricePerContract: Number.parseFloat(closePrice),
-        fillDate: fillDate || localToday()
+        fillDate: fillDate || marketToday()
       },
       {
         onError: (mutationError) => {

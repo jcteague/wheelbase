@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   isoDate,
+  TEST_TODAY,
   makeTestDb,
   makeTradingCalendar,
   seedRankedIv30Series,
@@ -30,14 +31,18 @@ import type Database from 'better-sqlite3'
 describe('getPosition', () => {
   it('returns position with activeLeg and costBasisSnapshot for a CSP_OPEN position', () => {
     const db = makeTestDb()
-    const result = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const result = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     const positionId = result.position.id
 
     const detail = getPosition(db, positionId)
@@ -70,14 +75,18 @@ describe('getPosition', () => {
 
   it('returns legs array with all legs in chronological order', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     const positionId = created.position.id
     const openLegId = created.leg.id
 
@@ -103,14 +112,18 @@ describe('getPosition', () => {
 
   it("returns fees = '0.0000' on legs and activeLeg for a wheel position from createPosition", () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPosition(db, created.position.id)
 
@@ -156,22 +169,31 @@ describe('getPosition', () => {
 
   it('returns ROLL_TO leg as activeLeg after a CSP roll', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
-    rollCspPosition(db, created.position.id, {
-      positionId: created.position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60),
-      newStrike: 175
-    })
+    rollCspPosition(
+      db,
+      created.position.id,
+      {
+        positionId: created.position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60),
+        newStrike: 175
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPosition(db, created.position.id)
 
@@ -217,14 +239,18 @@ describe('getPosition', () => {
 
   it('getPosition returns allSnapshots ordered snapshot_at ASC for a CSP_OPEN position', () => {
     const db = makeTestDb()
-    const result = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const result = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     const positionId = result.position.id
 
     const detail = getPosition(db, positionId)
@@ -236,25 +262,34 @@ describe('getPosition', () => {
 
   it('getPosition returns allSnapshots with multiple snapshots after assign and CC open', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     const positionId = created.position.id
 
     assignCspPosition(db, positionId, { positionId, assignmentDate: isoDate(30) })
-    openCoveredCallPosition(db, positionId, {
+    openCoveredCallPosition(
+      db,
       positionId,
-      strike: 185,
-      expiration: isoDate(60),
-      contracts: 1,
-      premiumPerContract: 3.0,
-      fillDate: isoDate(31)
-    })
+      {
+        positionId,
+        strike: 185,
+        expiration: isoDate(60),
+        contracts: 1,
+        premiumPerContract: 3.0,
+        fillDate: isoDate(31)
+      },
+      { today: isoDate(31) }
+    )
 
     const detail = getPosition(db, positionId)
 
@@ -278,21 +313,30 @@ describe('getPosition', () => {
 
   it('getPosition returns rollChainId on ROLL_FROM and ROLL_TO legs after a CSP roll', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
-    rollCspPosition(db, created.position.id, {
-      positionId: created.position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    rollCspPosition(
+      db,
+      created.position.id,
+      {
+        positionId: created.position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPosition(db, created.position.id)
 
@@ -311,14 +355,18 @@ describe('getPosition', () => {
 
   it('getPosition returns rollChainId as null for a non-roll leg (CSP_OPEN)', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPosition(db, created.position.id)
 
@@ -383,33 +431,37 @@ function makePmccPayload(contracts = 1, fees = 0): CreatePmccPositionPayload {
 describe('getPosition — PMCC initial net debit (US-101)', () => {
   it('returns the initial net debit recomputed from both opening legs', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     expect(getPosition(db, position.id)!.initialNetDebit).toBe('2300.0000')
   })
 
   it('computes the debit from the leg fills, not the rounded basis (3 contracts, $0.01 fees → 6900.0200)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(3, 0.01))
+    const { position } = createPmccPosition(db, makePmccPayload(3, 0.01), { today: TEST_TODAY })
     expect(getPosition(db, position.id)!.initialNetDebit).toBe('6900.0200')
   })
 
   it('returns null when a PMCC opening leg is missing', () => {
     const db = makeTestDb()
-    const { position, shortLeg } = createPmccPosition(db, makePmccPayload())
+    const { position, shortLeg } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     db.prepare('DELETE FROM legs WHERE id = ?').run(shortLeg.id)
     expect(getPosition(db, position.id)!.initialNetDebit).toBeNull()
   })
 
   it('returns null for a wheel position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
     expect(getPosition(db, position.id)!.initialNetDebit).toBeNull()
   })
 })
@@ -427,7 +479,7 @@ function getDetail(
 describe('getPosition — PMCC ledger (US-103)', () => {
   it('returns the entry ledger right after createPmccPosition', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
 
     expect(getDetail(db, position.id).pmccLedger).toEqual({
       basisPerShare: '23.0000',
@@ -443,7 +495,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns the running ledger after an expiration, a new short, a short roll and a LEAPS roll', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -461,7 +513,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('keeps initialNetDebit at the entry debit after a later short opens', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -474,21 +526,25 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns pmccLedger null for a wheel position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(getDetail(db, position.id).pmccLedger).toBeNull()
   })
 
   it('returns pmccLedger null for a PMCC whose legs were deleted', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     db.prepare('DELETE FROM legs WHERE position_id = ?').run(position.id)
 
     expect(getDetail(db, position.id).pmccLedger).toBeNull()
@@ -496,7 +552,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns the SHORT_CALL_EXPIRED leg with action EXPIRE in legs (no role filtering)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
 
@@ -517,7 +573,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 describe('getPosition — PMCC open legs (US-104)', () => {
   it('returns the LEAPS_OPEN and SHORT_CALL_OPEN right after createPmccPosition', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
 
     const openLegs = getDetail(db, position.id).pmccOpenLegs
 
@@ -527,7 +583,7 @@ describe('getPosition — PMCC open legs (US-104)', () => {
 
   it("returns the short roll's ROLL_TO as the open short after a short roll", () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.SHORT_ROLL, 'PMCC_SHORT_ROLL')
 
@@ -540,14 +596,18 @@ describe('getPosition — PMCC open legs (US-104)', () => {
 
   it('returns pmccOpenLegs null for a wheel position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(getDetail(db, position.id).pmccOpenLegs).toBeNull()
   })
@@ -615,14 +675,18 @@ describe('getPosition — PMCC short retired on (US-115)', () => {
 
   it('is null for a wheel position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(getDetail(db, position.id).pmccShortRetiredOn).toBeNull()
   })
@@ -665,14 +729,18 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
 
   it('returns pmccTimeline null for a wheel position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: '2026-10-16',
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: '2026-09-14'
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: '2026-10-16',
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: '2026-09-14'
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPositionDetail(db, position.id, detailOptions('2026-09-21'))
 
@@ -928,14 +996,18 @@ describe('getPositionDetail — IV context (US-114)', () => {
 
   it('carries the IV context on a wheel position too', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'XYZ',
-      strike: 100,
-      expiration: '2026-11-20',
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: '2026-11-02'
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'XYZ',
+        strike: 100,
+        expiration: '2026-11-20',
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: '2026-11-02'
+      },
+      { today: '2026-11-06' }
+    )
     seedCalendarAndRank(db)
     seedEarningsRow(db, '2026-12-02', null)
 

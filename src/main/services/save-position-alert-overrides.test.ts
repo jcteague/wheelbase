@@ -1,7 +1,7 @@
 // [US-58] Per-position alert-overrides service
 import { describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { createPosition } from './positions'
 import { getPosition } from './get-position'
 import { savePositionAlertOverrides } from './save-position-alert-overrides'
@@ -11,14 +11,18 @@ vi.mock('../logger', () => ({
 }))
 
 function seedPosition(db: ReturnType<typeof makeTestDb>): string {
-  const result = createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: 2.5,
-    fillDate: isoDate(0)
-  })
+  const result = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: isoDate(0)
+    },
+    { today: TEST_TODAY }
+  )
   return result.position.id
 }
 

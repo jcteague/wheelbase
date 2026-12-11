@@ -6,7 +6,7 @@ import type { LegDetail, RollPmccLeapsPayload, RollPmccLeapsResponse } from '../
 import { useRollPmccLeaps } from '../hooks/useRollPmccLeaps'
 import { useRollPmccLeapsForm } from '../hooks/useRollPmccLeapsForm'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
-import { newYorkToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { fieldTargetFrom } from '../lib/ipc-field-errors'
 import type { PmccLeapsLedger } from '../lib/pmcc-roll'
 import { toRollPmccLeapsPayload, type RollPmccLeapsFormValues } from '../schemas/roll-pmcc-leaps'
@@ -50,7 +50,7 @@ export function RollPmccLeapsSheet({
   openShort,
   lastEventDate,
   ledger,
-  today = newYorkToday(),
+  today = marketToday(),
   onClose,
   onRecorded
 }: RollPmccLeapsSheetProps): React.JSX.Element {

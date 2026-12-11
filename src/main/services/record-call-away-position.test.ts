@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { TEST_TODAY, isoDate, isoDateFrom, makeTestDb } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
 import { recordCallAwayPosition } from './record-call-away-position'
@@ -15,35 +15,46 @@ const CSP_STRIKE = 180
 const CSP_PREMIUM = 3.5
 const CC_PREMIUM = 2.3
 
-function makeCcOpenPosition(db: ReturnType<typeof makeTestDb>): {
+function makeCcOpenPosition(
+  db: ReturnType<typeof makeTestDb>,
+  today = isoDate(0)
+): {
   positionId: string
   ccExpiration: string
   ccOpenDate: string
   positionOpenedDate: string
 } {
-  const today = isoDate(0)
-  const ccExpiration = isoDate(60)
+  const ccExpiration = isoDateFrom(today, 60)
 
-  const created = createPosition(db, {
-    ticker: 'AAPL',
-    strike: CSP_STRIKE,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: CSP_PREMIUM,
-    fillDate: today
-  })
+  const created = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: CSP_STRIKE,
+      expiration: isoDateFrom(today, 30),
+      contracts: 1,
+      premiumPerContract: CSP_PREMIUM,
+      fillDate: today
+    },
+    { today }
+  )
   const assigned = assignCspPosition(db, created.position.id, {
     positionId: created.position.id,
     assignmentDate: today
   })
-  const ccOpened = openCoveredCallPosition(db, assigned.position.id, {
-    positionId: assigned.position.id,
-    strike: CC_STRIKE,
-    expiration: ccExpiration,
-    contracts: 1,
-    premiumPerContract: CC_PREMIUM,
-    fillDate: today
-  })
+  const ccOpened = openCoveredCallPosition(
+    db,
+    assigned.position.id,
+    {
+      positionId: assigned.position.id,
+      strike: CC_STRIKE,
+      expiration: ccExpiration,
+      contracts: 1,
+      premiumPerContract: CC_PREMIUM,
+      fillDate: today
+    },
+    { today }
+  )
 
   return {
     positionId: ccOpened.position.id,
@@ -132,14 +143,18 @@ describe('recordCallAwayPosition', () => {
     const db = makeTestDb()
     const today = isoDate(0)
 
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: CSP_STRIKE,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: CSP_PREMIUM,
-      fillDate: today
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: CSP_STRIKE,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: CSP_PREMIUM,
+        fillDate: today
+      },
+      { today: TEST_TODAY }
+    )
     const assigned = assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: today
@@ -177,26 +192,35 @@ describe('recordCallAwayPosition', () => {
     const ccExpiration = isoDate(60)
 
     // Create a position with 2 contracts
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: CSP_STRIKE,
-      expiration: isoDate(30),
-      contracts: 2,
-      premiumPerContract: CSP_PREMIUM,
-      fillDate: today
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: CSP_STRIKE,
+        expiration: isoDate(30),
+        contracts: 2,
+        premiumPerContract: CSP_PREMIUM,
+        fillDate: today
+      },
+      { today: TEST_TODAY }
+    )
     const assigned = assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: today
     })
-    openCoveredCallPosition(db, assigned.position.id, {
-      positionId: assigned.position.id,
-      strike: CC_STRIKE,
-      expiration: ccExpiration,
-      contracts: 2,
-      premiumPerContract: CC_PREMIUM,
-      fillDate: today
-    })
+    openCoveredCallPosition(
+      db,
+      assigned.position.id,
+      {
+        positionId: assigned.position.id,
+        strike: CC_STRIKE,
+        expiration: ccExpiration,
+        contracts: 2,
+        premiumPerContract: CC_PREMIUM,
+        fillDate: today
+      },
+      { today: TEST_TODAY }
+    )
 
     try {
       recordCallAwayPosition(db, created.position.id, { positionId: created.position.id })
@@ -255,7 +279,7 @@ describe('[US-126] recordCallAwayPosition — after the covered call was rolled'
   })
 
   function rolledCallPosition(db: ReturnType<typeof makeTestDb>): string {
-    const positionId = makeCcOpenPosition(db).positionId
+    const positionId = makeCcOpenPosition(db, '2027-03-01').positionId
     vi.setSystemTime(at(ROLL_DATE, 11))
     rollCcPosition(
       db,

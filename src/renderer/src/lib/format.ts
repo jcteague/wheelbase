@@ -1,5 +1,7 @@
-import { differenceInCalendarDays, parseISO } from 'date-fns'
 import Decimal from 'decimal.js'
+import { isIsoDay } from '../../../main/core/trading-calendar'
+import { daysBetween } from '../../../main/core/dte'
+import { marketToday } from './app-clock'
 
 export function fmtMoney(value: string): string {
   const amount = parseFloat(value)
@@ -54,36 +56,22 @@ export function pnlClass(value: string): string {
   return parseFloat(value) >= 0 ? 'text-wb-green' : 'text-wb-red'
 }
 
-export function computeDte(expiration: string): number {
-  const [year, month, day] = expiration.split('-').map(Number)
-  const exp = Date.UTC(year, month - 1, day)
-  const today = new Date()
-  const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())
-
-  return Math.ceil((exp - todayUtc) / (1000 * 60 * 60 * 24))
+/** Days from the market's `today` (default: the app clock's New York day) to a stored
+ *  expiration — the same count the main process puts on every list row. */
+export function computeDte(expiration: string, today: string = marketToday()): number {
+  return daysBetween(today, expiration)
 }
 
-/** A complete `YYYY-MM-DD`. A half-typed date is mid-edit, not a decided expiration. */
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-
 /**
- * Days to expiration for a date the trader is still typing, or `null` while that
- * date is unusable. `computeDte` above reads free text as `NaN`, so anything driven
- * by a live form input must go through this guard rather than call it directly.
- *
- * Counted in **local** calendar days via `date-fns`, deliberately matching the
- * engine's `src/main/core/dte.ts` rather than the UTC arithmetic in `computeDte`:
- * a promoted form must not read `36 DTE` for the screener row that just said `37`,
- * which is exactly what the UTC basis produces for any trader west of UTC after
- * the UTC date has rolled over.
+ * Days to expiration for a date the trader is still typing, or `null` while that date is not a
+ * real calendar day: `computeDte` reads free text as `NaN`, so anything driven by a live form
+ * input goes through this guard instead.
  */
 export function computeDteFromInput(
   expiration: string | undefined,
-  today: Date = new Date()
+  today: string = marketToday()
 ): number | null {
-  if (!expiration || !ISO_DATE.test(expiration)) return null
-  const days = differenceInCalendarDays(parseISO(expiration), today)
-  return Number.isNaN(days) ? null : days
+  return expiration !== undefined && isIsoDay(expiration) ? computeDte(expiration, today) : null
 }
 
 // [US-118] Moved to `src/shared/money-text.ts` so core engines can use it.

@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { closeCspPosition } from './close-csp-position'
 import { createPosition } from './positions'
 
 function makeOpenPosition(db: ReturnType<typeof makeTestDb>): ReturnType<typeof createPosition> {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: 2.5,
-    fillDate: isoDate(0)
-  })
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: isoDate(0)
+    },
+    { today: TEST_TODAY }
+  )
 }
 
 describe('closeCspPosition', () => {
@@ -20,11 +24,16 @@ describe('closeCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(5)
-    })
+    const result = closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('CSP_CLOSED_PROFIT')
     expect(result.position.status).toBe('CLOSED')
@@ -41,11 +50,16 @@ describe('closeCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 3.5,
-      fillDate: isoDate(5)
-    })
+    const result = closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 3.5,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('CSP_CLOSED_LOSS')
     expect(result.costBasisSnapshot.finalPnl).toBe('-100.0000')
@@ -55,11 +69,16 @@ describe('closeCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(5)
-    })
+    closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT * FROM legs WHERE position_id = ? AND leg_role = 'CSP_CLOSE'`)
@@ -73,11 +92,16 @@ describe('closeCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(5)
-    })
+    closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT phase, status, closed_date FROM positions WHERE id = ?`)
@@ -91,11 +115,16 @@ describe('closeCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(5)
-    })
+    closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(
@@ -110,11 +139,16 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     expect(() =>
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 0,
-        fillDate: isoDate(5)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 0,
+          fillDate: isoDate(5)
+        },
+        { today: TEST_TODAY }
+      )
     ).toThrow(ValidationError)
   })
 
@@ -123,11 +157,16 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     try {
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 0,
-        fillDate: isoDate(5)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 0,
+          fillDate: isoDate(5)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('closePricePerContract')
@@ -139,11 +178,16 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     expect(() =>
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.0,
-        fillDate: isoDate(-1)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.0,
+          fillDate: isoDate(-1)
+        },
+        { today: TEST_TODAY }
+      )
     ).toThrow(ValidationError)
   })
 
@@ -152,11 +196,16 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     try {
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.0,
-        fillDate: isoDate(-1)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.0,
+          fillDate: isoDate(-1)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('fillDate')
@@ -169,11 +218,16 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     try {
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.0,
-        fillDate: isoDate(31)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.0,
+          fillDate: isoDate(31)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('fillDate')
@@ -186,11 +240,16 @@ describe('closeCspPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      closeCspPosition(db, fakeId, {
-        positionId: fakeId,
-        closePricePerContract: 1.0,
-        fillDate: isoDate(5)
-      })
+      closeCspPosition(
+        db,
+        fakeId,
+        {
+          positionId: fakeId,
+          closePricePerContract: 1.0,
+          fillDate: isoDate(5)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('__root__')
@@ -203,10 +262,15 @@ describe('closeCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const today = isoDate(0)
 
-    const result = closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0
-    })
+    const result = closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.closedDate).toBe(today)
     expect(result.leg.fillDate).toBe(today)

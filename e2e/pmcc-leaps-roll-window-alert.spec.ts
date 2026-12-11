@@ -5,8 +5,8 @@
 // the session closed, so no interval run races the explicit ones. XYZ is opened through
 // `createPmccPosition` with run-day-relative dates: the LEAPS at the scenario's DTE and the
 // short call 28 days earlier (at least 1 day out), which keeps the story's calendar gap. The
-// alert job reads the real clock; the story's exact calendar dates are covered by the service
-// tests. Expected summaries are the story's literals, not the production summary helper's output.
+// alert job runs on the suite's pinned clock; the story's exact calendar dates are covered by
+// the service tests. Expected summaries are the story's literals, not the production summary helper's output.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from 'playwright'
 import { goToPositionsList, seedCsp } from './assignment-helpers'
@@ -19,7 +19,7 @@ import {
   setLegExpiration,
   type AlertRow
 } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import {
   disposeHarness,
   launch,
@@ -53,14 +53,14 @@ interface XyzPmcc {
  */
 async function createXyzPmcc(page: Page, leapsDte: number): Promise<XyzPmcc> {
   const leg = { underlying: 'XYZ', instrumentType: 'CALL' as const, deliverableShares: 100 }
-  const today = localToday()
+  const today = E2E_TODAY
   const result = await page.evaluate((payload) => window.api.createPmccPosition(payload), {
     strategy: 'PMCC' as const,
     ticker: 'XYZ',
     long: {
       ...leg,
       strike: 80,
-      expiration: localDate(leapsDte),
+      expiration: e2eDate(leapsDte),
       contracts: 1,
       fillPrice: 25,
       fillDate: today,
@@ -69,7 +69,7 @@ async function createXyzPmcc(page: Page, leapsDte: number): Promise<XyzPmcc> {
     short: {
       ...leg,
       strike: 112,
-      expiration: localDate(Math.max(leapsDte - SHORT_BEFORE_LEAPS, 1)),
+      expiration: e2eDate(Math.max(leapsDte - SHORT_BEFORE_LEAPS, 1)),
       contracts: 1,
       fillPrice: 2.1,
       fillDate: today,
@@ -159,15 +159,15 @@ describe('US-107: PMCC LEAPS roll-window alert', () => {
 
     const expired = await recordEvent(h.page, positionId, {
       triggerEvent: 'PMCC_SHORT_EXPIRED',
-      eventDate: localToday(),
+      eventDate: E2E_TODAY,
       legs: [
         {
           legRole: 'SHORT_CALL_EXPIRED',
           action: 'EXPIRE',
           strike: '112.0000',
-          expiration: localDate(1),
+          expiration: e2eDate(1),
           premiumPerContract: '0.0000',
-          fillDate: localToday(),
+          fillDate: E2E_TODAY,
           contracts: 1
         }
       ]
@@ -212,8 +212,8 @@ describe('US-107: PMCC LEAPS roll-window alert', () => {
       proceedsPerContract: 26,
       replacementDebitPerContract: 23.5,
       newStrike: 85,
-      newExpiration: localDate(185),
-      fillDate: localToday()
+      newExpiration: e2eDate(185),
+      fillDate: E2E_TODAY
     })
     expect(rolled.ok).toBe(true)
     await runAlertEvaluation(h.page)
@@ -257,7 +257,7 @@ describe('US-107: PMCC LEAPS roll-window alert', () => {
     expect(shortLegSummaries).toHaveLength(imminent.length)
     expect(
       shortLegSummaries.filter(
-        (s) => s.includes('$80.00') || s.includes(localDate(30)) || s.includes('30 days')
+        (s) => s.includes('$80.00') || s.includes(e2eDate(30)) || s.includes('30 days')
       )
     ).toEqual([])
 

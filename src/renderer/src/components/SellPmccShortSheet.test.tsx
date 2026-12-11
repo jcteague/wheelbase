@@ -4,7 +4,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { useCallChain } from '../hooks/useCallChain'
 import {
   SELL_PMCC_ID,
@@ -148,6 +148,19 @@ describe('SellPmccShortSheet — dialog', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  // [US-128] The app clock, not the system clock, decides the default.
+  it('defaults the fill date to the app clock when it and the system clock disagree', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-07-24T16:00:00.000Z'))
+    vi.stubGlobal('api', { ...window.api, testClockNow: () => '2027-07-17T00:30:00.000Z' })
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+    renderSheet({ today: null })
+    expect(screen.getByLabelText('Fill date')).toHaveValue('2027-07-16')
   })
 
   it('reads the LEAPS delta from its option snapshot', async () => {

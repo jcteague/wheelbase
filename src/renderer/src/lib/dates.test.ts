@@ -1,45 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { localDate, localToday, newYorkToday } from './dates'
-
-describe('localToday', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('returns YYYY-MM-DD in local timezone, not UTC', () => {
-    vi.useFakeTimers({ now: new Date(2025, 6, 15, 22, 0, 0) })
-    expect(localToday()).toBe('2025-07-15')
-  })
-
-  it('matches YYYY-MM-DD format', () => {
-    expect(localToday()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-  })
-})
-
-describe('localDate', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
-  it('returns today when offset is 0', () => {
-    vi.useFakeTimers({ now: new Date(2025, 6, 15, 22, 0, 0) })
-    expect(localDate(0)).toBe('2025-07-15')
-  })
-
-  it('returns tomorrow when offset is 1', () => {
-    vi.useFakeTimers({ now: new Date(2025, 6, 15, 22, 0, 0) })
-    expect(localDate(1)).toBe('2025-07-16')
-  })
-
-  it('returns yesterday when offset is -1', () => {
-    vi.useFakeTimers({ now: new Date(2025, 6, 15, 22, 0, 0) })
-    expect(localDate(-1)).toBe('2025-07-14')
-  })
-})
+import { describe, expect, it } from 'vitest'
+import { newYorkToday } from './dates'
 
 describe('newYorkToday (US-102)', () => {
-  afterEach(() => vi.useRealTimers())
-
   it.each([
     ['2026-09-15T02:30:00Z', '2026-09-14'],
     ['2027-01-01T02:30:00Z', '2026-12-31'],
@@ -51,8 +13,11 @@ describe('newYorkToday (US-102)', () => {
     expect(newYorkToday(new Date(instant))).toBe(expected)
   })
 
-  it('defaults to the current instant, independently of the process timezone', () => {
-    vi.useFakeTimers({ now: new Date('2026-09-15T02:30:00Z') })
-    expect(newYorkToday()).toBe('2026-09-14')
+  // [US-128] EDT starts 2027-03-14 at 02:00 local (07:00Z).
+  it.each([
+    ['2027-03-14T06:30:00.000Z', '2027-03-14'],
+    ['2027-03-14T04:30:00.000Z', '2027-03-13']
+  ])('reads the New York day across the spring-forward at %s', (instant, expected) => {
+    expect(newYorkToday(new Date(instant))).toBe(expected)
   })
 })

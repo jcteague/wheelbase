@@ -26,6 +26,7 @@ import {
   type OpenLeg
 } from './pmcc-card-legs'
 import { minusMoneyGrouped } from './money-format'
+import { marketToday } from './app-clock'
 import {
   PNL_NO_MARK,
   derivePmccNetPnl,
@@ -100,8 +101,9 @@ export type PmccCardDisplay = ClosedPmccDisplay | NeutralPmccDisplay | OpenPmccD
 export interface PmccCardDisplayOptions {
   closed: boolean
   profitTargetDefault?: number
-  /** The valuation instant for days-to-earnings and days since opening; defaults to now. */
-  now?: Date
+  /** The market day (YYYY-MM-DD) for days-to-earnings and days since opening; defaults to
+   *  the app clock's `marketToday()`. */
+  today?: string
 }
 
 const DASH = '—'
@@ -164,7 +166,7 @@ function deriveOpen(
   item: PmccListItem,
   snapshots: OptionSnapshotsBySymbol | undefined,
   price: string | null,
-  { profitTargetDefault, now }: { profitTargetDefault: number | undefined; now: Date }
+  { profitTargetDefault, today }: { profitTargetDefault: number | undefined; today: string }
 ): OpenPmccDisplay {
   const { pmcc } = item
   const [leapsLeg, ...shortLegs] = pmcc.legs
@@ -183,7 +185,7 @@ function deriveOpen(
     price,
     basisPerShare: pmcc.basisPerShare,
     managementWindowDte: pmcc.managementWindowDte,
-    daysToEarnings: computeDte(item.nextEarnings, now)
+    daysToEarnings: computeDte(item.nextEarnings, today)
   })
   const targetPercent = resolveProfitTarget(item.profitTargetPercent, profitTargetDefault)
 
@@ -198,7 +200,7 @@ function deriveOpen(
     basis: deriveBasis(pmcc),
     credits: deriveCredits(pmcc),
     signals,
-    tier2: pmccTier2Cells({ pmcc, leaps, nearestShort: shorts[0], price, now })
+    tier2: pmccTier2Cells({ pmcc, leaps, nearestShort: shorts[0], price, today })
   }
 }
 
@@ -206,7 +208,7 @@ export function derivePmccCardDisplay(
   item: PmccListItem,
   snapshotsBySymbol: OptionSnapshotsBySymbol | undefined,
   quote: StockQuote | undefined,
-  { closed, profitTargetDefault, now = new Date() }: PmccCardDisplayOptions
+  { closed, profitTargetDefault, today = marketToday() }: PmccCardDisplayOptions
 ): PmccCardDisplay {
   const { pmcc } = item
   const ledger = {
@@ -236,5 +238,5 @@ export function derivePmccCardDisplay(
       ...ledger
     }
   }
-  return deriveOpen(item, snapshotsBySymbol, quote?.price ?? null, { profitTargetDefault, now })
+  return deriveOpen(item, snapshotsBySymbol, quote?.price ?? null, { profitTargetDefault, today })
 }

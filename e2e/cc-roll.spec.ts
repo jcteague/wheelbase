@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { reachCcOpenState, selectDate } from './helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
@@ -21,10 +21,10 @@ describe('roll open covered call', () => {
   // Background: CC strike $185, premium $2.50
   // CSP: strike $180, premium $3.50 → cost basis = $176.50/share
   const CC_STRIKE = '185'
-  const CC_EXPIRATION = localDate(30)
+  const CC_EXPIRATION = e2eDate(30)
   const CC_PREMIUM = '2.50'
-  const NEW_EXPIRATION = localDate(60)
-  const BEFORE_CC_EXPIRATION = localDate(-7)
+  const NEW_EXPIRATION = e2eDate(60)
+  const BEFORE_CC_EXPIRATION = e2eDate(-7)
 
   afterEach(async () => {
     await app?.close()

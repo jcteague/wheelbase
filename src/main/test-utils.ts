@@ -1,8 +1,7 @@
 import Database from 'better-sqlite3'
 import path from 'node:path'
-import { eachDayOfInterval, format, isWeekend, parseISO } from 'date-fns'
+import { addDays, eachDayOfInterval, format, isWeekend, parseISO } from 'date-fns'
 import { vi, type Mock } from 'vitest'
-import { localDate } from './dates'
 import { runMigrations } from './db/migrate'
 import { etInstantAt, type TradingCalendar } from './core/trading-calendar'
 import { IV30_ENGINE_VERSION } from './core/iv30'
@@ -17,8 +16,21 @@ export function makeTestDb(): Database.Database {
   return db
 }
 
+/** [US-128] The pinned market day unit fixtures count from — never the real clock. Wednesday
+ *  2027-07-14, matching the e2e suite's pinned instant. */
+export const TEST_TODAY = '2027-07-14'
+
+/** Noon Eastern on TEST_TODAY: the instant for services that take `now`. */
+export const TEST_NOW = new Date('2027-07-14T16:00:00.000Z')
+
+/** A day `offsetDays` from `day` (YYYY-MM-DD), as YYYY-MM-DD. */
+export function isoDateFrom(day: string, offsetDays: number): string {
+  return format(addDays(parseISO(day), offsetDays), 'yyyy-MM-dd')
+}
+
+/** A day `offsetDays` from TEST_TODAY, as YYYY-MM-DD. */
 export function isoDate(offsetDays: number): string {
-  return localDate(offsetDays)
+  return isoDateFrom(TEST_TODAY, offsetDays)
 }
 
 /** Plain watchlist entries — neither flag participates in chain pulls or screening,

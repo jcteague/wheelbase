@@ -1,11 +1,22 @@
 import { render, screen, within } from '@testing-library/react'
-import { addDays, format } from 'date-fns'
+import { addDays, format, parseISO } from 'date-fns'
 import type { PmccOpenLegs } from '../../api/positions'
 import { SHARES_VERDICT, WHEEL_COMPLETE_VERDICT } from '../../lib/verdict'
 import { PmccLegReference } from './PmccLegReference'
 
+// [US-128] The app clock is pinned to noon Eastern on TODAY, so DTE never depends on the run date.
+const TODAY = '2027-07-14'
+
+beforeEach(() => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 function localDate(days: number): string {
-  return format(addDays(new Date(), days), 'yyyy-MM-dd')
+  return format(addDays(parseISO(TODAY), days), 'yyyy-MM-dd')
 }
 
 const leapsLeg: PmccOpenLegs['long'] = {

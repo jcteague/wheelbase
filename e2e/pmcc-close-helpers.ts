@@ -47,21 +47,21 @@ export type CloseApp = { app: ElectronApplication; page: Page; dbPath: string }
 let launched: CloseApp | undefined
 
 /**
- * Launches on a fresh DB with the clock pinned at `fakeNow` (`null` leaves the real clock) and the
+ * Launches on a fresh DB with the clock pinned at `fakeNow` and the
  * fake provider quoting `quotes`. No broker is configured: the close is journal-only.
  */
 export async function launchClose({
   fakeNow = JUL_19,
   quotes = XYZ_HEALTHY
-}: { fakeNow?: string | null; quotes?: Quotes } = {}): Promise<CloseApp> {
+}: { fakeNow?: string; quotes?: Quotes } = {}): Promise<CloseApp> {
   const dbPath = tempDbPath('pmcc-close')
   // A closed session keeps the interval jobs (alert evaluation among them) from racing a test.
   const env: Record<string, string> = {
     ...buildLaunchEnv(dbPath, { marketStatus: CLOSED_SESSION, withoutBrokerCredentials: true }),
     WHEELBASE_MOCK_STOCK_QUOTES: JSON.stringify(quotes.stocks),
-    WHEELBASE_MOCK_OPTION_SNAPSHOTS: JSON.stringify(quotes.options)
+    WHEELBASE_MOCK_OPTION_SNAPSHOTS: JSON.stringify(quotes.options),
+    WHEELBASE_FAKE_NOW: fakeNow
   }
-  if (fakeNow !== null) env.WHEELBASE_FAKE_NOW = fakeNow
   const app = await launchElectron(env)
   launched = { app, page: await getPage(app), dbPath }
   return launched

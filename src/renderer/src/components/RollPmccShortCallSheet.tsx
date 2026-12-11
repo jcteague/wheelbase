@@ -11,7 +11,7 @@ import type {
 import { useRollPmccShortCall } from '../hooks/useRollPmccShortCall'
 import { useRollPmccShortCallForm } from '../hooks/useRollPmccShortCallForm'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
-import { newYorkToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { fieldTargetFrom } from '../lib/ipc-field-errors'
 import { toRollPmccShortCallPayload } from '../schemas/roll-pmcc-short-call'
 import { PmccRollSheetDialog } from './PmccRollSheetDialog'
@@ -57,7 +57,7 @@ export function RollPmccShortCallSheet({
   effectiveShareCost,
   ivr,
   nextEarnings,
-  today = newYorkToday(),
+  today = marketToday(),
   onClose,
   onRecorded
 }: RollPmccShortCallSheetProps): React.JSX.Element {

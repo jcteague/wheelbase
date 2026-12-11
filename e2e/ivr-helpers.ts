@@ -18,7 +18,7 @@ import {
   type CspFixture,
   type MarketStatusFixture
 } from './assignment-helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { BASE_DAY, afterCloseOn, sessionsBefore, sessionsBetween } from './trading-day-fixtures'
 
 /** The Eastern calendar day the offline fixtures are built around — see BASE_DAY. */
@@ -221,7 +221,7 @@ export async function launchIvrApp(
 
 /** A future-dated CSP fixture for a given ticker so create-position validation passes. */
 export function activeCspFixture(ticker: string, strike = 100): CspFixture {
-  const expiration = localDate(30)
+  const expiration = e2eDate(30)
   const [year, month, day] = expiration.split('-')
   const occDate = `${year.slice(2)}${month}${day}`
   const strikePart = String(Math.round(strike * 1000)).padStart(8, '0')
@@ -463,11 +463,13 @@ export async function collectIvrScheduled(page: Page): Promise<IvrBatch> {
  * test-framework import, the way the rest of e2e/ does.
  */
 export async function waitForIvHistory(page: Page, tickers: string[]): Promise<void> {
+  // eslint-disable-next-line no-restricted-syntax -- elapsed wall time, not a date
   const deadline = Date.now() + 20_000
   for (;;) {
     const [readings, gaps] = await Promise.all([readIv30History(page), readIv30Gaps(page)])
     const settled = new Set([...readings, ...gaps].map((row) => row.underlying))
     if (tickers.every((ticker) => settled.has(ticker))) return
+    // eslint-disable-next-line no-restricted-syntax -- elapsed wall time, not a date
     if (Date.now() > deadline) {
       throw new Error(
         `waitForIvHistory timed out: expected IV history for ${tickers.join(', ')}, saw ${

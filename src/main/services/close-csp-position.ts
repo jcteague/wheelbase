@@ -3,7 +3,7 @@ import { money4 } from '../../shared/decimal-text'
 import { randomUUID } from 'node:crypto'
 import { calculateCspClose } from '../core/costbasis'
 import { ValidationError, closeCsp } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { CloseCspPayload, CloseCspPositionResult } from '../schemas'
 import { getPosition } from './get-position'
@@ -11,13 +11,13 @@ import { getPosition } from './get-position'
 export function closeCspPosition(
   db: Database.Database,
   positionId: string,
-  payload: CloseCspPayload
+  payload: CloseCspPayload,
+  { today }: ServiceToday
 ): CloseCspPositionResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
 
-  logger.debug({ positionId, fillDate }, 'close_csp_position_inputs')
+  logger.debug({ positionId, fillDate, today }, 'close_csp_position_inputs')
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {

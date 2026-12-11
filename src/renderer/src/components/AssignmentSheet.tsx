@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { firstErrorMessage } from '../api/error'
 import type { AssignCspResponse } from '../api/positions'
-import { localToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { fmtDate, fmtMoney } from '../lib/format'
 import { PHASE_LABEL } from '../lib/phase'
 import { getSheetPortal } from '../lib/portal'
@@ -45,7 +45,7 @@ export function AssignmentSheet(props: AssignmentSheetProps): React.JSX.Element 
   const { mutate, isPending, isError, error } = useAssignPosition({ onSuccess: setSuccessState })
 
   const sharesHeld = props.contracts * 100
-  const todayIso = localToday()
+  const todayIso = marketToday()
   const isFutureDate = assignmentDate > todayIso
   const totalBasis = useMemo(
     () => money4(new Decimal(props.projectedBasisPerShare).times(sharesHeld)),

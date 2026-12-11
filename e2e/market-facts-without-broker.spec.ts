@@ -27,7 +27,7 @@ import {
   seedCsp,
   tmpDb
 } from './assignment-helpers'
-import { localToday } from './dates'
+import { E2E_TODAY } from './dates'
 import { collectIvrNow, marketCalendarFetches, setIvrNow, tradingSessionCount } from './ivr-helpers'
 import {
   KO_PUT,
@@ -241,7 +241,7 @@ describe('US-116: market facts come from the market-data provider, not the broke
     // broker, so an empty result is the guard working rather than a fixture that could
     // never have detected anything.
     app = await launchApp(dbPath, {
-      activities: [makeOpasn(AAPL_PUT_180, { transactionTime: `${localToday()}T08:00:00Z` })],
+      activities: [makeOpasn(AAPL_PUT_180, { transactionTime: `${E2E_TODAY}T08:00:00Z` })],
       marketStatus: REGULAR_SESSION,
       marketDataWithoutBroker: true
     })

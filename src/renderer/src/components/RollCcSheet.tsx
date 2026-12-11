@@ -4,7 +4,7 @@ import { useForm, useWatch } from 'react-hook-form'
 import { createPortal } from 'react-dom'
 import type { RollCcResponse } from '../api/positions'
 import { useRollCc } from '../hooks/useRollCc'
-import { newYorkToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { applyIpcFieldErrors, fieldTargetFrom } from '../lib/ipc-field-errors'
 import { rollCcFillDateIssue, rollCcSchema, type RollCcFormValues } from '../schemas/roll-cc'
 import { RollCcForm } from './RollCcForm'
@@ -42,7 +42,7 @@ export interface RollCcSheetProps {
 }
 
 export function RollCcSheet({
-  today = newYorkToday(),
+  today = marketToday(),
   ...props
 }: RollCcSheetProps): React.JSX.Element | null {
   const [successState, setSuccessState] = useState<RollCcResponse | null>(null)

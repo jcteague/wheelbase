@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { money4 } from '../../shared/decimal-text'
 import { calculateCcClose } from '../core/costbasis'
 import { ValidationError, closeCoveredCall } from '../core/lifecycle'
-import { localToday } from '../dates'
+import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { CloseCcPayload, CloseCcPositionResult } from '../schemas'
 import { openCoveredCallLeg } from '../../shared/covered-call-leg'
@@ -12,14 +12,14 @@ import { getPosition } from './get-position'
 export function closeCoveredCallPosition(
   db: Database.Database,
   positionId: string,
-  payload: Omit<CloseCcPayload, 'positionId'> & { positionId: string }
+  payload: Omit<CloseCcPayload, 'positionId'> & { positionId: string },
+  { today }: ServiceToday
 ): CloseCcPositionResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
 
   logger.debug(
-    { positionId, closePricePerContract: payload.closePricePerContract },
+    { positionId, closePricePerContract: payload.closePricePerContract, fillDate, today },
     'close_covered_call_position_inputs'
   )
 

@@ -3,7 +3,7 @@ import { money4 } from '../../shared/decimal-text'
 import { randomUUID } from 'node:crypto'
 import { calculateRollBasis } from '../core/costbasis'
 import { ValidationError, rollCsp } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { RollCspPayload, RollCspResult } from '../schemas'
 import { getPosition } from './get-position'
@@ -11,13 +11,13 @@ import { getPosition } from './get-position'
 export function rollCspPosition(
   db: Database.Database,
   positionId: string,
-  payload: RollCspPayload
+  payload: RollCspPayload,
+  { today }: ServiceToday
 ): RollCspResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
 
-  logger.debug({ positionId, fillDate }, 'roll_csp_position_inputs')
+  logger.debug({ positionId, fillDate, today }, 'roll_csp_position_inputs')
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {

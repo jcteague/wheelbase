@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { openDetailFor, openPosition, reachCcOpenState, selectDate } from './helpers'
 import {
   getCellText,
@@ -43,7 +43,7 @@ async function openSingleLegPosition(page: Page): Promise<void> {
     strike: '180',
     contracts: '1',
     premium: '3.50',
-    year: 2027,
+    year: 2028,
     month: 1,
     day: 17
   })
@@ -61,7 +61,7 @@ async function assignPosition(page: Page, assignmentDate: string): Promise<void>
 }
 
 async function reachCcOpenStateWithExpiredCc(page: Page): Promise<string> {
-  const today = localToday()
+  const today = E2E_TODAY
 
   await openSingleLegPosition(page)
   await assignPosition(page, today)
@@ -93,7 +93,7 @@ describe('US-11: wheel leg chain display', () => {
     app = launched.app
     dbPath = launched.dbPath
 
-    const ccExpiration = localDate(60)
+    const ccExpiration = e2eDate(60)
     await reachCcOpenState(launched.page, '182', '2.30', ccExpiration)
 
     const table = await getLegHistoryTable(launched.page)
@@ -110,7 +110,7 @@ describe('US-11: wheel leg chain display', () => {
     app = launched.app
     dbPath = launched.dbPath
 
-    const ccExpiration = localDate(60)
+    const ccExpiration = e2eDate(60)
     const today = await reachCcOpenState(launched.page, '182', '2.30', ccExpiration)
 
     await launched.page.click('[data-testid="close-cc-early-btn"]')
@@ -142,7 +142,7 @@ describe('US-11: wheel leg chain display', () => {
     app = launched.app
     dbPath = launched.dbPath
 
-    const today = localToday()
+    const today = E2E_TODAY
     await reachCcOpenState(launched.page, '182', '2.30', today)
 
     await launched.page.click('[data-testid="record-call-away-btn"]')
@@ -166,7 +166,7 @@ describe('US-11: wheel leg chain display', () => {
     app = launched.app
     dbPath = launched.dbPath
 
-    const today = localToday()
+    const today = E2E_TODAY
     await openSingleLegPosition(launched.page)
     await assignPosition(launched.page, today)
 
@@ -182,7 +182,7 @@ describe('US-11: wheel leg chain display', () => {
     app = launched.app
     dbPath = launched.dbPath
 
-    const today = localToday()
+    const today = E2E_TODAY
     await reachCcOpenState(launched.page, '182', '2.30', today)
 
     await launched.page.click('[data-testid="record-call-away-btn"]')

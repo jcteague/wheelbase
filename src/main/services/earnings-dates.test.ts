@@ -711,7 +711,7 @@ describe('getEarnings — the fetch path is held to the same invariant as the st
 
 // [US-108] The positions list's synchronous read of the store — never a fetch.
 describe('readStoredNextEarnings', () => {
-  const LIST_NOW = parseISO('2026-11-06T12:00:00')
+  const LIST_TODAY = '2026-11-06'
 
   it('returns only the stored next prints on or after today', () => {
     const db = makeTestDb()
@@ -721,7 +721,7 @@ describe('readStoredNextEarnings', () => {
       { ticker: 'MSFT', nextEarnings: null, checkedThrough: '2026-12-31' }
     ])
 
-    const result = readStoredNextEarnings(db, ['XYZ', 'AAPL', 'MSFT', 'TSLA'], LIST_NOW)
+    const result = readStoredNextEarnings(db, ['XYZ', 'AAPL', 'MSFT', 'TSLA'], LIST_TODAY)
 
     expect([...result]).toEqual([['XYZ', '2026-11-18']])
   })
@@ -730,14 +730,14 @@ describe('readStoredNextEarnings', () => {
     const db = makeTestDb()
     seedEarnings(db, [{ ticker: 'XYZ', nextEarnings: '2026-11-06', checkedThrough: '2026-12-31' }])
 
-    expect(readStoredNextEarnings(db, ['XYZ'], LIST_NOW).get('XYZ')).toBe('2026-11-06')
+    expect(readStoredNextEarnings(db, ['XYZ'], LIST_TODAY).get('XYZ')).toBe('2026-11-06')
   })
 
   it('returns a print the day before today as absent', () => {
     const db = makeTestDb()
     seedEarnings(db, [{ ticker: 'XYZ', nextEarnings: '2026-11-05', checkedThrough: '2026-12-31' }])
 
-    expect(readStoredNextEarnings(db, ['XYZ'], LIST_NOW).has('XYZ')).toBe(false)
+    expect(readStoredNextEarnings(db, ['XYZ'], LIST_TODAY).has('XYZ')).toBe(false)
   })
 
   it('degrades to an empty map and logs earnings_date_read_failed when the read throws', () => {
@@ -747,7 +747,7 @@ describe('readStoredNextEarnings', () => {
       throw new Error('database is locked')
     })
 
-    expect(readStoredNextEarnings(db, ['XYZ'], LIST_NOW).size).toBe(0)
+    expect(readStoredNextEarnings(db, ['XYZ'], LIST_TODAY).size).toBe(0)
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ tickers: ['XYZ'] }),
       'earnings_date_read_failed'

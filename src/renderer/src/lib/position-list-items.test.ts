@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CreatePositionResponse, WheelListItem } from '../api/positions'
 import { insertPositionListItem, toWheelListItem } from './position-list-items'
 import { legRecord, positionRecord, snapshotRecord } from '../test-fixtures/position-records'
 import { XYZ_BACKGROUND, XYZ_LEAPS_ONLY } from '../test-fixtures/wheel-cards'
 
-const NOW = new Date(2026, 8, 14, 10, 0)
+const TODAY = '2026-09-14'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const WHEEL_RESPONSE: CreatePositionResponse = {
   position: positionRecord({
@@ -30,7 +34,7 @@ const WHEEL_RESPONSE: CreatePositionResponse = {
 
 describe('toWheelListItem', () => {
   it('builds the wheel list row the positions:list handler would return for the new position', () => {
-    expect(toWheelListItem(WHEEL_RESPONSE, NOW)).toEqual<WheelListItem>({
+    expect(toWheelListItem(WHEEL_RESPONSE, TODAY)).toEqual<WheelListItem>({
       id: 'pos-1',
       ticker: 'AAPL',
       phase: 'CSP_OPEN',
@@ -50,18 +54,30 @@ describe('toWheelListItem', () => {
     })
   })
 
+  // [US-128] The row's DTE is counted from the market's day, not the computer's.
+  it('counts DTE from the given market day', () => {
+    const res = { ...WHEEL_RESPONSE, leg: { ...WHEEL_RESPONSE.leg, expiration: '2027-07-23' } }
+    expect(toWheelListItem(res, '2027-07-16').dte).toBe(7)
+  })
+
+  it('defaults the market day to the app clock', () => {
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+    const res = { ...WHEEL_RESPONSE, leg: { ...WHEEL_RESPONSE.leg, expiration: '2027-07-23' } }
+    expect(toWheelListItem(res).dte).toBe(7)
+  })
+
   it('leaves instrumentType null when the leg is not an option', () => {
     const res = {
       ...WHEEL_RESPONSE,
       leg: { ...WHEEL_RESPONSE.leg, instrumentType: 'STOCK' as const }
     }
-    expect(toWheelListItem(res, NOW).instrumentType).toBeNull()
+    expect(toWheelListItem(res, TODAY).instrumentType).toBeNull()
   })
 })
 
 describe('insertPositionListItem', () => {
   const row = (id: string, dte: number | null): WheelListItem => ({
-    ...toWheelListItem(WHEEL_RESPONSE, NOW),
+    ...toWheelListItem(WHEEL_RESPONSE, TODAY),
     id,
     dte
   })

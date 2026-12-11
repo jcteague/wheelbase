@@ -120,7 +120,7 @@ export function PmccLegPick({
     name: [`${leg}.contractId`, `${leg}.expiration`]
   })
   const todayDate = parseISO(today)
-  const dte = computeDteFromInput(expiration, todayDate)
+  const dte = computeDteFromInput(expiration, today)
   const legErrors = errors[leg]
   const write = { shouldValidate: true, shouldDirty: true }
   // A rule on the strike or expiration (above the LEAPS, before it, unexpired) can break after a

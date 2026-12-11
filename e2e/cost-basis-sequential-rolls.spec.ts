@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { openPosition, openDetailFor, selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -18,12 +18,12 @@ describe('US-16: cost basis after sequential rolls', () => {
   let app: ElectronApplication
   let dbPath: string
 
-  const CSP_EXPIRATION = localDate(30)
-  const ROLL1_EXPIRATION = localDate(60)
-  const ROLL2_EXPIRATION = localDate(90)
-  const ROLL3_EXPIRATION = localDate(120)
-  const CC_EXPIRATION = localDate(30)
-  const CC_ROLL_EXPIRATION = localDate(60)
+  const CSP_EXPIRATION = e2eDate(30)
+  const ROLL1_EXPIRATION = e2eDate(60)
+  const ROLL2_EXPIRATION = e2eDate(90)
+  const ROLL3_EXPIRATION = e2eDate(120)
+  const CC_EXPIRATION = e2eDate(30)
+  const CC_ROLL_EXPIRATION = e2eDate(60)
 
   afterEach(async () => {
     await app?.close()
@@ -109,7 +109,7 @@ describe('US-16: cost basis after sequential rolls', () => {
 
   /** Record assignment from the position detail page */
   async function doAssignment(page: Page): Promise<void> {
-    const today = localToday()
+    const today = E2E_TODAY
     await page.click('[data-testid="record-assignment-btn"]')
     await page.waitForSelector('text=Assign CSP to Shares')
     await selectDate(page, '#assignment-date', today)
@@ -124,7 +124,7 @@ describe('US-16: cost basis after sequential rolls', () => {
     page: Page,
     opts: { strike: string; premium: string; expiration: string }
   ): Promise<void> {
-    const today = localToday()
+    const today = E2E_TODAY
     await page.click('[data-testid="open-covered-call-btn"]')
     await page.waitForSelector('text=Open Covered Call')
     await dismissStaleCalendar(page)
@@ -488,7 +488,7 @@ describe('US-16: cost basis after sequential rolls', () => {
       await openDetailFor(page, 'AAPL')
 
       // Assign — 200 shares
-      const today = localToday()
+      const today = E2E_TODAY
       await page.click('[data-testid="record-assignment-btn"]')
       await page.waitForSelector('text=Assign CSP to Shares')
       await selectDate(page, '#assignment-date', today)

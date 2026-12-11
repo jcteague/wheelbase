@@ -59,7 +59,7 @@ import {
   saleInput,
   sheetButton
 } from './pmcc-close-helpers'
-import { localDate } from './dates'
+import { E2E_NOW, e2eDate } from './dates'
 import { reachCcOpenState } from './helpers'
 import { occSymbol } from './pmcc-helpers'
 import { flatStockQuote, optionSnapshot } from './market-data-fixtures'
@@ -458,11 +458,11 @@ describe('US-118 — PMCC detail cockpit', () => {
   })
 
   it('A classic wheel is unchanged', async () => {
-    // The wheel's services take today from the wall clock, not WHEELBASE_FAKE_NOW, so this test
-    // follows the repo's wheel convention: a covered call 60 days out from the run day.
-    const expiration = localDate(60)
+    // On the suite's default clock (E2E_NOW), following the wheel specs: a covered call 60 days
+    // out from E2E_TODAY.
+    const expiration = e2eDate(60)
     const { page } = await launchCockpit({
-      fakeNow: null,
+      fakeNow: E2E_NOW,
       quotes: {
         stocks: { AAPL: flatStockQuote('182.45') },
         options: {

@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AlertMatch } from '../core/alerts'
 import { logger } from '../logger'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import {
   alertKey,
   clearStaleDismissals,
@@ -29,13 +29,17 @@ const EXPIRATION_MATCH: AlertMatch = {
 }
 
 function seedPositionId(db: Database.Database): string {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(37),
-    contracts: 1,
-    premiumPerContract: 2.5
-  }).position.id
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(37),
+      contracts: 1,
+      premiumPerContract: 2.5
+    },
+    { today: TEST_TODAY }
+  ).position.id
 }
 
 const openAlertId = (db: Database.Database): string =>

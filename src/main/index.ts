@@ -19,6 +19,7 @@ import { registerTestSchedulerIpc, seedTestJobsFromEnv } from './ipc/test-schedu
 import { registerTestIvHistoryIpc } from './ipc/test-iv-history'
 import { registerTestPmccLedgerIpc } from './ipc/test-pmcc-ledger'
 import { registerTestPmccSeedIpc } from './ipc/test-pmcc-seed'
+import { registerTestClockIpc } from './ipc/test-clock'
 import { createFakeClock } from './integrations/fake-clock'
 import { DETECT_ASSIGNMENTS_JOB_NAME, detectAssignments } from './services/detect-assignments'
 import { collectIvHistoryBatch, IVR_COLLECT_JOB_NAME } from './services/ivr-collector'
@@ -203,6 +204,8 @@ app.whenReady().then(() => {
   // watchlist snapshot and the screener all share it — the two halves of the bench must be
   // judged at one clock.
   const fakeClock = createFakeClock()
+  // [US-128] The renderer's app clock reads this same fake clock synchronously.
+  if (fakeClock) registerTestClockIpc(fakeClock)
   // [US-121] One run state per app: the batch and the on-demand path write it, both read
   // paths report from it, so a card can say a backfill is in flight or why it failed.
   const ivRunState = createIvRunState()

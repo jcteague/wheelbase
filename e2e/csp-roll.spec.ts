@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { openPosition, openDetailFor, selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -19,9 +19,9 @@ describe('roll open CSP out', () => {
   let dbPath: string
 
   // CSP expiration must be in the future for the form to work
-  const CSP_EXPIRATION = localDate(30)
-  const NEW_EXPIRATION = localDate(60)
-  const PAST_EXPIRATION = localDate(-7)
+  const CSP_EXPIRATION = e2eDate(30)
+  const NEW_EXPIRATION = e2eDate(60)
+  const PAST_EXPIRATION = e2eDate(-7)
 
   afterEach(async () => {
     await app?.close()

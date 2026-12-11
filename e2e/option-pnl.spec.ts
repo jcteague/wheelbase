@@ -10,7 +10,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 import { optionSnapshot } from './market-data-fixtures'
 
@@ -18,7 +18,7 @@ const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
 
 // Dynamic expiration — 30 days out so tests never rot
-const EXPIRATION_ISO = localDate(30)
+const EXPIRATION_ISO = e2eDate(30)
 const STRIKE = 180
 const PREMIUM = 3.5
 const CONTRACTS = 1
@@ -58,6 +58,7 @@ const AAPL_STOCK_QUOTE = {
   change: '1.45',
   changePercent: '0.0080',
   volume: 50000000,
+  // eslint-disable-next-line no-restricted-syntax -- quote timestamp is an instant
   timestamp: new Date().toISOString()
 }
 
@@ -329,7 +330,7 @@ describe('US-33: option mid-price and unrealized P&L for open legs', () => {
     const positionId = await seedPosition(page)
 
     // Assign the CSP → moves position to HOLDING_SHARES phase
-    await assignCsp(page, positionId, localToday())
+    await assignCsp(page, positionId, E2E_TODAY)
 
     await goToPositionsList(page)
     await page.waitForSelector('[data-testid="position-card"]')

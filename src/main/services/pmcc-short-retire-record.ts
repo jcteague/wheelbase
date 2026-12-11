@@ -30,14 +30,6 @@ import {
   type PmccShortLeg
 } from './pmcc-ledger'
 
-export interface RetirePmccShortOptions {
-  /** The Eastern calendar day of the request: the expiry gate, the default fill date and the
-   *  future-date bound, and the timeline's valuation date. */
-  today: string
-  /** ISO timestamp stamped on the new rows; defaults to the system clock. */
-  now?: string
-}
-
 /** The terminal leg's own terms; its contract and contract count are the open short's, its role
  *  and action the outcome's. */
 type PmccShortRetireTerms = Pick<

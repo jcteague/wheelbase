@@ -5,7 +5,7 @@
 import { addDays, format, parseISO } from 'date-fns'
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nyToday } from './dates'
+import { E2E_NOW, E2E_TODAY } from './dates'
 import { selectDate } from './helpers'
 import {
   RUNNING_BASIS_COLUMN,
@@ -28,11 +28,10 @@ afterEach(async () => {
 })
 
 // ── Fixture dates ────────────────────────────────────────────────────────────
-// The story runs on 2027-04-19 with the call expiring three days earlier, 2027-04-16. The wheel
-// writers do not see WHEELBASE_FAKE_NOW yet (US-128 will pin the app at 2027-04-19T16:00:00Z and
-// turn these into the story's literals), so the app runs on the real clock and each date is an
-// offset that keeps the story's gaps. Offsets count from the call's expiration E, and E from New
-// York's today, the day the app judges a roll's fill date by.
+// The story runs on 2027-04-19 with the call expiring three days earlier, 2027-04-16. The suite's
+// clock is pinned at E2E_NOW (US-128), so each date is an offset that keeps the story's gaps:
+// offsets count from the call's expiration E, and E from E2E_TODAY, the day the app judges a
+// roll's fill date by.
 const shiftDay = (day: string, days: number): string =>
   format(addDays(parseISO(day), days), 'yyyy-MM-dd')
 
@@ -53,7 +52,7 @@ function storyDates(daysFromToday = EXPIRED_THREE_DAYS_AGO): {
   firstRollExpiration: string // 2027-05-21, E+35
   secondRollExpiration: string // 2027-06-18, E+63
 } {
-  const today = nyToday()
+  const today = E2E_TODAY
   const expiration = shiftDay(today, daysFromToday)
   const e = (days: number): string => shiftDay(expiration, days)
   return {
@@ -78,7 +77,7 @@ type Opened = { page: Page; id: string; dates: StoryDates }
 
 /** Launches the app with the AAPL wheel's call open and its detail page shown. */
 async function launchAaplCcOpen(dates: StoryDates = storyDates()): Promise<Opened> {
-  const { page } = await launchClose({ fakeNow: null })
+  const { page } = await launchClose({ fakeNow: E2E_NOW })
   const id = await seedAaplCcOpen(page, {
     putFill: dates.putFill,
     putExpiration: dates.assigned,

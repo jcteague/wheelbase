@@ -1175,3 +1175,21 @@ describe('module purity', () => {
     ).toEqual([])
   })
 })
+
+describe('[US-128] screenPmccTicker — DTE counts from the Eastern day of currentDate', () => {
+  it('counts both legs from New York’s day at 00:30 ET, when Chicago is still on the 16th', () => {
+    // 2027-07-17T04:30Z is 00:30 on the 17th in New York.
+    const result = screenPmccTicker(
+      pmccInput({
+        longCalls: [{ ...XLF_LONG, expiration: '2028-09-15' }],
+        shortCalls: [{ ...XLF_SHORT, expiration: '2027-08-20' }],
+        earnings: { status: 'found', date: '2027-12-01' }
+      }),
+      criteria(),
+      new Date('2027-07-17T04:30:00.000Z')
+    )
+
+    // daysBetween('2027-07-17', '2028-09-15') = 426; daysBetween('2027-07-17', '2027-08-20') = 34.
+    expect([result.best?.long.dte, result.best?.short.dte]).toEqual([426, 34])
+  })
+})

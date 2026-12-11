@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WheelListItem } from '../api/positions'
 import { usePositions } from '../hooks/usePositions'
@@ -79,6 +79,35 @@ describe('CalendarPage', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  // [US-128] The page opens on the app clock's market month, whatever the system clock says.
+  describe('with the app clock at noon Eastern on 2027-07-14', () => {
+    beforeEach(() => {
+      vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('opens on July 2027 and marks 2027-07-14 as today', () => {
+      render(<CalendarPage />)
+
+      expect(screen.getByText('July 2027')).toBeInTheDocument()
+      expect(
+        within(screen.getByTestId('day-cell-2027-07-14')).getByText('TODAY')
+      ).toBeInTheDocument()
+    })
+
+    it('returns to July 2027 from the Today button', () => {
+      render(<CalendarPage />)
+
+      fireEvent.click(screen.getByText('›'))
+      expect(screen.getByText('August 2027')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Today' }))
+
+      expect(screen.getByText('July 2027')).toBeInTheDocument()
+    })
   })
 
   it('defaults to the Month Grid layout', () => {

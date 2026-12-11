@@ -1,7 +1,7 @@
 // [US-102] Shared assertions and drafts for both expiration-safety roll directions.
 import { expect } from 'vitest'
 import type { Page } from 'playwright'
-import { localToday } from './dates'
+import { E2E_TODAY } from './dates'
 import { fieldOf } from './pmcc-helpers'
 import {
   confirmButton,
@@ -34,7 +34,7 @@ export async function expectBlockedDraft(
   expect(await confirmButton(page, kind).getAttribute('class')).toContain('opacity-40')
   expect(await confirmButton(page, kind).getAttribute('class')).toContain('cursor-not-allowed')
   expect(await page.locator(`#${prefix}-expiration`).textContent()).toContain(expiration)
-  expect(await page.locator(`#${prefix}-fill-date`).textContent()).toContain(localToday())
+  expect(await page.locator(`#${prefix}-fill-date`).textContent()).toContain(E2E_TODAY)
   expect(await page.locator(`#${prefix}-contracts`).inputValue()).toBe('1')
   expect(await page.locator(`#${prefix}-strike`).inputValue()).toBe(kind === 'short' ? '112' : '85')
   const cash =
@@ -56,7 +56,7 @@ export async function fillSafetyRoll(
   page: Page,
   kind: RollSheetKind,
   expiration: string,
-  fillDate = localToday()
+  fillDate = E2E_TODAY
 ): Promise<void> {
   if (kind === 'short') {
     await fillRoll(page, {
@@ -91,7 +91,7 @@ export async function expectServerRejection(
           newPremiumPerContract: 2.4,
           newStrike: 112,
           newExpiration,
-          fillDate: localToday()
+          fillDate: E2E_TODAY
         })
       : await rollLeaps(page, {
           positionId,
@@ -99,7 +99,7 @@ export async function expectServerRejection(
           replacementDebitPerContract: 23.5,
           newStrike: 85,
           newExpiration,
-          fillDate: localToday()
+          fillDate: E2E_TODAY
         })
   expect(result).toEqual({
     ok: false,

@@ -5,7 +5,7 @@
 import Database from 'better-sqlite3'
 import Decimal from 'decimal.js'
 import { rollPmccShortCall } from '../core/lifecycle'
-import { localToday } from '../dates'
+import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { RollPmccShortCallPayload, RollPmccShortCallResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
@@ -15,9 +15,10 @@ import { loadPmccRollContext, logPmccRollRejection, recordPmccRoll } from './pmc
 function recordRoll(
   db: Database.Database,
   positionId: string,
-  payload: RollPmccShortCallPayload
+  payload: RollPmccShortCallPayload,
+  { today }: ServiceToday
 ): RollPmccShortCallResult {
-  const fillDate = payload.fillDate ?? localToday()
+  const fillDate = payload.fillDate ?? today
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   const costToClose = money4(payload.costToClosePerContract)
   const newPremium = money4(payload.newPremiumPerContract)
@@ -84,18 +85,20 @@ function recordRoll(
 export function rollPmccShortCallPosition(
   db: Database.Database,
   positionId: string,
-  payload: RollPmccShortCallPayload
+  payload: RollPmccShortCallPayload,
+  { today }: ServiceToday
 ): RollPmccShortCallResult {
   logger.debug(
     {
       positionId,
       fillDate: payload.fillDate,
+      today,
       newStrike: payload.newStrike,
       newExpiration: payload.newExpiration
     },
     'roll_pmcc_short_call_inputs'
   )
   return logPmccRollRejection(positionId, 'pmcc_short_roll_rejected', () =>
-    recordRoll(db, positionId, payload)
+    recordRoll(db, positionId, payload, { today })
   )
 }

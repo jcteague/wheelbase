@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
 import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { closeCoveredCallPosition } from './close-covered-call-position'
 import { getPosition } from './get-position'
 import { recordAaplWheelThroughCcOpen } from './test-fixtures/wheel-chain'
@@ -22,14 +22,18 @@ function makeOpenCcPosition(db: ReturnType<typeof makeTestDb>): {
   ccStrike: string
   ccExpiration: string
 } {
-  const { position } = createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: 2.5,
-    fillDate: '2026-01-03'
-  })
+  const { position } = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: '2026-01-03'
+    },
+    { today: TEST_TODAY }
+  )
 
   assignCspPosition(db, position.id, {
     positionId: position.id,
@@ -37,14 +41,19 @@ function makeOpenCcPosition(db: ReturnType<typeof makeTestDb>): {
   })
 
   const ccExpiration = isoDate(30)
-  openCoveredCallPosition(db, position.id, {
-    positionId: position.id,
-    strike: 185,
-    expiration: ccExpiration,
-    contracts: 1,
-    premiumPerContract: 1.0,
-    fillDate: isoDate(0)
-  })
+  openCoveredCallPosition(
+    db,
+    position.id,
+    {
+      positionId: position.id,
+      strike: 185,
+      expiration: ccExpiration,
+      contracts: 1,
+      premiumPerContract: 1.0,
+      fillDate: isoDate(0)
+    },
+    { today: TEST_TODAY }
+  )
 
   return { positionId: position.id, ccStrike: '185.0000', ccExpiration }
 }
@@ -205,13 +214,17 @@ describe('rollCcPosition', () => {
 
   it('throws invalid_phase when position is not CC_OPEN', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 3.5
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 3.5
+      },
+      { today: TEST_TODAY }
+    )
 
     try {
       rollCcPosition(
@@ -633,10 +646,12 @@ describe('[US-127] fill-date window', () => {
     roll({ ...ROLL_TO_185, fillDate: '2027-03-22' }, at(3, 22, 11))
     vi.setSystemTime(at(4, 1, 12))
 
-    const { leg } = closeCoveredCallPosition(db, positionId, {
+    const { leg } = closeCoveredCallPosition(
+      db,
       positionId,
-      closePricePerContract: 1.5
-    })
+      { positionId, closePricePerContract: 1.5 },
+      { today: '2027-04-01' }
+    )
 
     expect(leg).toMatchObject({ legRole: 'CC_CLOSE', strike: '185.0000', expiration: '2027-05-21' })
   })

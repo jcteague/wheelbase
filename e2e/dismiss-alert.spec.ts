@@ -20,7 +20,8 @@ import {
   seedAndResolveAlert,
   setActiveLegExpiration
 } from './alert-helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
+import { setIvrNow } from './ivr-helpers'
 
 describe('US-59: dismiss an alert', () => {
   let app: ElectronApplication
@@ -94,7 +95,7 @@ describe('US-59: dismiss an alert', () => {
 
     // Move outside the 21-DTE management window — the condition clears, so the
     // dismissed row should retire to resolved rather than staying dismissed.
-    setActiveLegExpiration(dbPath, positionId, localDate(30))
+    setActiveLegExpiration(dbPath, positionId, e2eDate(30))
     await runAlertEvaluation(page)
     await goToPositionsList(page)
 
@@ -105,7 +106,9 @@ describe('US-59: dismiss an alert', () => {
 
     // Move back inside the window — the condition returns, so a fresh open row
     // with a later triggered_at should appear.
-    setActiveLegExpiration(dbPath, positionId, localDate(14))
+    setActiveLegExpiration(dbPath, positionId, e2eDate(14))
+    // [US-128] The app clock is pinned, so move it on: the returning alert is triggered later.
+    await setIvrNow(page, '2027-07-14T16:05:00.000Z')
     await runAlertEvaluation(page)
     await goToPositionsList(page)
     await page.waitForSelector(QUEUE_ROW)

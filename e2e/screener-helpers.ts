@@ -56,7 +56,7 @@ export type PutFixtureSpec = {
 export const FRESH_QUOTE_TIMESTAMP = fakeNowAt('20:11:40Z')
 
 /** A calendar day relative to the fixture day the screener's fake clock runs on —
- *  the offline counterpart of `localDate`, which is anchored to the real clock. */
+ *  the counterpart of `e2eDate`, which is anchored to E2E_TODAY. */
 export function screenerDate(offsetDays: number): string {
   return format(addDays(parseISO(FAKE_NOW_DAY), offsetDays), 'yyyy-MM-dd')
 }

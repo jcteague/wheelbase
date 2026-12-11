@@ -5,7 +5,7 @@
 // at noon Eastern on the story's date. Every expected value is the story's literal.
 import type { Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { localToday } from './dates'
+import { E2E_NOW, E2E_TODAY } from './dates'
 import { reachCcOpenState } from './helpers'
 import { setIvSeries } from './ivr-helpers'
 import { sqlite } from './pmcc-helpers'
@@ -342,15 +342,10 @@ describe('US-119 — Retire the PMCC short call', () => {
   })
 
   it('The wheel is unchanged', async () => {
-    // The shipped wheel flows (US-8, US-9) read the wall clock, not WHEELBASE_FAKE_NOW: the
-    // renderer's `computeDte` counts UTC days to decide when Record Expiration shows, and the
-    // wheel services take `today` from the main process's local day. Pinning the fake clock would
-    // reach neither, and this story must not change the wheel to make it reachable. Where the
-    // local and UTC days differ (east of UTC in the local morning, or west of it in the local
-    // evening) the CC expiring today can read as not yet expired; the cc-expiration and
-    // close-cc-early specs drive these paths the same way and share that exposure.
-    const page = await launchTimeline(null)
-    await reachCcOpenState(page, '182', '2.30', localToday())
+    // The shipped wheel flows (US-8, US-9) on the suite's default clock (E2E_NOW): the covered
+    // call expires on E2E_TODAY, so Record Expiration shows.
+    const page = await launchTimeline(E2E_NOW)
+    await reachCcOpenState(page, '182', '2.30', E2E_TODAY)
 
     const closeEarly = page.getByTestId('close-cc-early-btn')
     expect(await textOf(closeEarly)).toBe('Close CC Early →')

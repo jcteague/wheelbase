@@ -717,6 +717,8 @@ declare global {
       testTableExists: (name: string) => Promise<boolean>
       testTradingSessionCount: () => Promise<number>
       testMarketCalendarFetchCount: () => Promise<number>
+      /** [US-128] Present only when WHEELBASE_FAKE_NOW pinned the main process's clock. */
+      testClockNow?: () => string
     }
   }
 }

@@ -1,6 +1,7 @@
 import { format, parse, isValid } from 'date-fns'
 import { useState } from 'react'
 
+import { marketTodayDate } from '@/lib/app-clock'
 import { Calendar } from './calendar'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
@@ -79,6 +80,7 @@ export function DatePicker({
           selected={selected}
           onSelect={handleSelect}
           defaultMonth={selected}
+          today={marketTodayDate()}
         />
       </PopoverContent>
     </Popover>

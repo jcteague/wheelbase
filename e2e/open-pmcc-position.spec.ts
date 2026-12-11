@@ -7,7 +7,7 @@
 import { format, parseISO } from 'date-fns'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ElectronApplication, Locator, Page } from 'playwright'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { selectDate } from './helpers'
 import {
   LEAPS_DTE,
@@ -49,7 +49,7 @@ import {
   type PmccStep
 } from './pmcc-helpers'
 
-const TODAY = localToday()
+const TODAY = E2E_TODAY
 const FIXTURE = pmccFixture(TODAY)
 
 /** `Sep 17 '27` — an expiration as the expiration buttons, ladder rows and step tabs name it. */
@@ -93,7 +93,7 @@ async function launchFilledPmcc(): Promise<Page> {
 }
 
 async function seedWheels(page: Page, count: number): Promise<void> {
-  const expiration = localDate(30)
+  const expiration = e2eDate(30)
   await page.evaluate(
     async ({ count, expiration }) => {
       for (let i = 0; i < count; i++) {
@@ -295,7 +295,7 @@ describe('Scenario Outline: Switch the entry form in the same panel', () => {
     // Submitting Standard records a plain wheel: no hidden PMCC leg rides along.
     await page.fill('#strike', '95')
     await page.fill('#premiumPerContract', '1.50')
-    await selectDate(page, '#expiration', localDate(30))
+    await selectDate(page, '#expiration', e2eDate(30))
     await openWheelButton(page).click()
     await expect.poll(async () => (await listPositions(page)).length).toBe(1)
     const [position] = await listPositions(page)
@@ -568,10 +568,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
       {
         apply: async (page) => {
           await switchLegToManual(page, 'short')
-          await pickDate(page, '#short-expiration', localDate(LEAPS_DTE + 28))
+          await pickDate(page, '#short-expiration', e2eDate(LEAPS_DTE + 28))
         },
         at: 'short-expiration',
-        kept: { ...BASE_KEPT, '#short-expiration': localDate(LEAPS_DTE + 28) }
+        kept: { ...BASE_KEPT, '#short-expiration': e2eDate(LEAPS_DTE + 28) }
       }
     ]
   },
@@ -649,10 +649,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
       {
         apply: async (page) => {
           await openFillDetails(page)
-          await pickDate(page, '#long-fill-date', localDate(1))
+          await pickDate(page, '#long-fill-date', e2eDate(1))
         },
         at: 'long-fill-date',
-        kept: { ...BASE_KEPT, '#long-fill-date': localDate(1), '#long-fill': '25.00' }
+        kept: { ...BASE_KEPT, '#long-fill-date': e2eDate(1), '#long-fill': '25.00' }
       }
     ]
   },
@@ -663,10 +663,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
       {
         apply: async (page) => {
           await openFillDetails(page)
-          await pickDate(page, '#short-fill-date', localDate(-1))
+          await pickDate(page, '#short-fill-date', e2eDate(-1))
         },
         at: 'short-fill-date',
-        kept: { ...BASE_KEPT, '#short-fill-date': localDate(-1), '#long-fill-date': TODAY }
+        kept: { ...BASE_KEPT, '#short-fill-date': e2eDate(-1), '#long-fill-date': TODAY }
       }
     ]
   },
@@ -691,12 +691,12 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
       {
         apply: async (page) => {
           await openFillDetails(page)
-          await pickDate(page, '#long-fill-date', localDate(-5))
+          await pickDate(page, '#long-fill-date', e2eDate(-5))
           await switchLegToManual(page, 'long')
-          await pickDate(page, '#long-expiration', localDate(-1))
+          await pickDate(page, '#long-expiration', e2eDate(-1))
         },
         at: 'long-expiration',
-        kept: { '#pmcc-ticker': 'XYZ', '#long-expiration': localDate(-1), '#long-fill': '25.00' }
+        kept: { '#pmcc-ticker': 'XYZ', '#long-expiration': e2eDate(-1), '#long-fill': '25.00' }
       }
     ]
   },
@@ -827,6 +827,7 @@ type MarketRow = {
   keptContract: string
 }
 
+// eslint-disable-next-line no-restricted-syntax -- quote timestamp is an instant
 const tenMinutesAgo = (): string => new Date(Date.now() - 10 * 60 * 1000).toISOString()
 
 const MARKET_ROWS: MarketRow[] = [

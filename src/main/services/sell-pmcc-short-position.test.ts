@@ -419,21 +419,19 @@ describe('sellPmccShortPosition — rejections write nothing (US-115)', () => {
   })
 
   it('rejects a wheel position id as invalid_phase', () => {
-    // `createPosition` judges its dates by the system clock: pin it to the sale day.
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(NOW))
-    onTestFinished(() => {
-      vi.useRealTimers()
-    })
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: '2027-08-20',
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: TODAY
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: '2027-08-20',
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: TODAY
+      },
+      { today: TODAY }
+    )
     const before = counts(db, position.id)
 
     const err = captureValidationError(() => sell(db, position.id))

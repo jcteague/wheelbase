@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { parseISO } from 'date-fns'
 import { _electron as electron } from 'playwright'
 import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
@@ -24,7 +25,7 @@ async function selectDate(page: Page, triggerSelector: string, iso: string): Pro
   for (let i = 0; i < 24; i++) {
     const heading = await page.textContent('.rdp-month_caption')
     if (heading?.includes(targetHeading)) break
-    const currentDate = heading ? new Date(`${heading} 1`) : new Date()
+    const currentDate = heading ? new Date(`${heading} 1`) : parseISO(E2E_TODAY)
     const targetDate = new Date(year, month - 1, 1)
     const next = targetDate > currentDate
     await page.click(
@@ -91,7 +92,7 @@ describe('US-7: Open a Covered Call', () => {
   let app: ElectronApplication
   let dbPath: string
 
-  const EXPIRATION = localDate(60)
+  const EXPIRATION = e2eDate(60)
 
   afterEach(async () => {
     await app?.close()
@@ -117,14 +118,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC1: successfully opens a covered call — phase transitions to CC_OPEN, leg recorded, cost basis updated, total premium increased', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -152,14 +153,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC2: strike above cost basis shows profit preview and no warning', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -186,14 +187,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC3: strike below cost basis shows gold guardrail warning with loss amount', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -221,14 +222,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC4: strike exactly at cost basis shows gold guardrail warning with break-even message', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -251,14 +252,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC5: Open Covered Call button is not visible when position is in CC_OPEN phase', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -290,14 +291,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC6: rejects open CC with missing strike field', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -320,14 +321,14 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC7: rejects CC with contracts exceeding shares held', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -353,15 +354,15 @@ describe('US-7: Open a Covered Call', () => {
 
   it('AC8: rejects fill date before assignment date', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
-    const yesterday = localDate(-1)
+    const today = E2E_TODAY
+    const yesterday = e2eDate(-1)
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })

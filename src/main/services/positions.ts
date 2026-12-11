@@ -6,7 +6,7 @@ import { money4 } from '../../shared/decimal-text'
 import { randomUUID } from 'node:crypto'
 import { calculateInitialCspBasis } from '../core/costbasis'
 import { openWheel } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { CreatePositionPayload, CreatePositionResult } from '../schemas'
 import type { IvrOnDemand } from './ivr-on-demand'
@@ -29,14 +29,20 @@ export { createPmccPosition } from './create-pmcc-position'
 export function createPosition(
   db: Database.Database,
   payload: CreatePositionPayload,
+  { today }: ServiceToday,
   ivrOnDemand?: IvrOnDemand
 ): CreatePositionResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
 
   logger.debug(
-    { ticker: payload.ticker, strike: payload.strike, expiration: payload.expiration, fillDate },
+    {
+      ticker: payload.ticker,
+      strike: payload.strike,
+      expiration: payload.expiration,
+      fillDate,
+      today
+    },
     'create_position_inputs'
   )
 

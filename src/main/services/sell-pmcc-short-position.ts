@@ -5,6 +5,7 @@
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { sellPmccShort } from '../core/lifecycle'
+import type { ServiceClock } from '../dates'
 import { logger } from '../logger'
 import type { SellPmccShortPayload, SellPmccShortResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
@@ -12,18 +13,11 @@ import { insertPmccLeg } from './create-pmcc-position'
 import { appendPmccSnapshot, nextPmccCycleNumber } from './pmcc-ledger'
 import { loadPmccRollContext, logPmccRollRejection } from './pmcc-roll-record'
 
-export interface SellPmccShortOptions {
-  /** The Eastern calendar day of the request: the default fill date and the future-date bound. */
-  today: string
-  /** ISO timestamp stamped on the new rows; defaults to the system clock. */
-  now?: string
-}
-
 function recordSale(
   db: Database.Database,
   positionId: string,
   payload: SellPmccShortPayload,
-  { today, now = new Date().toISOString() }: SellPmccShortOptions
+  { today, now = new Date().toISOString() }: ServiceClock
 ): SellPmccShortResult {
   const fillDate = payload.fillDate ?? today
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
@@ -115,7 +109,7 @@ export function sellPmccShortPosition(
   db: Database.Database,
   positionId: string,
   payload: SellPmccShortPayload,
-  options: SellPmccShortOptions
+  options: ServiceClock
 ): SellPmccShortResult {
   logger.debug({ positionId, payload, today: options.today }, 'sell_pmcc_short_inputs')
   return logPmccRollRejection(positionId, 'pmcc_sell_short_rejected', () =>

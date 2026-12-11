@@ -7,7 +7,7 @@ import type Database from 'better-sqlite3'
 import type { CreatePmccPositionPayload, LegRecord } from '../schemas'
 import { createPmccPosition } from '../services/positions'
 import { pmccFixtures } from '../services/test-fixtures/pmcc-legs'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
@@ -71,7 +71,7 @@ function openPosition(db: Database.Database): {
   positionId: string
   F: ReturnType<typeof pmccFixtures>
 } {
-  const { position } = createPmccPosition(db, openPayload())
+  const { position } = createPmccPosition(db, openPayload(), { today: TEST_TODAY })
   return { positionId: position.id, F: pmccFixtures(position.id, isoDate) }
 }
 

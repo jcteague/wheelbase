@@ -1,22 +1,21 @@
-import { addDays, format } from 'date-fns'
+import { format } from 'date-fns'
 
 /** The "now" boundary for services that must agree on one instant (and for tests to pin it). */
 export type Clock = {
   now(): Date
 }
 
-/** The Eastern market day a service judges fill dates by, injected by its IPC handler. */
+/**
+ * The market's calendar day (`YYYY-MM-DD`, America/New_York) a service judges dates by: the
+ * default for a blank fill date and the bound for "cannot be in the future". Handlers pass
+ * `easternToday()` — the Eastern day of the injected clock — so no service reads the computer's
+ * clock or time zone.
+ */
 export type ServiceToday = { readonly today: string }
 
-/** Returns today's date as YYYY-MM-DD in the local timezone. */
-export function localToday(): string {
-  return format(new Date(), 'yyyy-MM-dd')
-}
-
-/** Returns a date offset from today as YYYY-MM-DD in the local timezone. */
-export function localDate(offsetDays: number): string {
-  return format(addDays(new Date(), offsetDays), 'yyyy-MM-dd')
-}
+/** A service's `today`, plus the ISO instant stamped on the rows it writes (defaults to the
+ *  system clock: `created_at` instants are recording times, not market days). */
+export type ServiceClock = ServiceToday & { readonly now?: string }
 
 /**
  * Builds a snapshot_at timestamp whose date portion is the given business-event date written

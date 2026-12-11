@@ -1,6 +1,6 @@
 // [US-70] Earnings fixtures for the fake calendar's WHEELBASE_MOCK_EARNINGS seam, shared by the
-// screener specs (anchored to the screener's fake clock) and the position-card specs (anchored
-// to the real clock): each caller supplies how a day offset becomes a calendar date.
+// screener specs (anchored to the screener's fixture day) and the position-card specs (anchored
+// to E2E_TODAY): each caller supplies how a day offset becomes a calendar date.
 
 /** An earnings date as a day offset from today, so a fixture lands the same
  *  number of days out on any run date — the same technique as `dteOffset`. `null` is

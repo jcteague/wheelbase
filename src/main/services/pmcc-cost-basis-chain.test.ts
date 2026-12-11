@@ -5,7 +5,7 @@
 import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { createPmccPosition } from './positions'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
 import { rollPmccShortCallPosition } from './roll-pmcc-short-call-position'
@@ -29,7 +29,7 @@ function snapshotRows(db: Database.Database, positionId: string): SnapshotRow[] 
 
 /** Runs the AC's XYZ chain and returns the position id plus the snapshot count after each step. */
 function buildPmccChain(db: Database.Database): { positionId: string; counts: number[] } {
-  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate))
+  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
   const F = pmccFixtures(position.id, isoDate)
   const count = (): number => snapshotRows(db, position.id).length
 
@@ -94,19 +94,24 @@ describe('PMCC cost-basis snapshot chain (US-103)', () => {
 
   it('records the short roll through rollPmccShortCallPosition as the fourth snapshot (US-104)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate))
+    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
 
-    rollPmccShortCallPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 3.0,
-      newPremiumPerContract: 2.4,
-      newStrike: 112,
-      newExpiration: isoDate(95),
-      fillDate: isoDate(63)
-    })
+    rollPmccShortCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 3.0,
+        newPremiumPerContract: 2.4,
+        newStrike: 112,
+        newExpiration: isoDate(95),
+        fillDate: isoDate(63)
+      },
+      { today: TEST_TODAY }
+    )
 
     const rows = snapshotRows(db, position.id)
     expect(rows.map((r) => r.basis_per_share)).toEqual(['23.0000', '23.0000', '21.2000', '21.8000'])
@@ -120,20 +125,25 @@ describe('PMCC cost-basis snapshot chain (US-103)', () => {
 
   it('records the LEAPS roll through rollPmccLeapsPosition as the fifth snapshot (US-105)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate))
+    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
     recordPmccLegEvent(db, position.id, F.SHORT_ROLL, 'PMCC_SHORT_ROLL')
 
-    rollPmccLeapsPosition(db, position.id, {
-      positionId: position.id,
-      proceedsPerContract: 26.0,
-      replacementDebitPerContract: 23.5,
-      newStrike: 85,
-      newExpiration: isoDate(494),
-      fillDate: isoDate(84)
-    })
+    rollPmccLeapsPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        proceedsPerContract: 26.0,
+        replacementDebitPerContract: 23.5,
+        newStrike: 85,
+        newExpiration: isoDate(494),
+        fillDate: isoDate(84)
+      },
+      { today: TEST_TODAY }
+    )
 
     const rows = snapshotRows(db, position.id)
     expect(rows.map((r) => r.basis_per_share)).toEqual([

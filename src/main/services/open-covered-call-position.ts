@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { money4 } from '../../shared/decimal-text'
 import { calculateCcOpenBasis } from '../core/costbasis'
 import { ValidationError, openCoveredCall } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { OpenCcPayload, OpenCcPositionResult } from '../schemas'
 import { getPosition } from './get-position'
@@ -11,13 +11,16 @@ import { getPosition } from './get-position'
 export function openCoveredCallPosition(
   db: Database.Database,
   positionId: string,
-  payload: OpenCcPayload
+  payload: OpenCcPayload,
+  { today }: ServiceToday
 ): OpenCcPositionResult {
-  const today = localToday()
   const fillDate = payload.fillDate ?? today
   const now = new Date().toISOString()
 
-  logger.debug({ positionId, strike: payload.strike }, 'open_covered_call_position_inputs')
+  logger.debug(
+    { positionId, strike: payload.strike, fillDate, today },
+    'open_covered_call_position_inputs'
+  )
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {
@@ -38,7 +41,7 @@ export function openCoveredCallPosition(
     premiumPerContract: premiumStr,
     fillDate,
     assignmentDate: assignLeg?.fillDate ?? fillDate,
-    referenceDate: fillDate,
+    referenceDate: today,
     expiration: payload.expiration
   })
 

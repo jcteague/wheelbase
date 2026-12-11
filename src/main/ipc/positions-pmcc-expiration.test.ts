@@ -1,7 +1,7 @@
 // [US-102] Real services and handleIpcCall behind registered IPC handlers.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ipcMain } from 'electron'
-import { makeTestDb, isoDate } from '../test-utils'
+import { makeTestDb, isoDate, TEST_TODAY } from '../test-utils'
 import { createPmccPosition } from '../services/positions'
 import { pmccOpenPayload } from '../services/test-fixtures/pmcc-legs'
 import { registerPositionsHandlers } from './positions'
@@ -40,7 +40,7 @@ describe('PMCC expiration rejection through registered IPC handlers (US-102)', (
     '$channel day $day resolves to the real service field error',
     async ({ channel, day, code, message }) => {
       const db = makeTestDb()
-      const { position } = createPmccPosition(db, pmccOpenPayload(isoDate))
+      const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
       registerPositionsHandlers(db)
       const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)?.[1]
       expect(handler).toBeDefined()

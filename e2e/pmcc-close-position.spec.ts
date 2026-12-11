@@ -6,7 +6,7 @@
 // the story's literal.
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { localDate } from './dates'
+import { E2E_NOW, e2eDate } from './dates'
 import { openPosition } from './helpers'
 import { invokedIpcChannels, spyOnIpcChannels, sqlite, tableCount } from './pmcc-helpers'
 import {
@@ -447,11 +447,10 @@ describe('US-120 — Close a PMCC by selling the LEAPS', () => {
   })
 
   it('The wheel is unchanged', async () => {
-    // The wheel's open and close services take today from main's `localToday()` (the wall
-    // clock), not WHEELBASE_FAKE_NOW, so this test cannot pin the date. It follows the repo's
-    // wheel e2e convention (`localDate`) rather than a literal that would expire.
-    const { page } = await launchClose({ fakeNow: null })
-    const [year, month, day] = localDate(30).split('-').map(Number)
+    // On the suite's default clock (E2E_NOW), with dates as `e2eDate` offsets like the other
+    // wheel e2e specs.
+    const { page } = await launchClose({ fakeNow: E2E_NOW })
+    const [year, month, day] = e2eDate(30).split('-').map(Number)
     await openPosition(page, {
       ticker: 'TSLA',
       strike: '200',

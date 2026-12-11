@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
-import { localDate, nyToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -40,14 +40,14 @@ export function pmccFixture(today: string): PmccFixture {
     contracts: '1',
     long: {
       strike: '80.00',
-      expiration: localDate(LEAPS_DTE),
+      expiration: e2eDate(LEAPS_DTE),
       fill: '25.00',
       fees: '0.00',
       fillDate: today
     },
     short: {
       strike: '110.00',
-      expiration: localDate(SHORT_DTE),
+      expiration: e2eDate(SHORT_DTE),
       fill: '2.00',
       fees: '0.00',
       fillDate: today
@@ -66,8 +66,8 @@ export function occSymbol(
   return `${underlying}${yymmdd}${type}${String(Math.round(strike * 1000)).padStart(8, '0')}`
 }
 
-export const LEAPS_SYMBOL = (): string => occSymbol('XYZ', localDate(LEAPS_DTE), 'C', 80)
-export const SHORT_SYMBOL = (): string => occSymbol('XYZ', localDate(SHORT_DTE), 'C', 110)
+export const LEAPS_SYMBOL = (): string => occSymbol('XYZ', e2eDate(LEAPS_DTE), 'C', 80)
+export const SHORT_SYMBOL = (): string => occSymbol('XYZ', e2eDate(SHORT_DTE), 'C', 110)
 
 type SnapshotFixture = {
   bid: string
@@ -109,8 +109,9 @@ type ChainOverrides = {
  * offer — an ABC call and an XYZ put, both inside the short leg's DTE/delta band.
  */
 export function xyzChainFixtures(overrides: ChainOverrides = {}): Record<string, SnapshotFixture> {
+  // eslint-disable-next-line no-restricted-syntax -- quote timestamp is an instant
   const now = new Date().toISOString()
-  const shortExp = localDate(SHORT_DTE)
+  const shortExp = e2eDate(SHORT_DTE)
   return {
     [LEAPS_SYMBOL()]: { ...snapshot('24.80', '25.20', '25.00', '0.8000', now), ...overrides.long },
     [SHORT_SYMBOL()]: { ...snapshot('1.90', '2.10', '2.00', '0.3000', now), ...overrides.short },
@@ -121,9 +122,10 @@ export function xyzChainFixtures(overrides: ChainOverrides = {}): Record<string,
 
 /** A LEAPS-band chain holding only Δ 0.50 calls (outside 0.70–0.85), plus the short call. */
 export function noMatchingLeapsFixtures(): Record<string, SnapshotFixture> {
+  // eslint-disable-next-line no-restricted-syntax -- quote timestamp is an instant
   const now = new Date().toISOString()
   return {
-    [occSymbol('XYZ', localDate(LEAPS_DTE), 'C', 100)]: snapshot(
+    [occSymbol('XYZ', e2eDate(LEAPS_DTE), 'C', 100)]: snapshot(
       '12.00',
       '12.40',
       '12.20',
@@ -143,7 +145,7 @@ export function noMatchingLeapsFixtures(): Record<string, SnapshotFixture> {
  */
 export function shiftFrom(storyToday: string): (iso: string) => string {
   return (iso) => {
-    const offset = differenceInCalendarDays(parseISO(nyToday()), parseISO(storyToday))
+    const offset = differenceInCalendarDays(parseISO(E2E_TODAY), parseISO(storyToday))
     return format(addDays(parseISO(iso), offset), 'yyyy-MM-dd')
   }
 }

@@ -5,7 +5,7 @@ import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { calculatePmccOpeningDebit } from '../core/costbasis'
 import { openPmcc, ValidationError, type OpenPmccLegInput } from '../core/lifecycle'
-import { localToday } from '../dates'
+import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { CreatePmccPositionPayload, CreatePmccPositionResult, LegRecord } from '../schemas'
 import type { IvrOnDemand } from './ivr-on-demand'
@@ -83,9 +83,9 @@ export function insertPmccLeg<R extends PmccLegRole>(
 export function createPmccPosition(
   db: Database.Database,
   payload: CreatePmccPositionPayload,
+  { today }: ServiceToday,
   ivrOnDemand?: IvrOnDemand
 ): CreatePmccPositionResult {
-  const today = localToday()
   const { ticker } = payload
 
   logger.debug({ payload, referenceDate: today }, 'create_pmcc_position_inputs')
@@ -149,7 +149,7 @@ export function createPmccPosition(
   logger.debug({ positionId }, 'create_pmcc_position_tx_committed')
 
   // The list row is built by the list's own code, so the renderer can insert it as-is.
-  const listItem = readPmccListItem(db, positionId)
+  const listItem = readPmccListItem(db, positionId, { today })
 
   logger.info(
     { positionId, ticker, phase, initialNetDebit: openingDebit.initialNetDebit },

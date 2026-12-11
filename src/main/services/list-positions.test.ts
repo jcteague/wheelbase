@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { differenceInCalendarDays, parseISO } from 'date-fns'
 import Decimal from 'decimal.js'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { logger } from '../logger'
@@ -13,7 +12,7 @@ import type {
   PmccLongLegSummary,
   PmccShortLegSummary
 } from '../schemas'
-import { makeTestDb, isoDate } from '../test-utils'
+import { makeTestDb, isoDate, TEST_TODAY, TEST_NOW } from '../test-utils'
 import { saveAlertDefaults } from './alert-defaults'
 import { assignCspPosition } from './assign-csp-position'
 import { closeCspPosition } from './close-csp-position'
@@ -51,13 +50,13 @@ const VALID_PAYLOAD: CreatePositionPayload = {
 describe('listPositions', () => {
   it('returns empty array when no positions exist', () => {
     const db = makeTestDb()
-    expect(listPositions(db)).toEqual([])
+    expect(listPositions(db, { now: TEST_NOW })).toEqual([])
   })
 
   it('returns correct shape for a single CSP_OPEN position', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    const items = listPositions(db)
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     const item = items[0]
     const expectedKeys: (keyof typeof item)[] = [
@@ -79,19 +78,16 @@ describe('listPositions', () => {
   it('computes DTE as days from today to expiration', () => {
     const db = makeTestDb()
     const expiration = isoDate(37)
-    createPosition(db, { ...VALID_PAYLOAD, expiration })
-    const [item] = listPositions(db)
-    // Local calendar-day basis, matching computeDte (differenceInCalendarDays +
-    // parseISO). Mixing a UTC "today" against a local expiration was off-by-one
-    // in the evening at negative UTC offsets.
-    const expectedDte = differenceInCalendarDays(parseISO(expiration), new Date())
-    expect(item.dte).toBe(expectedDte)
+    createPosition(db, { ...VALID_PAYLOAD, expiration }, { today: TEST_TODAY })
+    const [item] = listPositions(db, { now: TEST_NOW })
+    // TEST_NOW is noon Eastern on TEST_TODAY, so the expiration 37 days out reads 37.
+    expect(item.dte).toBe(37)
   })
 
   it('formats decimal values to 4 places', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    const [item] = listPositions(db)
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
+    const [item] = listPositions(db, { now: TEST_NOW })
     // strike=180, premium=2.5, contracts=1 → basis=177.5, total=250
     expect(item.strike).toBe('180.0000')
     expect(item.premiumCollected).toBe('250.0000')
@@ -104,19 +100,31 @@ describe('listPositions', () => {
 
   it('sorts by DTE ascending', () => {
     const db = makeTestDb()
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'TSLA', expiration: isoDate(66) })
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'AAPL', expiration: isoDate(37) })
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'MSFT', expiration: isoDate(24) })
+    createPosition(
+      db,
+      { ...VALID_PAYLOAD, ticker: 'TSLA', expiration: isoDate(66) },
+      { today: TEST_TODAY }
+    )
+    createPosition(
+      db,
+      { ...VALID_PAYLOAD, ticker: 'AAPL', expiration: isoDate(37) },
+      { today: TEST_TODAY }
+    )
+    createPosition(
+      db,
+      { ...VALID_PAYLOAD, ticker: 'MSFT', expiration: isoDate(24) },
+      { today: TEST_TODAY }
+    )
 
-    const tickers = listPositions(db).map((i) => i.ticker)
+    const tickers = listPositions(db, { now: TEST_NOW }).map((i) => i.ticker)
     expect(tickers).toEqual(['MSFT', 'AAPL', 'TSLA'])
   })
 
   it('includes all positions', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'MSFT' })
-    expect(listPositions(db)).toHaveLength(2)
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
+    createPosition(db, { ...VALID_PAYLOAD, ticker: 'MSFT' }, { today: TEST_TODAY })
+    expect(listPositions(db, { now: TEST_NOW })).toHaveLength(2)
   })
 
   it('returns null strike, expiration, and DTE for a position with no active leg', () => {
@@ -135,7 +143,7 @@ describe('listPositions', () => {
        VALUES (?, ?, '400.0000', '540.0000', ?, ?)`
     ).run(snapshotId, positionId, now, now)
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     const spy = items.find((i) => i.ticker === 'SPY')!
     expect(spy.dte).toBeNull()
     expect(spy.strike).toBeNull()
@@ -148,39 +156,48 @@ describe('listPositions', () => {
 
   it('returns correct strike and expiration for a rolled CSP position', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, VALID_PAYLOAD)
+    const { position } = createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
     const newExpiration = isoDate(60)
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.0,
-      newPremiumPerContract: 2.5,
-      newExpiration,
-      newStrike: 185
-    })
-    const [item] = listPositions(db)
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.0,
+        newPremiumPerContract: 2.5,
+        newExpiration,
+        newStrike: 185
+      },
+      { today: TEST_TODAY }
+    )
+    const [item] = listPositions(db, { now: TEST_NOW })
     expect(item.strike).toBe('185.0000')
     expect(item.expiration).toBe(newExpiration)
   })
 
   it('returns updated DTE after CSP roll', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, VALID_PAYLOAD)
+    const { position } = createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
     const newExpiration = isoDate(60)
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.0,
-      newPremiumPerContract: 2.5,
-      newExpiration,
-      newStrike: 185
-    })
-    const [item] = listPositions(db)
-    const expectedDte = differenceInCalendarDays(parseISO(newExpiration), new Date())
-    expect(item.dte).toBe(expectedDte)
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.0,
+        newPremiumPerContract: 2.5,
+        newExpiration,
+        newStrike: 185
+      },
+      { today: TEST_TODAY }
+    )
+    const [item] = listPositions(db, { now: TEST_NOW })
+    expect(item.dte).toBe(60)
   })
 
   it('sorts null-DTE positions last', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD) // has DTE
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY }) // has DTE
 
     const positionId = randomUUID()
     const now = new Date().toISOString()
@@ -193,7 +210,7 @@ describe('listPositions', () => {
        VALUES (?, ?, '400.0000', '540.0000', ?, ?)`
     ).run(randomUUID(), positionId, now, now)
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items[items.length - 1].dte).toBeNull()
     expect(items[0].dte).toBeTypeOf('number')
   })
@@ -206,19 +223,19 @@ describe('listPositions', () => {
 describe('listPositions — profit target column', () => {
   it('returns profitTargetPercent: null when not set', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    const items = listPositions(db)
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].profitTargetPercent).toBeNull()
   })
 
   it('returns profitTargetPercent: 25 when override is set', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, VALID_PAYLOAD)
+    const { position } = createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
 
     db.prepare('UPDATE positions SET profit_target_percent = ? WHERE id = ?').run(25, position.id)
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].profitTargetPercent).toBe(25)
   })
@@ -231,56 +248,69 @@ describe('listPositions — profit target column', () => {
 describe('listPositions — option leg fields (US-33 Area 4)', () => {
   it('returns instrumentType "PUT" for an open CSP', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    const items = listPositions(db)
+    createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY })
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].instrumentType).toBe('PUT')
   })
 
   it('returns instrumentType "CALL" for an open CC', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 3.5,
-      fillDate: '2026-01-03'
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 3.5,
+        fillDate: '2026-01-03'
+      },
+      { today: TEST_TODAY }
+    )
     assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: '2026-01-17'
     })
-    openCoveredCallPosition(db, created.position.id, {
-      positionId: created.position.id,
-      strike: 182,
-      expiration: isoDate(45),
-      contracts: 1,
-      premiumPerContract: 2.3,
-      fillDate: isoDate(0)
-    })
+    openCoveredCallPosition(
+      db,
+      created.position.id,
+      {
+        positionId: created.position.id,
+        strike: 182,
+        expiration: isoDate(45),
+        contracts: 1,
+        premiumPerContract: 2.3,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].instrumentType).toBe('CALL')
   })
 
   it('returns instrumentType null for HOLDING_SHARES', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 3.5,
-      fillDate: '2026-01-03'
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 3.5,
+        fillDate: '2026-01-03'
+      },
+      { today: TEST_TODAY }
+    )
     assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: '2026-01-17'
     })
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].phase).toBe('HOLDING_SHARES')
     expect(items[0].instrumentType).toBeNull()
@@ -290,21 +320,30 @@ describe('listPositions — option leg fields (US-33 Area 4)', () => {
 
   it('returns instrumentType null for closed positions', () => {
     const db = makeTestDb()
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(0)
-    })
-    closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(5)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(0)
+      },
+      { today: TEST_TODAY }
+    )
+    closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(5)
+      },
+      { today: TEST_TODAY }
+    )
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].instrumentType).toBeNull()
     expect(items[0].contracts).toBeNull()
@@ -313,14 +352,18 @@ describe('listPositions — option leg fields (US-33 Area 4)', () => {
 
   it('returns contracts and entryPremiumPerContract from the active leg', () => {
     const db = makeTestDb()
-    createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 3.5
-    })
-    const items = listPositions(db)
+    createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 3.5
+      },
+      { today: TEST_TODAY }
+    )
+    const items = listPositions(db, { now: TEST_NOW })
     expect(items).toHaveLength(1)
     expect(items[0].contracts).toBe(1)
     expect(items[0].entryPremiumPerContract).toBe('3.5000')
@@ -332,7 +375,9 @@ describe('listPositions — option leg fields (US-33 Area 4)', () => {
 // ---------------------------------------------------------------------------
 
 // The PMCC sections run on FIXED_DAY's calendar: opened 2026-09-14 (day 0), at local noon.
-const PMCC_NOW = new Date(2026, 8, 14, 12, 0)
+// Noon Eastern on 2026-09-14.
+const PMCC_NOW = new Date('2026-09-14T16:00:00.000Z')
+const PMCC_TODAY = { today: '2026-09-14' }
 
 function pinPmccClock(): void {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -367,9 +412,9 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('lists a PMCC with strategyType PMCC, its legs and the opening ledger (US-108)', () => {
     const db = makeTestDb()
-    const { longLeg, shortLeg } = createPmccPosition(db, makePmccPayload())
+    const { longLeg, shortLeg } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     expect(item.strategyType).toBe('PMCC')
     expect(item.pmcc).toEqual({
@@ -418,8 +463,8 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('marks a wheel item with strategyType WHEEL and pmcc null', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
-    const [item] = listPositions(db)
+    createPosition(db, VALID_PAYLOAD, PMCC_TODAY)
+    const [item] = listPositions(db, { now: PMCC_NOW })
     expect(item.strategyType).toBe('WHEEL')
     expect(item.pmcc).toBeNull()
     expect(item.strike).toBe('180.0000')
@@ -427,13 +472,13 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('sorts a PMCC by its short call DTE and reads both PMCC summaries in one query', () => {
     const db = makeTestDb()
-    const first = createPmccPosition(db, makePmccPayload())
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'LATE', expiration: '2026-11-13' })
-    const second = createPmccPosition(db, makePmccPayload(2))
-    createPosition(db, { ...VALID_PAYLOAD, ticker: 'SOON', expiration: '2026-09-24' })
+    const first = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
+    createPosition(db, { ...VALID_PAYLOAD, ticker: 'LATE', expiration: '2026-11-13' }, PMCC_TODAY)
+    const second = createPmccPosition(db, makePmccPayload(2), PMCC_TODAY)
+    createPosition(db, { ...VALID_PAYLOAD, ticker: 'SOON', expiration: '2026-09-24' }, PMCC_TODAY)
     const debug = vi.spyOn(logger, 'debug')
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: PMCC_NOW })
 
     // Short calls expire in 32 days: between the 10-day and 60-day puts.
     expect(items.map((i) => i.ticker)).toEqual(['SOON', 'XYZ', 'XYZ', 'LATE'])
@@ -446,16 +491,16 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('does not run the summary query when no PMCC exists', () => {
     const db = makeTestDb()
-    createPosition(db, VALID_PAYLOAD)
+    createPosition(db, VALID_PAYLOAD, PMCC_TODAY)
     const debug = vi.spyOn(logger, 'debug')
-    listPositions(db)
+    listPositions(db, { now: PMCC_NOW })
     expect(debug.mock.calls.some((call) => call[1] === 'legs_by_position_read')).toBe(false)
   })
 
   it('scales the basis total by contracts (3 contracts → 6900.0000)', () => {
     const db = makeTestDb()
-    createPmccPosition(db, makePmccPayload(3))
-    const [item] = listPositions(db)
+    createPmccPosition(db, makePmccPayload(3), PMCC_TODAY)
+    const [item] = listPositions(db, { now: PMCC_NOW })
     expect(item.pmcc?.basisTotal).toBe('6900.0000')
     expect(item.pmcc?.basisPerShare).toBe('23.0000')
     expect(item.pmcc?.legs.map((leg) => leg.contracts)).toEqual([3, 3])
@@ -464,12 +509,16 @@ describe('listPositions — PMCC summary (US-101)', () => {
   it('computes the basis total from the legs, not basis_per_share × 300 (3 contracts, $0.01 fees → 6900.0200)', () => {
     const db = makeTestDb()
     const payload = makePmccPayload(3)
-    createPmccPosition(db, {
-      ...payload,
-      long: { ...payload.long, fees: 0.01 },
-      short: { ...payload.short, fees: 0.01 }
-    })
-    const [item] = listPositions(db)
+    createPmccPosition(
+      db,
+      {
+        ...payload,
+        long: { ...payload.long, fees: 0.01 },
+        short: { ...payload.short, fees: 0.01 }
+      },
+      PMCC_TODAY
+    )
+    const [item] = listPositions(db, { now: PMCC_NOW })
     expect(item.pmcc?.basisTotal).toBe('6900.0200')
     // basis_per_share rounds to 4 dp, so × 300 would drift away from the legs' cash total.
     expect(item.pmcc?.basisTotal).not.toBe(
@@ -480,13 +529,17 @@ describe('listPositions — PMCC summary (US-101)', () => {
   it('carries the entry net debit total from the legs, not entryDebit.perShare × 300 (3 contracts, $25.00 / $1.80, $0.65 fees → 6961.3000)', () => {
     const db = makeTestDb()
     const payload = makePmccPayload(3)
-    createPmccPosition(db, {
-      ...payload,
-      long: { ...payload.long, fees: 0.65 },
-      short: { ...payload.short, fillPrice: 1.8, fees: 0.65 }
-    })
+    createPmccPosition(
+      db,
+      {
+        ...payload,
+        long: { ...payload.long, fees: 0.65 },
+        short: { ...payload.short, fillPrice: 1.8, fees: 0.65 }
+      },
+      PMCC_TODAY
+    )
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     // The per-share figure rounds 23.20433… to 23.2043, which × 300 would read 6961.2900.
     expect(item.pmcc?.entryDebit).toEqual({ perShare: '23.2043', total: '6961.3000' })
@@ -494,10 +547,10 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('lists a PMCC whose short leg row is missing with the LEAPS leg only', () => {
     const db = makeTestDb()
-    const { position, shortLeg } = createPmccPosition(db, makePmccPayload())
+    const { position, shortLeg } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     db.prepare('DELETE FROM legs WHERE id = ?').run(shortLeg.id)
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     expect(item.id).toBe(position.id)
     expect(item.pmcc?.legs.map((leg) => [leg.side, leg.strike])).toEqual([['LONG', '80.0000']])
@@ -505,11 +558,11 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('lists a PMCC whose leg fill price is missing, with the basis from its premiums (US-103)', () => {
     const db = makeTestDb()
-    const { position, shortLeg } = createPmccPosition(db, makePmccPayload())
+    const { position, shortLeg } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     db.prepare('UPDATE legs SET fill_price = NULL WHERE id = ?').run(shortLeg.id)
     const warn = vi.spyOn(logger, 'warn')
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     expect(item.id).toBe(position.id)
     expect(item.pmcc?.basisPerShare).toBe('23.0000')
@@ -523,20 +576,20 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('omits a PMCC whose LEAPS expiration cannot be parsed into a DTE', () => {
     const db = makeTestDb()
-    const { position, longLeg } = createPmccPosition(db, makePmccPayload())
+    const { position, longLeg } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     db.prepare("UPDATE legs SET expiration = 'not-a-date' WHERE id = ?").run(longLeg.id)
     const warn = vi.spyOn(logger, 'warn')
 
-    expect(listPositions(db)).toEqual([])
+    expect(listPositions(db, { now: PMCC_NOW })).toEqual([])
     expect(warn).toHaveBeenCalledWith({ positionId: position.id }, 'pmcc_list_summary_incomplete')
   })
 
   it('lists a PMCC with zeroed snapshot money fields (basis still from its legs) when its cost-basis snapshot is missing', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     db.prepare('DELETE FROM cost_basis_snapshots WHERE position_id = ?').run(position.id)
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     expect(item.id).toBe(position.id)
     expect(item.pmcc?.basisPerShare).toBe('23.0000')
@@ -547,11 +600,11 @@ describe('listPositions — PMCC summary (US-101)', () => {
 
   it('omits a PMCC with no legs at all and warns pmcc_list_summary_incomplete', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     db.prepare('DELETE FROM legs WHERE position_id = ?').run(position.id)
     const warn = vi.spyOn(logger, 'warn')
 
-    expect(listPositions(db)).toEqual([])
+    expect(listPositions(db, { now: PMCC_NOW })).toEqual([])
     expect(warn).toHaveBeenCalledWith({ positionId: position.id }, 'pmcc_list_summary_incomplete')
   })
 })
@@ -569,15 +622,15 @@ describe('listPositions — PMCC running basis (US-103)', () => {
 
   it('drops initialNetDebit from the PMCC summary', () => {
     const db = makeTestDb()
-    createPmccPosition(db, makePmccPayload())
-    const [item] = listPositions(db)
+    createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
+    const [item] = listPositions(db, { now: PMCC_NOW })
     expect(item.pmcc).not.toHaveProperty('initialNetDebit')
   })
 
   it('reads the running basis after an expiration, a new short and a short-call roll (21.8000 / 2180.0000)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
-    const [before] = listPositions(db)
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
+    const [before] = listPositions(db, { now: PMCC_NOW })
     const F = pmccFixtures(position.id)
     const record = (
       legs: typeof F.OPEN,
@@ -595,7 +648,7 @@ describe('listPositions — PMCC running basis (US-103)', () => {
     record(F.SHORT_2, 'PMCC_SHORT_OPEN')
     record(F.SHORT_ROLL, 'PMCC_SHORT_ROLL')
 
-    const [after] = listPositions(db)
+    const [after] = listPositions(db, { now: PMCC_NOW })
 
     expect(after.pmcc?.basisPerShare).toBe('21.8000')
     expect(after.pmcc?.basisTotal).toBe('2180.0000')
@@ -617,10 +670,14 @@ describe('listPositions — PMCC running basis (US-103)', () => {
 
   it('leaves wheel items deep-equal to their pre-US-103 shape alongside a PMCC', () => {
     const db = makeTestDb()
-    createPmccPosition(db, makePmccPayload())
-    const { position } = createPosition(db, { ...VALID_PAYLOAD, expiration: '2026-10-21' })
+    createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
+    const { position } = createPosition(
+      db,
+      { ...VALID_PAYLOAD, expiration: '2026-10-21' },
+      PMCC_TODAY
+    )
 
-    const wheel = listPositions(db).find((i) => i.id === position.id)
+    const wheel = listPositions(db, { now: PMCC_NOW }).find((i) => i.id === position.id)
 
     expect(wheel).toEqual({
       id: position.id,
@@ -657,11 +714,11 @@ describe('listPositions — PMCC open legs (US-105)', () => {
 
   it('reports the LEAPS roll ROLL_TO as the long leg ($80 → $85, new expiration)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     const F = pmccFixtures(position.id)
     recordPmccLegEvent(db, position.id, F.LEAPS_ROLL, 'PMCC_LEAPS_ROLL')
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     const [, rollTo] = F.LEAPS_ROLL
     expect(item.pmcc?.legs[0]).toEqual({
@@ -678,11 +735,11 @@ describe('listPositions — PMCC open legs (US-105)', () => {
 
   it('reports no short leg once the short call expired, and still lists the LEAPS', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     const warn = vi.spyOn(logger, 'warn')
     recordPmccLegEvent(db, position.id, pmccFixtures(position.id).EXPIRE_1, 'PMCC_SHORT_EXPIRED')
 
-    const [item] = listPositions(db)
+    const [item] = listPositions(db, { now: PMCC_NOW })
 
     expect(item.id).toBe(position.id)
     expect(item.pmcc?.legs.map((leg) => [leg.side, leg.strike])).toEqual([['LONG', '80.0000']])
@@ -703,25 +760,33 @@ describe('listPositions — PMCC with no open short call sorts first (US-123)', 
   })
 
   function seedIdleXyz(db: Database.Database): string {
-    const { position } = createPmccPosition(db, makePmccPayload())
+    const { position } = createPmccPosition(db, makePmccPayload(), PMCC_TODAY)
     recordPmccLegEvent(db, position.id, pmccFixtures(position.id).EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     return position.id
   }
 
   function seedNeighbours(db: Database.Database): void {
-    createPosition(db, {
-      ...VALID_PAYLOAD,
-      ticker: 'MSFT',
-      expiration: '2026-09-24',
-      fillDate: '2026-09-14'
-    })
+    createPosition(
+      db,
+      {
+        ...VALID_PAYLOAD,
+        ticker: 'MSFT',
+        expiration: '2026-09-24',
+        fillDate: '2026-09-14'
+      },
+      PMCC_TODAY
+    )
     const xyz = makePmccPayload()
-    createPmccPosition(db, {
-      ...xyz,
-      ticker: 'ABC',
-      long: { ...xyz.long, underlying: 'ABC' },
-      short: { ...xyz.short, underlying: 'ABC' }
-    })
+    createPmccPosition(
+      db,
+      {
+        ...xyz,
+        ticker: 'ABC',
+        long: { ...xyz.long, underlying: 'ABC' },
+        short: { ...xyz.short, underlying: 'ABC' }
+      },
+      PMCC_TODAY
+    )
   }
 
   it('lists the idle PMCC ahead of a 10 DTE wheel and a PMCC whose short is at 32 DTE, still showing its LEAPS DTE', () => {
@@ -729,7 +794,7 @@ describe('listPositions — PMCC with no open short call sorts first (US-123)', 
     seedNeighbours(db)
     const xyzId = seedIdleXyz(db)
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: PMCC_NOW })
 
     expect(items.map((item) => item.ticker)).toEqual(['XYZ', 'MSFT', 'ABC'])
     const xyz = items.find((item) => item.id === xyzId)
@@ -742,7 +807,11 @@ describe('listPositions — PMCC with no open short call sorts first (US-123)', 
     const xyzId = seedIdleXyz(db)
     db.prepare(`UPDATE positions SET status = 'CLOSED' WHERE id = ?`).run(xyzId)
 
-    expect(listPositions(db).map((item) => item.ticker)).toEqual(['MSFT', 'ABC', 'XYZ'])
+    expect(listPositions(db, { now: PMCC_NOW }).map((item) => item.ticker)).toEqual([
+      'MSFT',
+      'ABC',
+      'XYZ'
+    ])
   })
 })
 
@@ -751,7 +820,9 @@ describe('listPositions — PMCC with no open short call sorts first (US-123)', 
 // ---------------------------------------------------------------------------
 
 // The AC's valuation date, 2026-11-06, at local noon so the ET day is the same.
-const US108_NOW = new Date(2026, 10, 6, 12, 0)
+// Noon Eastern on 2026-11-06.
+const US108_NOW = new Date('2026-11-06T17:00:00.000Z')
+const US108_TODAY = { today: '2026-11-06' }
 
 type LegFields = Parameters<typeof makePmccLeg>[1]
 
@@ -872,11 +943,15 @@ function wheel(
   ticker: string,
   expiration: string
 ): ReturnType<typeof createPosition> {
-  return createPosition(db, { ...VALID_PAYLOAD, ticker, expiration, fillDate: '2026-11-02' })
+  return createPosition(
+    db,
+    { ...VALID_PAYLOAD, ticker, expiration, fillDate: '2026-11-02' },
+    US108_TODAY
+  )
 }
 
 function pmccOf(db: ReturnType<typeof makeTestDb>, positionId: string): PmccListItem {
-  const item = listPositions(db).find((i) => i.id === positionId)
+  const item = listPositions(db, { now: US108_NOW }).find((i) => i.id === positionId)
   if (item?.strategyType !== 'PMCC') throw new Error(`no PMCC item ${positionId}`)
   return item
 }
@@ -1021,7 +1096,9 @@ describe('listPositions — PMCC card shape (US-108)', () => {
     seedEarningsRow(db, 'AAPL', '2026-11-10')
     seedEarningsRow(db, 'TSLA', '2026-10-29')
 
-    const earnings = Object.fromEntries(listPositions(db).map((i) => [i.ticker, i.nextEarnings]))
+    const earnings = Object.fromEntries(
+      listPositions(db, { now: US108_NOW }).map((i) => [i.ticker, i.nextEarnings])
+    )
 
     expect(earnings).toEqual({
       XYZ: '2026-11-18',
@@ -1037,18 +1114,26 @@ describe('listPositions — PMCC card shape (US-108)', () => {
     seedPmcc(db, backgroundLegFields())
     wheel(db, 'MSFT', '2026-11-16')
 
-    expect(listPositions(db).map((i) => i.ticker)).toEqual(['MSFT', 'XYZ', 'AAPL'])
+    expect(listPositions(db, { now: US108_NOW }).map((i) => i.ticker)).toEqual([
+      'MSFT',
+      'XYZ',
+      'AAPL'
+    ])
   })
 
   // [US-123] restated: an active LEAPS-only PMCC sorts as DTE 0, no longer by its LEAPS DTE
   it('sorts an active LEAPS-only PMCC (315-DTE LEAPS) first, ahead of the wheels and shares held', () => {
     const db = makeTestDb()
-    const nvda = createPosition(db, {
-      ...VALID_PAYLOAD,
-      ticker: 'NVDA',
-      expiration: '2026-11-20',
-      fillDate: '2026-10-15'
-    })
+    const nvda = createPosition(
+      db,
+      {
+        ...VALID_PAYLOAD,
+        ticker: 'NVDA',
+        expiration: '2026-11-20',
+        fillDate: '2026-10-15'
+      },
+      US108_TODAY
+    )
     assignCspPosition(db, nvda.position.id, {
       positionId: nvda.position.id,
       assignmentDate: '2026-11-02'
@@ -1057,7 +1142,12 @@ describe('listPositions — PMCC card shape (US-108)', () => {
     wheel(db, 'AAPL', '2026-12-06')
     wheel(db, 'MSFT', '2026-11-16')
 
-    expect(listPositions(db).map((i) => i.ticker)).toEqual(['XYZ', 'MSFT', 'AAPL', 'NVDA'])
+    expect(listPositions(db, { now: US108_NOW }).map((i) => i.ticker)).toEqual([
+      'XYZ',
+      'MSFT',
+      'AAPL',
+      'NVDA'
+    ])
   })
 })
 
@@ -1076,7 +1166,7 @@ describe('readPmccListItem', () => {
     wheel(db, 'AAPL', '2026-12-06')
     const { positionId } = seedPmcc(db, backgroundLegFields())
 
-    expect(readPmccListItem(db, positionId)).toEqual(pmccOf(db, positionId))
+    expect(readPmccListItem(db, positionId, US108_TODAY)).toEqual(pmccOf(db, positionId))
   })
 
   it('returns null for a wheel position id', () => {
@@ -1084,21 +1174,24 @@ describe('readPmccListItem', () => {
     const { position } = wheel(db, 'AAPL', '2026-12-06')
     seedPmcc(db, backgroundLegFields())
 
-    expect(readPmccListItem(db, position.id)).toBeNull()
+    expect(readPmccListItem(db, position.id, US108_TODAY)).toBeNull()
   })
 
   it('returns null for an id with no position', () => {
     const db = makeTestDb()
     seedPmcc(db, backgroundLegFields())
 
-    expect(readPmccListItem(db, randomUUID())).toBeNull()
+    expect(readPmccListItem(db, randomUUID(), US108_TODAY)).toBeNull()
   })
 })
+
+// Noon Eastern on 2027-07-19.
+const US126_NOW = new Date('2027-07-19T16:00:00.000Z')
 
 describe('[US-126] listPositions — figures come from the most recently recorded snapshot', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(2027, 6, 19, 12, 0))
+    vi.setSystemTime(US126_NOW)
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -1138,7 +1231,7 @@ describe('[US-126] listPositions — figures come from the most recently recorde
     const db = makeTestDb()
     const { wheelId, pmccId } = seedBackdatedPair(db)
 
-    const items = listPositions(db)
+    const items = listPositions(db, { now: US126_NOW })
     const figures = (id: string): unknown => {
       const item = items.find((i) => i.id === id)
       return (
@@ -1160,7 +1253,7 @@ describe('[US-126] listPositions — figures come from the most recently recorde
     const db = makeTestDb()
     const { pmccId } = seedBackdatedPair(db)
 
-    const item = readPmccListItem(db, pmccId)
+    const item = readPmccListItem(db, pmccId, { today: '2027-07-19' })
 
     expect(item).toMatchObject({ effectiveCostBasis: '9.0500', premiumCollected: '1345.0000' })
   })

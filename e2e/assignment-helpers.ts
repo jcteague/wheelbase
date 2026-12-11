@@ -9,7 +9,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 
 export const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -92,7 +92,7 @@ export type CspFixture = {
 
 // Dynamic future expiration so create-position validation passes.
 // 30 days from today, formatted to the expiration's OCC encoding (YYMMDD).
-const FUTURE_EXPIRATION = localDate(30)
+const FUTURE_EXPIRATION = e2eDate(30)
 const [Y, M, D] = FUTURE_EXPIRATION.split('-')
 const OCC_DATE = `${Y.slice(2)}${M}${D}`
 

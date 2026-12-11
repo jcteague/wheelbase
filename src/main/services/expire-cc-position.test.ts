@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { expireCcPosition } from './expire-cc-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
@@ -11,26 +11,35 @@ const CC_EXPIRATION = '2026-02-21'
 function makeCcOpenPosition(
   db: ReturnType<typeof makeTestDb>
 ): ReturnType<typeof openCoveredCallPosition> {
-  const created = createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: 3.5,
-    fillDate: '2026-01-03'
-  })
+  const created = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 3.5,
+      fillDate: '2026-01-03'
+    },
+    { today: TEST_TODAY }
+  )
   const assigned = assignCspPosition(db, created.position.id, {
     positionId: created.position.id,
     assignmentDate: '2026-01-17'
   })
-  const ccOpen = openCoveredCallPosition(db, assigned.position.id, {
-    positionId: assigned.position.id,
-    strike: 182,
-    expiration: CC_EXPIRATION,
-    contracts: 1,
-    premiumPerContract: 2.3,
-    fillDate: '2026-01-20'
-  })
+  const ccOpen = openCoveredCallPosition(
+    db,
+    assigned.position.id,
+    {
+      positionId: assigned.position.id,
+      strike: 182,
+      expiration: CC_EXPIRATION,
+      contracts: 1,
+      premiumPerContract: 2.3,
+      fillDate: '2026-01-20'
+    },
+    { today: TEST_TODAY }
+  )
   return ccOpen
 }
 
@@ -39,10 +48,15 @@ describe('expireCcPosition', () => {
     const db = makeTestDb()
     const { position } = makeCcOpenPosition(db)
 
-    const result = expireCcPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: CC_EXPIRATION
-    })
+    const result = expireCcPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: CC_EXPIRATION
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('HOLDING_SHARES')
     expect(result.position.status).toBe('ACTIVE')
@@ -53,10 +67,15 @@ describe('expireCcPosition', () => {
     const db = makeTestDb()
     const { position } = makeCcOpenPosition(db)
 
-    const result = expireCcPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: CC_EXPIRATION
-    })
+    const result = expireCcPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: CC_EXPIRATION
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.leg.legRole).toBe('CC_EXPIRED')
     expect(result.leg.action).toBe('EXPIRE')
@@ -70,10 +89,15 @@ describe('expireCcPosition', () => {
     const db = makeTestDb()
     const { position } = makeCcOpenPosition(db)
 
-    const result = expireCcPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: CC_EXPIRATION
-    })
+    const result = expireCcPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: CC_EXPIRATION
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.sharesHeld).toBe(100)
   })
@@ -88,10 +112,15 @@ describe('expireCcPosition', () => {
         .get(position.id) as { c: number }
     ).c
 
-    expireCcPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: CC_EXPIRATION
-    })
+    expireCcPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: CC_EXPIRATION
+      },
+      { today: TEST_TODAY }
+    )
 
     const countAfter = (
       db
@@ -106,10 +135,15 @@ describe('expireCcPosition', () => {
     const db = makeTestDb()
     const { position } = makeCcOpenPosition(db)
 
-    expireCcPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: CC_EXPIRATION
-    })
+    expireCcPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: CC_EXPIRATION
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT phase, status, closed_date FROM positions WHERE id = ?`)
@@ -125,7 +159,7 @@ describe('expireCcPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      expireCcPosition(db, fakeId, { positionId: fakeId })
+      expireCcPosition(db, fakeId, { positionId: fakeId }, { today: TEST_TODAY })
       throw new Error('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -135,24 +169,33 @@ describe('expireCcPosition', () => {
 
   it('throws ValidationError with code=invalid_phase when phase is HOLDING_SHARES', () => {
     const db = makeTestDb()
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: 3.5,
-      fillDate: '2026-01-03'
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: 3.5,
+        fillDate: '2026-01-03'
+      },
+      { today: TEST_TODAY }
+    )
     const assigned = assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: '2026-01-17'
     })
 
     try {
-      expireCcPosition(db, assigned.position.id, {
-        positionId: assigned.position.id,
-        expirationDateOverride: CC_EXPIRATION
-      })
+      expireCcPosition(
+        db,
+        assigned.position.id,
+        {
+          positionId: assigned.position.id,
+          expirationDateOverride: CC_EXPIRATION
+        },
+        { today: TEST_TODAY }
+      )
       throw new Error('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -167,10 +210,15 @@ describe('expireCcPosition', () => {
     const oneDayEarly = '2026-02-20' // one day before CC_EXPIRATION 2026-02-21
 
     try {
-      expireCcPosition(db, position.id, {
-        positionId: position.id,
-        expirationDateOverride: oneDayEarly
-      })
+      expireCcPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          expirationDateOverride: oneDayEarly
+        },
+        { today: TEST_TODAY }
+      )
       throw new Error('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)

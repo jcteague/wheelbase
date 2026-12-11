@@ -1,53 +1,50 @@
-// Property tests: DTE counts whole calendar days, shifts with the expiration, and
-// ignores the time of day.
+// Property tests: DTE is the civil-day distance from today to the expiration, counted the same
+// way as daysBetween, independent of the host time zone.
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { addDays, format, parseISO } from 'date-fns'
-import { computeDte } from './dte'
+import { computeDte, daysBetween } from './dte'
 import { isoDay } from './test-fixtures/arbitraries'
 
-const DAY_FORMAT = 'yyyy-MM-dd'
-const shift = (day: string, days: number): string =>
-  format(addDays(parseISO(day), days), DAY_FORMAT)
+const MS_PER_DAY = 86_400_000
 
-/** Any instant on the given local calendar day. */
-const instantOn = (day: string): fc.Arbitrary<Date> =>
-  fc
-    .record({ hours: fc.integer({ min: 0, max: 23 }), minutes: fc.integer({ min: 0, max: 59 }) })
-    .map(({ hours, minutes }) => {
-      const at = parseISO(day)
-      at.setHours(hours, minutes)
-      return at
-    })
+/** Independent oracle: whole days between two ISO days via UTC epoch-day arithmetic. */
+const epochDay = (day: string): number => {
+  const [year, month, date] = day.split('-').map(Number)
+  return Date.UTC(year, month - 1, date) / MS_PER_DAY
+}
 
-describe('computeDte', () => {
-  it('is zero on the expiration day itself, at any time of day', () => {
+describe('daysBetween', () => {
+  it('equals the UTC epoch-day difference of the two days', () => {
     fc.assert(
-      fc.property(
-        isoDay.chain((day) => fc.tuple(fc.constant(day), instantOn(day))),
-        ([day, now]) => {
-          expect(computeDte(day, now)).toBe(0)
-        }
-      )
+      fc.property(isoDay, isoDay, (from, to) => {
+        expect(daysBetween(from, to)).toBe(epochDay(to) - epochDay(from))
+      })
     )
   })
 
-  it('moves one-for-one with the expiration date', () => {
+  it('is antisymmetric: swapping the days negates the count', () => {
     fc.assert(
-      fc.property(
-        isoDay.chain((day) => fc.tuple(fc.constant(day), instantOn(day))),
-        fc.integer({ min: -3000, max: 3000 }),
-        ([day, now], days) => {
-          expect(computeDte(shift(day, days), now)).toBe(days)
-        }
-      )
+      fc.property(isoDay, isoDay, (from, to) => {
+        // A sum, not `toBe(-x)`: negating the 0 of a same-day pair gives -0, which toBe rejects.
+        expect(daysBetween(from, to) + daysBetween(to, from)).toBe(0)
+      })
+    )
+  })
+})
+
+describe('computeDte', () => {
+  it('equals daysBetween(today, expiration) for any valid pair of days', () => {
+    fc.assert(
+      fc.property(isoDay, isoDay, (expiration, today) => {
+        expect(computeDte(expiration, today)).toBe(daysBetween(today, expiration))
+      })
     )
   })
 
   it('returns an integer or null for any string, never NaN', () => {
     fc.assert(
-      fc.property(fc.oneof(fc.string(), isoDay), isoDay.chain(instantOn), (expiration, now) => {
-        const dte = computeDte(expiration, now)
+      fc.property(fc.oneof(fc.string(), isoDay), isoDay, (expiration, today) => {
+        const dte = computeDte(expiration, today)
         expect(dte === null || Number.isInteger(dte)).toBe(true)
       })
     )

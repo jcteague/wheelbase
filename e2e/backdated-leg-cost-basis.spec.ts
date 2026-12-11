@@ -5,12 +5,12 @@
 // its snapshot is the last one written; the app runs at noon Eastern on 2027-07-19, or on cycle 8's
 // 2027-07-16 expiration day when a test buys that short back (US-118 offers Close Short Early only
 // while the short is open). Wheels run on
-// the real clock (`WHEELBASE_FAKE_NOW` does not reach the wheel writers) with the AC's dollar
+// the suite's pinned clock (E2E_NOW, e2e/dates.ts) with the AC's dollar
 // figures. `setRecordedTime` sets the clock time a snapshot was recorded at. Every expected value
 // is the story's literal (plans/us-126/data-model.md § 5).
 import type { Locator, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { localDate, localToday } from './dates'
+import { E2E_NOW, E2E_TODAY, e2eDate } from './dates'
 import { selectDate } from './helpers'
 import {
   RUNNING_BASIS_COLUMN,
@@ -121,7 +121,7 @@ type WheelDates = { cspFill: string; assigned: string; ccFill: string }
 
 /** AAPL $180 put at $3.50, assigned, then the $182 call at $2.30 expiring in 30 days. */
 async function aaplCcOpen(page: Page, { cspFill, assigned, ccFill }: WheelDates): Promise<string> {
-  const expiration = localDate(30)
+  const expiration = e2eDate(30)
   return seedAaplCcOpen(page, {
     putFill: cspFill,
     putExpiration: expiration,
@@ -138,7 +138,7 @@ async function rollCcThroughSheet(page: Page): Promise<void> {
   await page.click('[data-testid="roll-cc-btn"]')
   await page.waitForSelector('text=Roll Covered Call')
   await page.fill('[aria-label="New Strike"]', ROLL_TO_185.strike)
-  await selectDate(page, '[aria-label="New Expiration"]', localDate(60))
+  await selectDate(page, '[aria-label="New Expiration"]', e2eDate(60))
   await page.fill('[aria-label="Cost to Close"]', ROLL_TO_185.costToClose)
   await page.fill('[aria-label="Premium / Share"]', ROLL_TO_185.premium)
   await page.click('button:has-text("Confirm Roll")')
@@ -151,8 +151,8 @@ async function rollCcThroughApi(page: Page, positionId: string): Promise<void> {
     costToClosePerContract: 1,
     newPremiumPerContract: 2.8,
     newStrike: 185,
-    newExpiration: localDate(60),
-    fillDate: localToday()
+    newExpiration: e2eDate(60),
+    fillDate: E2E_TODAY
   })
   if (!result.ok) throw new Error(`rollCc failed: ${JSON.stringify(result)}`)
 }
@@ -177,8 +177,8 @@ async function showPositions(page: Page): Promise<void> {
  * recorded at 9:00 AM the next morning. Opens the detail page after a reload.
  */
 async function aaplRolledADayLate(): Promise<Opened> {
-  const app = await launchClose({ fakeNow: null })
-  const today = localToday()
+  const app = await launchClose({ fakeNow: E2E_NOW })
+  const today = E2E_TODAY
   const id = await aaplCcOpen(app.page, { cspFill: today, assigned: today, ccFill: today })
   setRecordedTime(app.dbPath, id, 'CC_OPEN', '18:00')
   await openWheelDetail(app.page, id)
@@ -341,9 +341,9 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
 
     // Wheel: each entry on its own day, rolled today.
     const aapl = await aaplCcOpen(page, {
-      cspFill: localDate(-3),
-      assigned: localDate(-2),
-      ccFill: localDate(-1)
+      cspFill: e2eDate(-3),
+      assigned: e2eDate(-2),
+      ccFill: e2eDate(-1)
     })
     await rollCcThroughApi(page, aapl)
     expect((await currentSnapshot(page, aapl)).basisPerShare).toBe('172.4000')
@@ -363,8 +363,8 @@ describe('US-126 — current cost basis is the most recently recorded one', () =
 
 describe('US-126 — covered-call actions after a roll', () => {
   it('Closing a rolled covered call early buys back the call it was rolled to', async () => {
-    const { page } = await launchClose({ fakeNow: null })
-    const today = localToday()
+    const { page } = await launchClose({ fakeNow: E2E_NOW })
+    const today = E2E_TODAY
     const id = await aaplCcOpen(page, { cspFill: today, assigned: today, ccFill: today })
     await rollCcThroughApi(page, id)
     await openWheelDetail(page, id)
@@ -373,7 +373,7 @@ describe('US-126 — covered-call actions after a roll', () => {
     await page.waitForSelector('text=Close Covered Call Early')
     // The sheet names the $185 call the roll opened, not the $182 call it replaced.
     expect(normalize(await page.getByTestId('sheet-subtitle').textContent())).toBe(
-      `CALL $185.00 · ${localDate(60)}`
+      `CALL $185.00 · ${e2eDate(60)}`
     )
     await page.fill('[data-testid="cc-close-price"]', '1.00')
     await selectDate(page, '[data-testid="cc-close-fill-date"]', today)
@@ -391,7 +391,7 @@ describe('US-126 — covered-call actions after a roll', () => {
     const legs = (await positionDetail(page, id)).legs
     expect(legs.find((leg) => leg.legRole === 'CC_CLOSE')).toMatchObject({
       strike: '185.0000',
-      expiration: localDate(60)
+      expiration: e2eDate(60)
     })
   })
 })

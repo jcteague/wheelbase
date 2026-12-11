@@ -30,5 +30,27 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  // [US-128] The e2e suite runs on the pinned clock (E2E_NOW / E2E_TODAY in e2e/dates.ts), so a
+  // spec that reads the real clock fails on some days and passes on others. A `Date.now()`
+  // inside a template literal only makes a unique temp-file name, so it is allowed.
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message:
+            'e2e specs must not read the real clock: use E2E_TODAY / e2eDate(n) from e2e/dates.ts.'
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='Date'][callee.property.name='now']:not(TemplateLiteral > CallExpression)",
+          message:
+            'e2e specs must not read the real clock: use E2E_TODAY / e2eDate(n) from e2e/dates.ts.'
+        }
+      ]
+    }
+  },
   eslintConfigPrettier
 )

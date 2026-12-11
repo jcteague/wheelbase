@@ -16,6 +16,7 @@ import {
 } from '../core/alerts'
 import { DEFAULT_PROFIT_TARGET_PERCENT } from '../core/profit-target'
 import { computeDte } from '../core/dte'
+import { etDateOf } from '../core/trading-calendar'
 import type { EarningsLookup } from '../core/screener'
 import type { WheelPhase } from '../core/types'
 import { marketDataFactory } from '../integrations/market-data-factory'
@@ -186,7 +187,8 @@ function occSymbolForRow(row: EvaluableRow, logger: LoggerLike): string | null {
 
 interface ToEvaluationInputParams {
   row: EvaluableRow
-  now: Date
+  /** The Eastern day of the run's `now`: every DTE counts from it. */
+  today: string
   managementWindowDte: number
   profitTargetPercentDefault: number
   occ: string | null
@@ -209,7 +211,7 @@ function earningsDateFor(
 
 function toEvaluationInput({
   row,
-  now,
+  today,
   managementWindowDte,
   profitTargetPercentDefault,
   occ,
@@ -223,7 +225,7 @@ function toEvaluationInput({
     phase: row.phase,
     instrumentType: row.instrumentType,
     strike: row.strike,
-    dte: computeDte(row.expiration, now),
+    dte: computeDte(row.expiration, today),
     managementWindowDte,
     managementWindowDteOverride: row.managementWindowDteOverride,
     entryPremiumPerContract: row.premiumPerContract,
@@ -232,9 +234,9 @@ function toEvaluationInput({
     profitTargetPercentOverride: row.profitTargetPercent,
     profitTargetPercentDefault,
     currentUnderlyingPrice: priceByTicker[row.ticker]?.price ?? null,
-    daysToEarnings: computeDte(earningsDateFor(earningsByTicker, row.ticker), now),
+    daysToEarnings: computeDte(earningsDateFor(earningsByTicker, row.ticker), today),
     expiration: row.expiration,
-    leapsDte: computeDte(row.leapsExpiration, now),
+    leapsDte: computeDte(row.leapsExpiration, today),
     leapsStrike: row.leapsStrike
   }
 }
@@ -282,7 +284,8 @@ export async function evaluateAlerts({
   fetchEarnings = (tickers, opts) => getEarnings(db, tickers, opts)
 }: EvaluateAlertsInput): Promise<EvaluateAlertsResult> {
   const nowIso = now.toISOString()
-  logger.debug({ now: nowIso, managementWindowDte }, 'alert_evaluation_start')
+  const today = etDateOf(now)
+  logger.debug({ now: nowIso, today, managementWindowDte }, 'alert_evaluation_start')
 
   // Positions whose selection or evaluation fails this run — every alert of theirs
   // is kept as-is, since a failure says nothing about whether a rule cleared.
@@ -337,7 +340,7 @@ export async function evaluateAlerts({
       const evaluation = evaluatePosition(
         toEvaluationInput({
           row,
-          now,
+          today,
           managementWindowDte,
           profitTargetPercentDefault,
           occ: occByPositionId.get(row.positionId) ?? null,

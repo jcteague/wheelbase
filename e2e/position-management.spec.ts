@@ -4,19 +4,19 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
 
-// Near expiration: today in local time — must match the service's fillDate default (localToday())
-const NEAR_ISO = localToday()
+// Near expiration: today in local time — must match the service's fillDate default (E2E_TODAY)
+const NEAR_ISO = E2E_TODAY
 const [NEAR_YEAR, NEAR_MONTH, NEAR_DAY] = NEAR_ISO.split('-').map(Number)
 
 // Far expiration: a dynamic future date so its DTE always exceeds NEAR (today),
 // regardless of when the suite runs. (A hardcoded date eventually equals today
 // and makes the DTE-sort comparison ambiguous.)
-const FAR_ISO = localDate(60)
+const FAR_ISO = e2eDate(60)
 const [FAR_YEAR, FAR_MONTH, FAR_DAY] = FAR_ISO.split('-').map(Number)
 
 async function openPosition(

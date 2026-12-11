@@ -1,8 +1,7 @@
 // [US-115] Helpers for the Sell Short Call e2e spec (Linear OPT-23). The sheet counts DTE, the
-// default fill date and the chain window from the renderer's real clock, which
-// `WHEELBASE_FAKE_NOW` does not reach, so the app launches on the real clock and US-109's XYZ
-// Background is seeded with every date moved by `T − 2027-07-23`, where `T` is today in New York
-// (research.md ADR "E2e runs on the real clock"). `shift` is the one place that offset is applied:
+// default fill date and the chain window from the app clock, which runs at the suite's pinned
+// E2E_NOW, and US-109's XYZ Background is seeded with every date moved by `T − 2027-07-23`,
+// where `T` is E2E_TODAY. `shift` is the one place that offset is applied:
 // the seeded legs, the chain fixture and every displayed date a spec expects all go through it,
 // so day counts (28 DTE, 182 DTE, 7 days uncovered) and money stay the story's literals.
 import type { ElectronApplication, Locator, Page } from 'playwright'
@@ -27,7 +26,7 @@ const STORY_TODAY = '2027-07-23'
 /** `iso` moved by as many days as today (New York) is from the story's 2027-07-23. */
 export const shift = shiftFrom(STORY_TODAY)
 
-/** `T`: the run day, the story's 2027-07-23. */
+/** `T`: E2E_TODAY, the story's 2027-07-23. */
 export const today = (): string => shift(STORY_TODAY)
 
 // ── Chain fixture (plan.md Area 15) ──────────────────────────────────────────
@@ -75,7 +74,7 @@ export type SellShortApp = { app: ElectronApplication; page: Page; dbPath: strin
 let launched: SellShortApp | undefined
 
 /**
- * Launches on a fresh DB with the real clock and the shifted chain. `xyzPrice` quotes XYZ (only
+ * Launches on a fresh DB on the suite's clock (E2E_NOW) and the shifted chain. `xyzPrice` quotes XYZ (only
  * the below-the-line scenario needs one); `env` adds variables, such as a market-data fault.
  */
 export async function launchSellShort({

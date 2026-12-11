@@ -25,26 +25,35 @@ export function recordAaplWheelThroughCcOpen(
   recordedAt: AaplWheelRecordedAt
 ): string {
   vi.setSystemTime(recordedAt.cspOpen)
-  const positionId = createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: '2027-03-19',
-    contracts: 1,
-    premiumPerContract: 3.5,
-    fillDate: '2027-03-01'
-  }).position.id
+  const positionId = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: '2027-03-19',
+      contracts: 1,
+      premiumPerContract: 3.5,
+      fillDate: '2027-03-01'
+    },
+    { today: '2027-03-01' }
+  ).position.id
 
   vi.setSystemTime(recordedAt.assign)
   assignCspPosition(db, positionId, { positionId, assignmentDate: '2027-03-19' })
 
   vi.setSystemTime(recordedAt.ccOpen)
-  openCoveredCallPosition(db, positionId, {
+  openCoveredCallPosition(
+    db,
     positionId,
-    strike: 182,
-    expiration: '2027-04-16',
-    contracts: 1,
-    premiumPerContract: 2.3,
-    fillDate: '2027-03-22'
-  })
+    {
+      positionId,
+      strike: 182,
+      expiration: '2027-04-16',
+      contracts: 1,
+      premiumPerContract: 2.3,
+      fillDate: '2027-03-22'
+    },
+    { today: '2027-03-22' }
+  )
   return positionId
 }

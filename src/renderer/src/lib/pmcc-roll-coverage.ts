@@ -17,8 +17,7 @@ export type PmccRulerMark = {
 }
 
 /** Days from `today` to `date`; `0` while `date` is not a complete `YYYY-MM-DD`. */
-const dteFrom = (today: string, date: string): number =>
-  computeDteFromInput(date, parseISO(today)) ?? 0
+const dteFrom = (today: string, date: string): number => computeDteFromInput(date, today) ?? 0
 
 export type ShortRollCoverageInput = {
   today: string

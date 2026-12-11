@@ -3,7 +3,7 @@ import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import type { AlertMatch } from '../core/alerts'
 import type { CreatePositionPayload } from '../schemas'
-import { makeTestDb, isoDate } from '../test-utils'
+import { makeTestDb, isoDate, TEST_TODAY } from '../test-utils'
 import {
   AlertError,
   alertKey,
@@ -25,7 +25,7 @@ const VALID_PAYLOAD: CreatePositionPayload = {
 }
 
 function seedPositionId(db: Database.Database): string {
-  return createPosition(db, VALID_PAYLOAD).position.id
+  return createPosition(db, VALID_PAYLOAD, { today: TEST_TODAY }).position.id
 }
 
 // Raw insert that bypasses the service layer — used to assert the schema/index
@@ -448,7 +448,7 @@ describe('held positions', () => {
 
 describe('listManagementQueue', () => {
   function seedPositionWithTicker(db: Database.Database, ticker: string): string {
-    return createPosition(db, { ...VALID_PAYLOAD, ticker }).position.id
+    return createPosition(db, { ...VALID_PAYLOAD, ticker }, { today: TEST_TODAY }).position.id
   }
 
   it('returns open alerts joined with ticker and phase from positions', () => {

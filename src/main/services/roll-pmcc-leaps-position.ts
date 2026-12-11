@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import Decimal from 'decimal.js'
 import { rollPmccLeaps } from '../core/lifecycle'
 import { latestFillDate } from '../core/pmcc-rules'
-import { localToday } from '../dates'
+import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { RollPmccLeapsPayload, RollPmccLeapsResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
@@ -17,9 +17,10 @@ import { loadPmccRollContext, logPmccRollRejection, recordPmccRoll } from './pmc
 function recordRoll(
   db: Database.Database,
   positionId: string,
-  payload: RollPmccLeapsPayload
+  payload: RollPmccLeapsPayload,
+  { today }: ServiceToday
 ): RollPmccLeapsResult {
-  const fillDate = payload.fillDate ?? localToday()
+  const fillDate = payload.fillDate ?? today
   const {
     detail,
     openLegs: { long, short }
@@ -106,12 +107,14 @@ function recordRoll(
 export function rollPmccLeapsPosition(
   db: Database.Database,
   positionId: string,
-  payload: RollPmccLeapsPayload
+  payload: RollPmccLeapsPayload,
+  { today }: ServiceToday
 ): RollPmccLeapsResult {
   logger.debug(
     {
       positionId,
       fillDate: payload.fillDate,
+      today,
       newStrike: payload.newStrike,
       newExpiration: payload.newExpiration,
       proceedsPerContract: payload.proceedsPerContract,
@@ -120,6 +123,6 @@ export function rollPmccLeapsPosition(
     'roll_pmcc_leaps_inputs'
   )
   return logPmccRollRejection(positionId, 'pmcc_leaps_roll_rejected', () =>
-    recordRoll(db, positionId, payload)
+    recordRoll(db, positionId, payload, { today })
   )
 }

@@ -1,12 +1,8 @@
-// [US-129] Helpers for the PMCC entry steps e2e spec (Linear OPT-34). The sheets count DTE and the
-// default fill dates from the renderer's real clock, which `WHEELBASE_FAKE_NOW` does not reach, so
-// the app launches on the real clock and the story's Background (today 2026-12-05) is moved by
-// `T − 2026-12-05`, where `T` is today in New York — the approach US-115's helpers take. `shift` is
-// the one place that offset is applied: the chain fixture, the seeded LEAPS and every displayed
-// date a case expects go through it, so day counts (286 DTE) and money stay literal.
-// Known gap: until US-128, the PMCC entry form's `today` is the computer's local day
-// (`localToday()`), not New York's. On a host whose date differs from New York's (Chicago
-// 23:00–24:00, London or Tokyo for hours a day) its DTE and fill-date expectations are a day off.
+// [US-129] Helpers for the PMCC entry steps e2e spec (Linear OPT-34). The story's Background
+// (today 2026-12-05) is moved by `T − 2026-12-05`, where `T` is the suite's pinned day
+// (`E2E_TODAY`, US-128). `shift` is the one place that offset is applied: the chain fixture, the
+// seeded LEAPS and every displayed date a case expects go through it, so day counts (286 DTE) and
+// money stay literal.
 import { format, parseISO } from 'date-fns'
 import { execFileSync } from 'node:child_process'
 import type { ElectronApplication, Page } from 'playwright'

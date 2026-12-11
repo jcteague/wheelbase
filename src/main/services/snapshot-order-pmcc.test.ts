@@ -3,7 +3,7 @@
 
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { makeTestDb } from '../test-utils'
+import { makeTestDb, TEST_TODAY } from '../test-utils'
 import { closePmccPosition } from './close-pmcc-position'
 import { closePmccShortEarlyPosition } from './close-pmcc-short-early-position'
 import { expirePmccShortPosition } from './expire-pmcc-short-position'
@@ -83,7 +83,7 @@ describe('a buyback dated before a recorded LEAPS roll (§ 5.2)', () => {
     const db = makeTestDb()
     const positionId = recordBuyback(db)
 
-    expect(readPmccListItem(db, positionId)).toMatchObject({
+    expect(readPmccListItem(db, positionId, { today: TEST_TODAY })).toMatchObject({
       effectiveCostBasis: '9.0500',
       premiumCollected: '1345.0000'
     })
@@ -105,14 +105,19 @@ describe('a short-call roll dated before a recorded LEAPS roll (§ 5.3)', () => 
     recordAt(7, 9, 16)
     const positionId = seedBackground(db)
     recordAt(7, 19, 12)
-    rollPmccShortCallPosition(db, positionId, {
+    rollPmccShortCallPosition(
+      db,
       positionId,
-      costToClosePerContract: 0.9,
-      newPremiumPerContract: 1.6,
-      newStrike: 114,
-      newExpiration: '2027-08-20',
-      fillDate: '2027-07-02'
-    })
+      {
+        positionId,
+        costToClosePerContract: 0.9,
+        newPremiumPerContract: 1.6,
+        newStrike: 114,
+        newExpiration: '2027-08-20',
+        fillDate: '2027-07-02'
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(getPosition(db, positionId)!.costBasisSnapshot).toMatchObject({
       triggerEvent: 'PMCC_SHORT_ROLL',
@@ -123,7 +128,7 @@ describe('a short-call roll dated before a recorded LEAPS roll (§ 5.3)', () => 
       basisPerShare: '7.8000',
       totalPremiumCollected: '1470.0000'
     })
-    expect(readPmccListItem(db, positionId)).toMatchObject({
+    expect(readPmccListItem(db, positionId, { today: TEST_TODAY })).toMatchObject({
       effectiveCostBasis: '7.8000',
       premiumCollected: '1470.0000'
     })
@@ -188,7 +193,7 @@ describe('PMCC entries recorded in date order, each on its own day (§ 5.7)', ()
 
     recordAt(7, 17, 10)
     expirePmccShortPosition(db, positionId, { positionId }, { today: '2027-07-17' })
-    expect(readPmccListItem(db, positionId)).toMatchObject({
+    expect(readPmccListItem(db, positionId, { today: TEST_TODAY })).toMatchObject({
       effectiveCostBasis: '8.5000',
       premiumCollected: '1400.0000'
     })

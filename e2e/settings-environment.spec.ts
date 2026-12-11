@@ -4,12 +4,12 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
-const DEFAULT_EXPIRATION = localDate(30)
+const DEFAULT_EXPIRATION = e2eDate(30)
 const DEFAULT_STRIKE = 180
 
 // OCC symbol builder kept inline to mirror the pattern in option-pnl.spec.ts /

@@ -1,7 +1,7 @@
 // [US-35] pending-assignments service
 import { beforeEach, describe, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
-import { makeTestDb } from '../test-utils'
+import { makeTestDb, TEST_TODAY } from '../test-utils'
 import { createPosition } from './positions'
 import {
   confirmPending,
@@ -40,14 +40,18 @@ function seedPending(
 }
 
 function makeAaplPosition(db: Database.Database): ReturnType<typeof createPosition> {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: '2026-01-19',
-    contracts: 1,
-    premiumPerContract: 3.5,
-    fillDate: '2026-01-03'
-  })
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: '2026-01-19',
+      contracts: 1,
+      premiumPerContract: 3.5,
+      fillDate: '2026-01-03'
+    },
+    { today: TEST_TODAY }
+  )
 }
 
 describe('listPending', () => {

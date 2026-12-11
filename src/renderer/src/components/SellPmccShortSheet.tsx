@@ -8,7 +8,7 @@ import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
 import { useSellPmccShort } from '../hooks/useSellPmccShort'
 import { useSellPmccShortForm } from '../hooks/useSellPmccShortForm'
-import { newYorkToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import type { PmccEndedCycle } from '../lib/pmcc-sell-short'
 import {
   isSellShortErrorField,
@@ -70,7 +70,7 @@ export function SellPmccShortSheet({
   ledger,
   previousCycle,
   previousShortRetiredOn,
-  today = newYorkToday(),
+  today = marketToday(),
   onClose,
   onRecorded
 }: SellPmccShortSheetProps): React.JSX.Element {

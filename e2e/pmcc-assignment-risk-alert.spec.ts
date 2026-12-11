@@ -16,7 +16,7 @@ import {
   runAlertEvaluation,
   type AlertRow
 } from './alert-helpers'
-import { localDate, localToday, nyToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import {
   disposeHarness,
   launch,
@@ -45,8 +45,8 @@ import { openDetail } from './pmcc-timeline-helpers'
 const RULE = 'PMCC_ASSIGNMENT_RISK'
 const SHORT_DTE = 18
 const LEAPS_DTE = 354
-const SHORT_EXPIRATION = localDate(SHORT_DTE)
-const LEAPS_EXPIRATION = localDate(LEAPS_DTE)
+const SHORT_EXPIRATION = e2eDate(SHORT_DTE)
+const LEAPS_EXPIRATION = e2eDate(LEAPS_DTE)
 
 const ABOVE_112_53 =
   'Stock is 2.3% above the $110.00 short-call strike — in the money, LEAPS would have to cover'
@@ -76,8 +76,8 @@ async function evaluateAt({ app, page }: Harness, prices: Record<string, string>
  *  the app checks against its Eastern `today` (S6's buyback) has a valid day whichever side of
  *  midnight the two clocks are on; it only moves forward, so a later read stays valid. */
 function saleDay(): string {
-  const local = localToday()
-  const eastern = nyToday()
+  const local = E2E_TODAY
+  const eastern = E2E_TODAY
   return local < eastern ? local : eastern
 }
 
@@ -244,8 +244,8 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
       costToClosePerContract: 4.0,
       newPremiumPerContract: 3.5,
       newStrike: 115,
-      newExpiration: localDate(SHORT_DTE + 35),
-      fillDate: localToday()
+      newExpiration: e2eDate(SHORT_DTE + 35),
+      fillDate: E2E_TODAY
     })
     expect(rolled.ok).toBe(true)
     await evaluateAt(h, { XYZ: '112.53' })
@@ -380,7 +380,7 @@ describe('US-106: PMCC short-call assignment-risk alert', () => {
     // Four days to the short's expiration; only the short call's row moves, the LEAPS stays put.
     sqlite(
       h.dbPath,
-      `UPDATE legs SET expiration = '${localDate(4)}'
+      `UPDATE legs SET expiration = '${e2eDate(4)}'
         WHERE position_id = '${positionId}' AND leg_role = 'SHORT_CALL_OPEN'`
     )
 

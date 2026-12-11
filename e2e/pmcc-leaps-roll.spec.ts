@@ -3,11 +3,11 @@
 // first short expires, a $108 short is sold and then rolled to the $112 short at $2.40 through
 // the test-only `_test:pmcc-record-leg-event` channel (so the app launches with NODE_ENV=test):
 // LEAPS bought at $25.00, basis $21.80, effective share cost $101.80. The AC's fixed dates become
-// run-day-relative `localDate` offsets, so the DTE figures and the roll label's months are
+// E2E_TODAY-relative `e2eDate` offsets, so the DTE figures and the roll label's months are
 // computed from those same dates rather than hard-coded.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ElectronApplication, Locator, Page } from 'playwright'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { reachCcOpenState, selectDate } from './helpers'
 import { closePmcc, launchPmcc, positionRows, tableCount, tempDbPath } from './pmcc-helpers'
 import { cell, snapshots } from './pmcc-ledger-helpers'
@@ -424,7 +424,7 @@ describe('US-105 — Roll the PMCC LEAPS', () => {
     await fillLeapsRoll(page, {
       proceeds: '26.00',
       strike: '112',
-      expiration: localDate(97),
+      expiration: e2eDate(97),
       debit: '23.50',
       fillDate: NO_SHORT_ROLL_FILL_DATE
     })
@@ -447,7 +447,7 @@ describe('US-105 — Roll the PMCC LEAPS', () => {
 
   it('Leave a classic wheel unaffected', async () => {
     const page = await launch()
-    await reachCcOpenState(page, '185', '2.50', localDate(30))
+    await reachCcOpenState(page, '185', '2.50', e2eDate(30))
 
     const rollCcButton = page.getByTestId('roll-cc-btn')
     expect(await rollCcButton.isVisible()).toBe(true)

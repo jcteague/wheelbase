@@ -10,7 +10,7 @@ import { useClosePmccForm } from '../hooks/useClosePmccForm'
 import { useClosePmccPosition } from '../hooks/useClosePmccPosition'
 import { useLeapsSnapshot } from '../hooks/useLeapsSnapshot'
 import { useRollSheetSubmit } from '../hooks/useRollSheetSubmit'
-import { newYorkToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { fieldTargetFrom } from '../lib/ipc-field-errors'
 import { closePmccSuccess, type ClosePmccTimeline } from '../lib/pmcc-close-view'
 import {
@@ -82,7 +82,7 @@ export function ClosePmccSheet({
   timeline,
   previousShortRetiredOn,
   underlyingPrice,
-  today = newYorkToday(),
+  today = marketToday(),
   onClose
 }: ClosePmccSheetProps): React.JSX.Element {
   const [closed, setClosed] = useState<ClosePmccResponse | null>(null)

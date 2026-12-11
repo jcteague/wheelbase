@@ -7,6 +7,7 @@ import Decimal from 'decimal.js'
 import { compareAsc, parseISO } from 'date-fns'
 import type { CandidateStrike } from './candidate-chain'
 import { computeDte } from './dte'
+import { etDateOf } from './trading-calendar'
 import { toFiniteDecimal } from './finite-decimal'
 import { shortStrikeAboveLeaps } from './pmcc-rules'
 import {
@@ -316,7 +317,7 @@ type LegContext = {
   dte: number | null
   spread: StrikeMetrics['spread']
   earningsDate: string | null // the calendar's date when it found one
-  currentDate: Date
+  today: string // the market's Eastern day
 }
 
 /** A leg past `dte_window`: its DTE is a number. */
@@ -329,11 +330,11 @@ const EARNINGS_IN_WINDOW: PmccFilter<LegContext> = {
   code: 'earnings_in_window',
   // Judged on the short call alone: a print the short expires before is the next
   // cycle's decision, even though the LEAPS is held through it.
-  check: ({ role, earningsDate, quote, currentDate }, criteria) =>
+  check: ({ role, earningsDate, quote, today }, criteria) =>
     role === 'short' &&
     criteria.earningsHandling === 'exclude' &&
     earningsDate !== null &&
-    earningsWithinHolding(earningsDate, quote.expiration, currentDate)
+    earningsWithinHolding(earningsDate, quote.expiration, today)
       ? miss(`earnings ${earningsDate} falls on or before expiry`)
       : null
 }
@@ -551,23 +552,24 @@ function closestMissFirst(a: Rejection, b: Rejection): number {
 type Screening = {
   input: PmccTickerScreeningInput
   criteria: PmccScreeningCriteria
-  currentDate: Date
+  /** The market's Eastern day, read once per run. */
+  today: string
 }
 
 function legContext(
   role: PmccLegRole,
   quote: CandidateStrike,
-  { input, criteria, currentDate }: Screening
+  { input, criteria, today }: Screening
 ): LegContext {
   return {
     role,
     label: LEG_LABEL[role],
     band: legBand(role, criteria),
     quote,
-    dte: computeDte(quote.expiration, currentDate),
+    dte: computeDte(quote.expiration, today),
     spread: computeStrikeMetrics(quote).spread,
     earningsDate: input.earnings.status === 'found' ? input.earnings.date : null,
-    currentDate
+    today
   }
 }
 
@@ -590,7 +592,7 @@ function pairId(long: { contractId: string }, short: { contractId: string }): st
 
 function judgePair(
   pair: PairContext,
-  { input, criteria, currentDate }: Screening
+  { input, criteria, today }: Screening
 ): Verdict<PmccScoredCandidate> {
   const { long, short } = pair
   const screened = PAIR_STAGE(pair, criteria, 0)
@@ -610,7 +612,7 @@ function judgePair(
         input.earnings,
         criteria.earningsHandling,
         short.quote.expiration,
-        currentDate
+        today
       )
     })
   }
@@ -655,7 +657,7 @@ export function screenPmccTicker(
     }
   }
 
-  const screening: Screening = { input, criteria, currentDate }
+  const screening: Screening = { input, criteria, today: etDateOf(currentDate) }
   const longs = input.longCalls.map((quote) => judgeLeg('long', quote, screening))
   const shorts = input.shortCalls.map((quote) => judgeLeg('short', quote, screening))
   const pairs = survivorsOf(longs).flatMap((long) =>

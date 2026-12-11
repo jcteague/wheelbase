@@ -1526,3 +1526,27 @@ describe('evaluateAlerts — resolved thresholds (US-57/58 wiring)', () => {
     expect(listOpenAlerts(db).some((a) => a.ruleCode === 'PROFIT_TARGET')).toBe(false)
   })
 })
+
+describe('[US-128] evaluateAlerts — DTE counts from the Eastern day of now', () => {
+  it('fires EXPIRATION_IMMINENT at 5 DTE counted from New York’s day, not the host’s', async () => {
+    const db = makeTestDb()
+    // 00:30 on 2027-07-17 in New York (still the 16th in Chicago): a call expiring 2027-07-22
+    // is 5 DTE — inside the 5-DTE imminent window — where the host-day count reads 6.
+    seedEvaluablePosition(db, {
+      id: 'pos-aapl',
+      ticker: 'AAPL',
+      phase: 'CC_OPEN',
+      strike: '190.0000',
+      expiration: '2027-07-22'
+    })
+
+    await evaluateAlerts({
+      db,
+      now: new Date('2027-07-17T04:30:00.000Z'),
+      provider: inertProvider(),
+      fetchEarnings: inertEarnings()
+    })
+
+    expect(listOpenAlerts(db).map((alert) => alert.ruleCode)).toContain('EXPIRATION_IMMINENT')
+  })
+})

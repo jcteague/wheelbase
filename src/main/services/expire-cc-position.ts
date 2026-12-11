@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { ValidationError, expireCc } from '../core/lifecycle'
-import { localToday } from '../dates'
+import type { ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { ExpireCcPayload, ExpireCcPositionResult } from '../schemas'
 import { getPosition } from './get-position'
@@ -9,12 +9,12 @@ import { getPosition } from './get-position'
 export function expireCcPosition(
   db: Database.Database,
   positionId: string,
-  payload: ExpireCcPayload
+  payload: ExpireCcPayload,
+  { today }: ServiceToday
 ): ExpireCcPositionResult {
-  const today = localToday()
   const now = new Date().toISOString()
 
-  logger.debug({ positionId }, 'expire_cc_position_inputs')
+  logger.debug({ positionId, today }, 'expire_cc_position_inputs')
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {

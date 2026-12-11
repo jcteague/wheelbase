@@ -4,6 +4,7 @@
 
 import Database from 'better-sqlite3'
 import { expirePmccShort } from '../core/lifecycle'
+import type { ServiceClock } from '../dates'
 import { logger } from '../logger'
 import type { ExpirePmccShortPayload, ExpirePmccShortResult } from '../schemas'
 import { loadPmccRollContext, logPmccRollRejection } from './pmcc-roll-record'
@@ -11,14 +12,13 @@ import {
   recordPmccShortRetirement,
   retiredCycleFor,
   retiredCycleLogFields,
-  retireByExpiry,
-  type RetirePmccShortOptions
+  retireByExpiry
 } from './pmcc-short-retire-record'
 
 function recordExpiry(
   db: Database.Database,
   positionId: string,
-  { today, now = new Date().toISOString() }: RetirePmccShortOptions
+  { today, now = new Date().toISOString() }: ServiceClock
 ): ExpirePmccShortResult {
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   const { openShort } = expirePmccShort({
@@ -42,7 +42,7 @@ export function expirePmccShortPosition(
   db: Database.Database,
   positionId: string,
   payload: ExpirePmccShortPayload,
-  options: RetirePmccShortOptions
+  options: ServiceClock
 ): ExpirePmccShortResult {
   logger.debug({ positionId, payload, today: options.today }, 'pmcc_short_expire_payload')
   return logPmccRollRejection(positionId, 'pmcc_short_expire_rejected', () =>

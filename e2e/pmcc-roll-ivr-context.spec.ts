@@ -12,7 +12,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns'
 import type { ElectronApplication, Page } from 'playwright'
 import { CLOSED_SESSION, cleanupDb, getPage, launchElectron, tmpDb } from './assignment-helpers'
 import { runAlertEvaluation } from './alert-helpers'
-import { localDate, nyToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { buildEarningsFixtures, type EarningsFixture } from './earnings-fixtures'
 import { reachCcOpenState, selectDate } from './helpers'
 import {
@@ -229,12 +229,12 @@ const UP_OUT: RollDraft = {
   expiration: day(OFFSET.replacement),
   premium: '2.40',
   // The sheet's fill date must not precede the open short's; today never does.
-  fillDate: nyToday()
+  fillDate: E2E_TODAY
 }
 
 /** Calendar days from New York's today to `iso` — how the sheet and the card count DTE. */
 const daysUntil = (iso: string): number =>
-  differenceInCalendarDays(parseISO(iso), parseISO(nyToday()))
+  differenceInCalendarDays(parseISO(iso), parseISO(E2E_TODAY))
 
 async function confirmDisabled(page: Page): Promise<boolean> {
   return confirmButton(page).isDisabled()
@@ -627,7 +627,7 @@ describe('US-114 — IVR context inside the PMCC short-call roll sheet', () => {
     const { page } = await launch({
       ivSeries: { AAPL: seriesForRank(RANK.rich, { endingSessionsAgo: AGE.fresh }) }
     })
-    await reachCcOpenState(page, '185', '2.50', localDate(30))
+    await reachCcOpenState(page, '185', '2.50', e2eDate(30))
     const id = (await page.evaluate(() => location.hash)).split('/').at(-1) ?? ''
 
     // Positive control: the reading the PMCC sheet would show is there for this wheel too.

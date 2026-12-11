@@ -2,21 +2,24 @@
 // live from whatever is in the inputs, so the trader sees the consequence of an
 // override before submitting. The AC pins the capital figure ($18,000 for 180 × 100 × 1).
 import { render, screen } from '@testing-library/react'
-import { addDays, format } from 'date-fns'
-import { describe, expect, it } from 'vitest'
+import { addDays, format, parseISO } from 'date-fns'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NewWheelDerivedRow } from './NewWheelDerivedRow'
 
-/**
- * The **local** calendar date `days` from today.
- *
- * The basis has to match `computeDte`, which is `differenceInCalendarDays` over a
- * `parseISO`'d date-only string — and both of those resolve to *local* midnight, not UTC.
- * Deriving the fixture from the UTC day instead put the DTE off by one whenever the two
- * calendars disagree, so these yield assertions failed every evening west of UTC (and
- * every morning east of it) and passed the rest of the day.
- */
+// [US-128] The app clock is pinned to noon Eastern on TODAY, so DTE never depends on the run date.
+const TODAY = '2027-07-14'
+
+beforeEach(() => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+/** The calendar day `days` after TODAY. */
 function localDatePlusDays(days: number): string {
-  return format(addDays(new Date(), days), 'yyyy-MM-dd')
+  return format(addDays(parseISO(TODAY), days), 'yyyy-MM-dd')
 }
 
 const EXPIRATION_37_DTE = localDatePlusDays(37)

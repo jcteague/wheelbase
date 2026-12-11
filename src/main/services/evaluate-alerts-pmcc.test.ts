@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketDataError, type MarketDataProvider } from '../integrations/market-data-provider'
 import type { LegRecord } from '../schemas'
-import { makeSpyLogger, makeTestDb } from '../test-utils'
+import { makeSpyLogger, makeTestDb, TEST_TODAY } from '../test-utils'
 import { RULE_LEG, type RuleCode } from '../core/alerts'
 import { dismissAlert, listManagementQueue } from './alerts'
 import { closePmccPosition } from './close-pmcc-position'
@@ -292,14 +292,19 @@ describe('evaluateAlerts — PMCC short call is the evaluated leg (US-106)', () 
     await run({ db, price: '112.53' })
     const fired = openRule(db)
 
-    rollPmccShortCallPosition(db, PMCC_ID, {
-      positionId: PMCC_ID,
-      costToClosePerContract: 4.0,
-      newPremiumPerContract: 3.5,
-      newStrike: 115,
-      newExpiration: '2026-11-20',
-      fillDate: '2026-09-28'
-    })
+    rollPmccShortCallPosition(
+      db,
+      PMCC_ID,
+      {
+        positionId: PMCC_ID,
+        costToClosePerContract: 4.0,
+        newPremiumPerContract: 3.5,
+        newStrike: 115,
+        newExpiration: '2026-11-20',
+        fillDate: '2026-09-28'
+      },
+      { today: TEST_TODAY }
+    )
     await run({ db, now: LATER, price: '112.53' })
 
     const rows = rowsFor(db, PMCC_ID, RULE)
@@ -855,14 +860,19 @@ describe('evaluateAlerts — PMCC LEAPS roll window (US-107)', () => {
     await run({ db, now: valuedAt('2027-07-20') })
     const fired = openRow(db, LEAPS_RULE)
 
-    rollPmccLeapsPosition(db, PMCC_ID, {
-      positionId: PMCC_ID,
-      proceedsPerContract: 26,
-      replacementDebitPerContract: 23.5,
-      newStrike: 85,
-      newExpiration: '2028-01-21',
-      fillDate: '2027-07-20'
-    })
+    rollPmccLeapsPosition(
+      db,
+      PMCC_ID,
+      {
+        positionId: PMCC_ID,
+        proceedsPerContract: 26,
+        replacementDebitPerContract: 23.5,
+        newStrike: 85,
+        newExpiration: '2028-01-21',
+        fillDate: '2027-07-20'
+      },
+      { today: TEST_TODAY }
+    )
     await run({ db, now: valuedAt('2027-07-20') })
 
     expect(rowsFor(db, PMCC_ID, LEAPS_RULE)).toEqual([

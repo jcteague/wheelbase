@@ -10,6 +10,7 @@ import Database from 'better-sqlite3'
 import { assignPmccShort } from '../core/lifecycle'
 import { latestFillDate } from '../core/pmcc-rules'
 import type { PmccClosedPhase } from '../core/types'
+import type { ServiceClock } from '../dates'
 import { logger } from '../logger'
 import {
   PMCC_ASSIGNMENT_SETTLEMENT,
@@ -32,13 +33,6 @@ import {
   type AppendPmccSnapshotResult
 } from './pmcc-ledger'
 import { loadPmccRollContext, logPmccRollRejection } from './pmcc-roll-record'
-
-export interface AssignPmccShortPositionOptions {
-  /** The Eastern calendar day of the request: the default assignment date and the future bound. */
-  today: string
-  /** ISO timestamp stamped on the new rows; defaults to the system clock. */
-  now?: string
-}
 
 const CLOSE_POSITION_SQL = `UPDATE positions
    SET phase = ?, status = 'CLOSED', closed_date = ?, updated_at = ?
@@ -86,7 +80,7 @@ function recordAssignment(
   db: Database.Database,
   positionId: string,
   payload: AssignPmccShortPayload,
-  { today, now = new Date().toISOString() }: AssignPmccShortPositionOptions
+  { today, now = new Date().toISOString() }: ServiceClock
 ): AssignPmccShortPositionResult {
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   const { short, long } = openLegs
@@ -175,7 +169,7 @@ export function assignPmccShortPosition(
   db: Database.Database,
   positionId: string,
   payload: AssignPmccShortPayload,
-  options: AssignPmccShortPositionOptions
+  options: ServiceClock
 ): AssignPmccShortPositionResult {
   logger.debug({ positionId, payload, today: options.today }, 'pmcc_assignment_payload')
   return logPmccRollRejection(positionId, 'pmcc_assignment_rejected', () =>

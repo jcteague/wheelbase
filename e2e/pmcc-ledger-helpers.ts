@@ -3,7 +3,7 @@
 // the `Cost basis` drawer and the snapshot chain back. Fixture events mirror
 // `src/main/services/test-fixtures/pmcc-legs.ts` (data-model.md § 5) with run-day-relative dates.
 import type { Locator, Page } from 'playwright'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { openDetailFor } from './helpers'
 import { pmccFixture, type PmccLegFixture } from './pmcc-helpers'
 
@@ -27,7 +27,7 @@ export async function createXyzPmcc(
     short?: Partial<PmccLegFixture>
   } = {}
 ): Promise<string> {
-  const base = pmccFixture(localToday())
+  const base = pmccFixture(E2E_TODAY)
   const fixture = {
     ...base,
     long: { ...base.long, ...long },
@@ -68,54 +68,54 @@ const row = (fields: Omit<LegRow, 'contracts'>): LegRow => ({ contracts: 1, ...f
 
 export const EXPIRE_1 = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_SHORT_EXPIRED',
-  eventDate: localDate(32),
+  eventDate: e2eDate(32),
   legs: [
     row({
       legRole: 'SHORT_CALL_EXPIRED',
       action: 'EXPIRE',
       strike: '110.0000',
-      expiration: localDate(32),
+      expiration: e2eDate(32),
       premiumPerContract: '0.0000',
-      fillDate: localDate(32)
+      fillDate: e2eDate(32)
     })
   ]
 })
 
 export const SHORT_2 = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_SHORT_OPEN',
-  eventDate: localDate(35),
+  eventDate: e2eDate(35),
   legs: [
     row({
       legRole: 'SHORT_CALL_OPEN',
       action: 'SELL',
       strike: '108.0000',
-      expiration: localDate(67),
+      expiration: e2eDate(67),
       premiumPerContract: '1.8000',
-      fillDate: localDate(35)
+      fillDate: e2eDate(35)
     })
   ]
 })
 
 export const SHORT_ROLL = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_SHORT_ROLL',
-  eventDate: localDate(63),
+  eventDate: e2eDate(63),
   legs: [
     row({
       legRole: 'ROLL_FROM',
       action: 'BUY',
       strike: '108.0000',
-      expiration: localDate(67),
+      expiration: e2eDate(67),
       premiumPerContract: '3.0000',
-      fillDate: localDate(63),
+      fillDate: e2eDate(63),
       rollChainId: 'rc-1'
     }),
     row({
       legRole: 'ROLL_TO',
       action: 'SELL',
       strike: '112.0000',
-      expiration: localDate(95),
+      expiration: e2eDate(95),
       premiumPerContract: '2.4000',
-      fillDate: localDate(63),
+      fillDate: e2eDate(63),
       rollChainId: 'rc-1'
     })
   ]
@@ -124,39 +124,39 @@ export const SHORT_ROLL = (): PmccLegEvent => ({
 /** The $112 short from `SHORT_ROLL` expires worthless, leaving only the LEAPS open. */
 export const EXPIRE_2 = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_SHORT_EXPIRED',
-  eventDate: localDate(95),
+  eventDate: e2eDate(95),
   legs: [
     row({
       legRole: 'SHORT_CALL_EXPIRED',
       action: 'EXPIRE',
       strike: '112.0000',
-      expiration: localDate(95),
+      expiration: e2eDate(95),
       premiumPerContract: '0.0000',
-      fillDate: localDate(95)
+      fillDate: e2eDate(95)
     })
   ]
 })
 
 export const LEAPS_ROLL = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_LEAPS_ROLL',
-  eventDate: localDate(84),
+  eventDate: e2eDate(84),
   legs: [
     row({
       legRole: 'ROLL_FROM',
       action: 'SELL',
       strike: '80.0000',
-      expiration: localDate(368),
+      expiration: e2eDate(368),
       premiumPerContract: '26.0000',
-      fillDate: localDate(84),
+      fillDate: e2eDate(84),
       rollChainId: 'rc-2'
     }),
     row({
       legRole: 'ROLL_TO',
       action: 'BUY',
       strike: '85.0000',
-      expiration: localDate(494),
+      expiration: e2eDate(494),
       premiumPerContract: '23.5000',
-      fillDate: localDate(84),
+      fillDate: e2eDate(84),
       rollChainId: 'rc-2'
     })
   ]
@@ -165,15 +165,15 @@ export const LEAPS_ROLL = (): PmccLegEvent => ({
 /** Stands in for six further short-call cycles: one $19.70 credit takes the basis to −$0.40. */
 export const CYCLES = (): PmccLegEvent => ({
   triggerEvent: 'PMCC_SHORT_OPEN',
-  eventDate: localDate(100),
+  eventDate: e2eDate(100),
   legs: [
     row({
       legRole: 'SHORT_CALL_OPEN',
       action: 'SELL',
       strike: '118.0000',
-      expiration: localDate(120),
+      expiration: e2eDate(120),
       premiumPerContract: '19.7000',
-      fillDate: localDate(100)
+      fillDate: e2eDate(100)
     })
   ]
 })

@@ -175,7 +175,7 @@ function filterInput(overrides: Partial<FilterInput> = {}): FilterInput {
     underlyingPrice: null,
     ivRank: null,
     earnings: { status: 'none' },
-    currentDate: CURRENT_DATE,
+    today: '2026-08-06',
     ...overrides
   }
 }
@@ -387,7 +387,7 @@ describe('evaluateFilters — earnings', () => {
         {
           ...beforeExpiry,
           earnings: found('2026-07-31'),
-          currentDate: new Date(2026, 6, 15)
+          today: '2026-07-15'
         },
         criteria()
       )
@@ -964,5 +964,21 @@ describe('US-96 bench fixtures — the engine’s own output', () => {
     expect(result.excluded).toEqual([
       expect.objectContaining({ code: 'spread', reason: 'spread 14% exceeds 10%' })
     ])
+  })
+})
+
+describe('[US-128] screenTicker — DTE counts from the Eastern day of currentDate', () => {
+  it('counts from New York’s day at 00:30 ET, when Chicago is still on the 16th', () => {
+    // 2027-07-17T04:30Z is 00:30 on the 17th in New York; daysBetween('2027-07-17', '2027-08-20') = 34.
+    const result = screenTicker(
+      tickerInput({
+        strikes: [strike({ contractId: 'AAPL270820P00180000', expiration: '2027-08-20' })],
+        earnings: found('2027-12-01')
+      }),
+      criteria(),
+      new Date('2027-07-17T04:30:00.000Z')
+    )
+
+    expect(result.best?.dte).toBe(34)
   })
 })

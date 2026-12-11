@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { TEST_TODAY, isoDate, isoDateFrom, makeTestDb } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { closeCoveredCallPosition } from './close-covered-call-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
@@ -12,34 +12,45 @@ const CC_PREMIUM = 2.3
 const CSP_STRIKE = 180
 const CSP_PREMIUM = 3.5
 
-function makeCcOpenPosition(db: ReturnType<typeof makeTestDb>): {
+function makeCcOpenPosition(
+  db: ReturnType<typeof makeTestDb>,
+  today = isoDate(0)
+): {
   position: ReturnType<typeof openCoveredCallPosition>['position']
   ccExpiration: string
   ccOpenDate: string
 } {
-  const today = isoDate(0)
-  const ccExpiration = isoDate(60)
+  const ccExpiration = isoDateFrom(today, 60)
 
-  const created = createPosition(db, {
-    ticker: 'AAPL',
-    strike: CSP_STRIKE,
-    expiration: isoDate(90),
-    contracts: 1,
-    premiumPerContract: CSP_PREMIUM,
-    fillDate: today
-  })
+  const created = createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: CSP_STRIKE,
+      expiration: isoDateFrom(today, 90),
+      contracts: 1,
+      premiumPerContract: CSP_PREMIUM,
+      fillDate: today
+    },
+    { today }
+  )
   const assigned = assignCspPosition(db, created.position.id, {
     positionId: created.position.id,
     assignmentDate: today
   })
-  const ccOpened = openCoveredCallPosition(db, assigned.position.id, {
-    positionId: assigned.position.id,
-    strike: CC_STRIKE,
-    expiration: ccExpiration,
-    contracts: 1,
-    premiumPerContract: CC_PREMIUM,
-    fillDate: today
-  })
+  const ccOpened = openCoveredCallPosition(
+    db,
+    assigned.position.id,
+    {
+      positionId: assigned.position.id,
+      strike: CC_STRIKE,
+      expiration: ccExpiration,
+      contracts: 1,
+      premiumPerContract: CC_PREMIUM,
+      fillDate: today
+    },
+    { today }
+  )
   return { position: ccOpened.position, ccExpiration, ccOpenDate: today }
 }
 
@@ -49,11 +60,16 @@ describe('closeCoveredCallPosition', () => {
     const { position, ccOpenDate } = makeCcOpenPosition(db)
 
     // (2.30 - 1.10) × 1 × 100 = 120.00
-    const result = closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1,
-      fillDate: ccOpenDate
-    })
+    const result = closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('HOLDING_SHARES')
     expect(result.leg.legRole).toBe('CC_CLOSE')
@@ -65,11 +81,16 @@ describe('closeCoveredCallPosition', () => {
     const { position, ccOpenDate } = makeCcOpenPosition(db)
 
     // (2.30 - 3.50) × 1 × 100 = -120.00
-    const result = closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 3.5,
-      fillDate: ccOpenDate
-    })
+    const result = closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 3.5,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.ccLegPnl).toBe('-120.0000')
   })
@@ -78,11 +99,16 @@ describe('closeCoveredCallPosition', () => {
     const db = makeTestDb()
     const { position, ccOpenDate } = makeCcOpenPosition(db)
 
-    closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1,
-      fillDate: ccOpenDate
-    })
+    closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT * FROM legs WHERE position_id = ? AND leg_role = 'CC_CLOSE'`)
@@ -97,11 +123,16 @@ describe('closeCoveredCallPosition', () => {
     const db = makeTestDb()
     const { position, ccOpenDate } = makeCcOpenPosition(db)
 
-    closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1,
-      fillDate: ccOpenDate
-    })
+    closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT phase, status, closed_date FROM positions WHERE id = ?`)
@@ -121,11 +152,16 @@ describe('closeCoveredCallPosition', () => {
         .get(position.id) as Record<string, number>
     ).cnt
 
-    closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1,
-      fillDate: ccOpenDate
-    })
+    closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const countAfter = (
       db
@@ -141,10 +177,15 @@ describe('closeCoveredCallPosition', () => {
     const { position } = makeCcOpenPosition(db)
     const today = isoDate(0)
 
-    const result = closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1
-    })
+    const result = closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.leg.fillDate).toBe(today)
   })
@@ -153,11 +194,16 @@ describe('closeCoveredCallPosition', () => {
     const db = makeTestDb()
     const { position, ccOpenDate } = makeCcOpenPosition(db)
     // Use same date as open (boundary — valid, on or after open)
-    const result = closeCoveredCallPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.1,
-      fillDate: ccOpenDate
-    })
+    const result = closeCoveredCallPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.1,
+        fillDate: ccOpenDate
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.leg.fillDate).toBe(ccOpenDate)
   })
@@ -167,11 +213,16 @@ describe('closeCoveredCallPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      closeCoveredCallPosition(db, fakeId, {
-        positionId: fakeId,
-        closePricePerContract: 1.1,
-        fillDate: isoDate(0)
-      })
+      closeCoveredCallPosition(
+        db,
+        fakeId,
+        {
+          positionId: fakeId,
+          closePricePerContract: 1.1,
+          fillDate: isoDate(0)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('__root__')
@@ -182,25 +233,34 @@ describe('closeCoveredCallPosition', () => {
   it('throws ValidationError(invalid_phase) when position is in HOLDING_SHARES (no open CC)', () => {
     const db = makeTestDb()
     const today = isoDate(0)
-    const created = createPosition(db, {
-      ticker: 'AAPL',
-      strike: CSP_STRIKE,
-      expiration: isoDate(30),
-      contracts: 1,
-      premiumPerContract: CSP_PREMIUM,
-      fillDate: today
-    })
+    const created = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: CSP_STRIKE,
+        expiration: isoDate(30),
+        contracts: 1,
+        premiumPerContract: CSP_PREMIUM,
+        fillDate: today
+      },
+      { today: TEST_TODAY }
+    )
     const assigned = assignCspPosition(db, created.position.id, {
       positionId: created.position.id,
       assignmentDate: today
     })
 
     try {
-      closeCoveredCallPosition(db, assigned.position.id, {
-        positionId: assigned.position.id,
-        closePricePerContract: 1.1,
-        fillDate: today
-      })
+      closeCoveredCallPosition(
+        db,
+        assigned.position.id,
+        {
+          positionId: assigned.position.id,
+          closePricePerContract: 1.1,
+          fillDate: today
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('__phase__')
@@ -213,11 +273,16 @@ describe('closeCoveredCallPosition', () => {
     const { position, ccOpenDate } = makeCcOpenPosition(db)
 
     try {
-      closeCoveredCallPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 0,
-        fillDate: ccOpenDate
-      })
+      closeCoveredCallPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 0,
+          fillDate: ccOpenDate
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('closePricePerContract')
@@ -232,11 +297,16 @@ describe('closeCoveredCallPosition', () => {
     // Use a date 1 day before today (which is the CC open date)
     const yesterday = isoDate(-1)
     try {
-      closeCoveredCallPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.1,
-        fillDate: yesterday
-      })
+      closeCoveredCallPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.1,
+          fillDate: yesterday
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('fillDate')
@@ -253,11 +323,16 @@ describe('closeCoveredCallPosition', () => {
       .toISOString()
       .slice(0, 10)
     try {
-      closeCoveredCallPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.1,
-        fillDate: afterExpiry
-      })
+      closeCoveredCallPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.1,
+          fillDate: afterExpiry
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).field).toBe('fillDate')
@@ -287,7 +362,7 @@ describe('[US-126] closeCoveredCallPosition — after the covered call was rolle
   })
 
   function rolledCallPosition(db: ReturnType<typeof makeTestDb>): string {
-    const positionId = makeCcOpenPosition(db).position.id
+    const positionId = makeCcOpenPosition(db, '2027-03-01').position.id
     vi.setSystemTime(at(ROLL_DATE, 11))
     rollCcPosition(
       db,
@@ -311,11 +386,16 @@ describe('[US-126] closeCoveredCallPosition — after the covered call was rolle
     fillDate: string
   ): ReturnType<typeof closeCoveredCallPosition> {
     vi.setSystemTime(at(fillDate, 15))
-    return closeCoveredCallPosition(db, positionId, {
+    return closeCoveredCallPosition(
+      db,
       positionId,
-      closePricePerContract: 1,
-      fillDate
-    })
+      {
+        positionId,
+        closePricePerContract: 1,
+        fillDate
+      },
+      { today: fillDate }
+    )
   }
 
   it('buys back the rolled call: its strike and expiration go on the CC_CLOSE leg', () => {

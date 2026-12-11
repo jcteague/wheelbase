@@ -13,6 +13,7 @@ import { useCalendarView } from '../hooks/useCalendarView'
 import { useMarketStatusDisplay } from '../hooks/useMarketStatusDisplay'
 import { usePositions } from '../hooks/usePositions'
 import { useToday } from '../hooks/useToday'
+import { marketTodayDate } from '../lib/app-clock'
 import {
   buildAgendaWeeks,
   buildMonthGrid,
@@ -25,7 +26,7 @@ export const CALENDAR_PAGE_TITLE = 'Expiration Calendar'
 export function CalendarPage(): React.JSX.Element {
   const [, setLocation] = useLocation()
   const [view, setView] = useCalendarView()
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(new Date()))
+  const [viewMonth, setViewMonth] = useState(() => startOfMonth(marketTodayDate()))
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
 
   const { data: positions } = usePositions()
@@ -70,7 +71,7 @@ export function CalendarPage(): React.JSX.Element {
             label={format(viewMonth, 'MMMM yyyy')}
             onPrev={() => goToMonth(subMonths(viewMonth, 1))}
             onNext={() => goToMonth(addMonths(viewMonth, 1))}
-            onToday={() => goToMonth(startOfMonth(new Date()))}
+            onToday={() => goToMonth(startOfMonth(marketTodayDate()))}
           />
         ) : (
           <div className="text-[1.15rem] font-semibold text-wb-text-primary">

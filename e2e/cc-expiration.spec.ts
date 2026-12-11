@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { parseISO } from 'date-fns'
 import { _electron as electron } from 'playwright'
 import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
@@ -24,7 +25,7 @@ async function selectDate(page: Page, triggerSelector: string, iso: string): Pro
   for (let i = 0; i < 24; i++) {
     const heading = await page.textContent('.rdp-month_caption')
     if (heading?.includes(targetHeading)) break
-    const currentDate = heading ? new Date(`${heading} 1`) : new Date()
+    const currentDate = heading ? new Date(`${heading} 1`) : parseISO(E2E_TODAY)
     const targetDate = new Date(year, month - 1, 1)
     const next = targetDate > currentDate
     await page.click(
@@ -85,14 +86,14 @@ async function openDetailFor(page: Page, ticker: string): Promise<void> {
 async function reachCcOpenStateWithExpiredCc(
   page: Page
 ): Promise<{ today: string; ccExpiration: string }> {
-  const today = localToday()
+  const today = E2E_TODAY
 
   await openPosition(page, {
     ticker: 'AAPL',
     strike: '180',
     contracts: '1',
     premium: '3.50',
-    year: 2027,
+    year: 2028,
     month: 1,
     day: 17
   })
@@ -200,18 +201,16 @@ describe('US-9: Record CC expiring worthless', () => {
 
   it('rejects expiration attempt before the expiration date: "Record Expiration →" is NOT visible when DTE > 0', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
     // Use a future CC expiration — DTE > 0 → button should not appear
-    const futureExpiration = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10)
+    const futureExpiration = e2eDate(60)
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -243,14 +242,14 @@ describe('US-9: Record CC expiring worthless', () => {
 
   it('rejects CC expiration when position is not in CC_OPEN phase: button is NOT visible in HOLDING_SHARES', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
 
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })

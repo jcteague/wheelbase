@@ -15,13 +15,14 @@ const FAKE_NOW = '2027-08-13T16:00:00Z'
 let app: ElectronApplication | undefined
 let dbPath = ''
 
-/** Launches on a fresh DB with the clock pinned at `fakeNow` (`null` leaves the real clock). */
-export async function launchTimeline(fakeNow: string | null = FAKE_NOW): Promise<Page> {
+/** Launches on a fresh DB with the clock pinned at `fakeNow`. */
+export async function launchTimeline(fakeNow: string = FAKE_NOW): Promise<Page> {
   dbPath = tempDbPath('pmcc-timeline')
   // A closed session keeps the interval jobs (alert evaluation among them) from racing a test.
-  const env = buildLaunchEnv(dbPath, { marketStatus: CLOSED_SESSION })
-  if (fakeNow !== null) env.WHEELBASE_FAKE_NOW = fakeNow
-  app = await launchElectron(env)
+  app = await launchElectron({
+    ...buildLaunchEnv(dbPath, { marketStatus: CLOSED_SESSION }),
+    WHEELBASE_FAKE_NOW: fakeNow
+  })
   return getPage(app)
 }
 

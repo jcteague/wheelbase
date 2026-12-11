@@ -4,7 +4,7 @@
 import type Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deriveRunningBasis } from '../../renderer/src/lib/deriveRunningBasis'
-import { makeTestDb } from '../test-utils'
+import { makeTestDb, TEST_NOW } from '../test-utils'
 import { getPosition } from './get-position'
 import { listPositions } from './positions'
 import { recordCallAwayPosition } from './record-call-away-position'
@@ -98,7 +98,9 @@ describe('a wheel roll recorded a day late (§ 5.6)', () => {
     const db = makeTestDb()
     const positionId = recordRollADayLate(db)
 
-    expect(listPositions(db).find((item) => item.id === positionId)).toMatchObject({
+    expect(
+      listPositions(db, { now: TEST_NOW }).find((item) => item.id === positionId)
+    ).toMatchObject({
       effectiveCostBasis: '172.4000',
       premiumCollected: '760.0000'
     })

@@ -24,6 +24,7 @@ import type { PmccTimeline } from '../core/pmcc-timeline'
 import { readStoredLastEarnings, readStoredNextEarnings } from './earnings-dates'
 import { lookupOf, readIvRankLookup } from './iv-rank-lookup'
 import type { IvRunState } from './iv-run-state'
+import { etDateOf } from '../core/trading-calendar'
 import { readTradingCalendar } from './trading-calendar-store'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
@@ -313,7 +314,7 @@ function readIvContext(
     'position_ivr_joined'
   )
 
-  const nextEarnings = readStoredNextEarnings(db, [ticker], now).get(ticker) ?? null
+  const nextEarnings = readStoredNextEarnings(db, [ticker], etDateOf(now)).get(ticker) ?? null
   logger.debug({ positionId, ticker, nextEarnings }, 'position_next_earnings_store_read')
 
   return { ivr, nextEarnings }

@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { calculateCspExpiration } from '../core/costbasis'
 import { ValidationError, expireCsp } from '../core/lifecycle'
-import { localToday, makeSnapshotAt } from '../dates'
+import { makeSnapshotAt, type ServiceToday } from '../dates'
 import { logger } from '../logger'
 import type { ExpireCspPayload, ExpireCspPositionResult } from '../schemas'
 import { getPosition } from './get-position'
@@ -10,12 +10,12 @@ import { getPosition } from './get-position'
 export function expireCspPosition(
   db: Database.Database,
   positionId: string,
-  payload: ExpireCspPayload
+  payload: ExpireCspPayload,
+  { today }: ServiceToday
 ): ExpireCspPositionResult {
-  const today = localToday()
   const now = new Date().toISOString()
 
-  logger.debug({ positionId }, 'expire_csp_position_inputs')
+  logger.debug({ positionId, today }, 'expire_csp_position_inputs')
 
   const positionDetail = getPosition(db, positionId)
   if (!positionDetail) {

@@ -8,19 +8,13 @@ import { randomUUID } from 'node:crypto'
 import { settlePmccClose } from '../core/costbasis'
 import { closePmccLeaps } from '../core/lifecycle'
 import { pmccFillDateFloor } from '../core/pmcc-rules'
+import type { ServiceClock } from '../dates'
 import { logger } from '../logger'
 import type { ClosePmccPayload, ClosePmccPositionResult } from '../schemas'
 import { money4 } from '../../shared/decimal-text'
 import { insertLegRow } from './leg-rows'
 import { appendPmccSnapshot, type PmccLongLeg } from './pmcc-ledger'
 import { loadPmccRollContext, logPmccRollRejection } from './pmcc-roll-record'
-
-export interface ClosePmccPositionOptions {
-  /** The Eastern calendar day of the request: the default fill date and the future-date bound. */
-  today: string
-  /** ISO timestamp stamped on the new rows; defaults to the system clock. */
-  now?: string
-}
 
 const CLOSE_POSITION_SQL = `UPDATE positions
    SET phase = ?, status = 'CLOSED', closed_date = ?, updated_at = ?
@@ -96,7 +90,7 @@ function recordClose(
   db: Database.Database,
   positionId: string,
   payload: ClosePmccPayload,
-  { today, now = new Date().toISOString() }: ClosePmccPositionOptions
+  { today, now = new Date().toISOString() }: ServiceClock
 ): ClosePmccPositionResult {
   const { detail, openLegs } = loadPmccRollContext(db, positionId)
   // The sale's decided terms: what the engine checks is exactly what the leg row stores.
@@ -151,7 +145,7 @@ export function closePmccPosition(
   db: Database.Database,
   positionId: string,
   payload: ClosePmccPayload,
-  options: ClosePmccPositionOptions
+  options: ServiceClock
 ): ClosePmccPositionResult {
   logger.debug({ positionId, payload, today: options.today }, 'pmcc_close_payload')
   return logPmccRollRejection(positionId, 'pmcc_close_rejected', () =>

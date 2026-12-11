@@ -33,11 +33,11 @@ export const XYZ_ASSIGNED: Quotes = {
 /** DGL at $99.40 and no quote for its LEAPS. */
 export const DGL_LOSS: Quotes = { stocks: { DGL: flatStockQuote('99.40') }, options: {} }
 
-/** Launches on a fresh DB at `fakeNow` (`null` leaves the real clock) quoting `quotes`. */
+/** Launches on a fresh DB at `fakeNow` quoting `quotes`. */
 export const launchAssignment = ({
   fakeNow = AUG_24,
   quotes = XYZ_ASSIGNED
-}: { fakeNow?: string | null; quotes?: Quotes } = {}): Promise<CloseApp> =>
+}: { fakeNow?: string; quotes?: Quotes } = {}): Promise<CloseApp> =>
   launchClose({ fakeNow, quotes })
 
 /** Closes the app `launchAssignment` opened and deletes its DB — register with `afterEach`. */

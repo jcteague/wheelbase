@@ -60,6 +60,7 @@ vi.mock('./ipc/ivr', () => ({ registerIvrIpc: vi.fn() }))
 vi.mock('./ipc/settings', () => ({ registerSettingsHandlers: vi.fn() }))
 vi.mock('./ipc/watchlist', () => ({ registerWatchlistIpc: vi.fn() }))
 vi.mock('./ipc/screener', () => ({ registerScreenerIpc: vi.fn() }))
+vi.mock('./ipc/test-clock', () => ({ registerTestClockIpc: vi.fn() }))
 
 // [US-96] The bench reads the watchlist snapshot and the screener at one clock, so the
 // fake clock is stubbed here to prove both registrations receive it.
@@ -408,6 +409,25 @@ describe('main process bootstrap', () => {
     expect(vi.mocked(evaluateAlerts)).toHaveBeenCalledWith(
       expect.objectContaining({ now: new Date('2026-07-23T15:30:00Z') })
     )
+  })
+
+  // [US-128] The renderer's app clock reads that same fake clock through the test channel.
+  it('exposes the fake clock to the renderer through the test clock channel', async () => {
+    await triggerBootstrap()
+
+    const { registerTestClockIpc } = await import('./ipc/test-clock')
+    const [[clock]] = vi.mocked(registerTestClockIpc).mock.calls
+    expect(clock.now()).toEqual(new Date('2026-07-23T15:30:00Z'))
+  })
+
+  it('does not register the test clock channel without a fake clock', async () => {
+    const { createFakeClock } = await import('./integrations/fake-clock')
+    vi.mocked(createFakeClock).mockReturnValueOnce(undefined)
+
+    await triggerBootstrap()
+
+    const { registerTestClockIpc } = await import('./ipc/test-clock')
+    expect(vi.mocked(registerTestClockIpc)).not.toHaveBeenCalled()
   })
 
   it('alert-evaluation handler reads the current saved global defaults on every tick', async () => {

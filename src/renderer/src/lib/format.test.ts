@@ -16,6 +16,7 @@ import { fmtMoneyGrouped as sharedFmtMoneyGrouped } from '../../../shared/money-
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('fmtMoney', () => {
@@ -94,56 +95,46 @@ describe('pnlClass', () => {
   })
 })
 
+// [US-128] DTE counts civil days from the market's `today` (America/New_York), defaulting to the
+// app clock's — never the computer's zone or UTC.
 describe('computeDte', () => {
-  it('returns a positive integer for a future expiration date', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(Date.UTC(2026, 3, 7, 12, 0, 0)))
-
-    expect(computeDte('2026-04-17')).toBe(10)
+  it('counts civil days from an explicit today', () => {
+    expect(computeDte('2027-07-23', '2027-07-16')).toBe(7)
   })
 
-  it('returns a negative integer for a past expiration date', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(Date.UTC(2026, 3, 27, 12, 0, 0)))
+  it('is negative after expiration', () => {
+    expect(computeDte('2027-07-13', '2027-07-23')).toBe(-10)
+  })
 
-    expect(computeDte('2026-04-17')).toBe(-10)
+  it('defaults today to the app clock: 20:30 ET on the 16th, already the 17th in UTC', () => {
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+
+    expect(computeDte('2027-07-23')).toBe(7)
   })
 })
 
-// [US-68] The DTE the promoted new-wheel form shows. Counted in local calendar days
-// so it agrees with the screener row it was promoted from — the engine
-// (src/main/core/dte.ts) counts the same way.
+// [US-68] The DTE the promoted new-wheel form shows, for a date the trader may still be typing.
 describe('computeDteFromInput', () => {
-  it('counts the subsequent-short review from the explicit market day (US-102)', () => {
-    expect(computeDteFromInput('2026-11-20', new Date(2026, 8, 14))).toBe(67)
+  it('counts civil days from an explicit today', () => {
+    expect(computeDteFromInput('2027-07-23', '2027-07-16')).toBe(7)
   })
 
-  it('counts local calendar days to a future expiration', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 6, 15, 23, 30)) // 15 Jul, late local evening
+  it('defaults today to the app clock', () => {
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
 
-    expect(computeDteFromInput('2026-08-21')).toBe(37)
+    expect(computeDteFromInput('2027-07-23')).toBe(7)
   })
 
-  // The UTC arithmetic in `computeDte` rolls the day over at 17:00 in New York, so
-  // a candidate the screener scored at 37 DTE would read 36 on the promoted form.
-  it('does not roll the day over early for a timezone behind UTC', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 6, 15, 23, 30))
-
-    expect(computeDteFromInput('2026-07-16')).toBe(1)
-  })
-
-  it.each([undefined, '', '2026-8-21', '08/21/2026', 'next friday'])(
+  it.each([undefined, '', '2027-07', '2026-8-21', '08/21/2026', 'next friday'])(
     'has no DTE while the expiration is unusable (%s)',
     (expiration) => {
-      expect(computeDteFromInput(expiration)).toBeNull()
+      expect(computeDteFromInput(expiration, '2027-07-16')).toBeNull()
     }
   )
 
-  // The shape guard admits it; `parseISO` rejects it. Must be null, never NaN.
+  // The shape guard admits it; the calendar rejects it. Must be null, never NaN.
   it('has no DTE for a well-shaped but impossible date', () => {
-    expect(computeDteFromInput('2026-13-45')).toBeNull()
+    expect(computeDteFromInput('2026-13-45', '2027-07-16')).toBeNull()
   })
 })
 

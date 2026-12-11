@@ -1,7 +1,6 @@
 // [US-105] What the Roll LEAPS form renders, derived from its values: validity, the DTEs, the net,
 // the post-roll ledger, the below-short-strike shortfall, the roll label, the coverage change and
 // whether a field rejection leaves the LEAPS open. Pure, no React.
-import { parseISO } from 'date-fns'
 import type { PmccLegTerms } from '../../../main/core/lifecycle'
 import {
   LONG_NOT_AFTER_SHORT,
@@ -59,7 +58,7 @@ export function leapsRollView(
   // Judged from the values, not RHF's `isValid`: a failed save's `setError` would otherwise
   // disable the retry its own message invites.
   const valid = schema.safeParse(values).success
-  const dte = (date: string): number | null => computeDteFromInput(date, parseISO(today))
+  const dte = (date: string): number | null => computeDteFromInput(date, today)
   const replacementDte = dte(newExpiration)
   const net = pmccRollNet({ received: proceeds, paid: newDebit, contracts: leaps.contracts })
   const postRoll = net

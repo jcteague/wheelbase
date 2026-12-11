@@ -7,7 +7,7 @@
 // 2026-11-06) and every later leg event lands on its own earlier day, so the ledger replays in
 // fill-date order without depending on two rows' created-at stamps differing.
 import type { Page } from 'playwright'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { occSymbol, sqlite } from './pmcc-helpers'
 import { createXyzPmcc, recordEvents, type PmccLegEvent } from './pmcc-ledger-helpers'
 import {
@@ -46,11 +46,11 @@ export function greeks(delta: string): Record<string, string> {
 }
 
 export function leapsSymbol(legs: Pick<PmccCardLegs, 'leapsDte' | 'leapsStrike'>): string {
-  return occSymbol('XYZ', localDate(legs.leapsDte), 'C', legs.leapsStrike)
+  return occSymbol('XYZ', e2eDate(legs.leapsDte), 'C', legs.leapsStrike)
 }
 
 export function shortSymbol(legs: Pick<PmccCardLegs, 'shortDte' | 'shortStrike'>): string {
-  return occSymbol('XYZ', localDate(legs.shortDte), 'C', legs.shortStrike)
+  return occSymbol('XYZ', e2eDate(legs.shortDte), 'C', legs.shortStrike)
 }
 
 export interface PmccCardsOptions extends BackgroundOptions {
@@ -124,7 +124,7 @@ interface PmccHistory {
 /** Every expired short is a $110 call; it is closed before the card reads it. */
 const EXPIRED_STRIKE = '110.0000'
 
-const day = (offset: number): string => localDate(offset - OPENED_DAYS_AGO)
+const day = (offset: number): string => e2eDate(offset - OPENED_DAYS_AGO)
 
 function expireEvent(fillDate: string, contracts: number): PmccLegEvent {
   return {
@@ -135,7 +135,7 @@ function expireEvent(fillDate: string, contracts: number): PmccLegEvent {
         legRole: 'SHORT_CALL_EXPIRED',
         action: 'EXPIRE',
         strike: EXPIRED_STRIKE,
-        expiration: localDate(1),
+        expiration: e2eDate(1),
         premiumPerContract: '0.0000',
         fillDate,
         contracts
@@ -177,17 +177,17 @@ async function seedPmcc(page: Page, history: PmccHistory): Promise<string> {
     contracts,
     long: {
       strike: String(legs.leapsStrike),
-      expiration: localDate(legs.leapsDte),
+      expiration: e2eDate(legs.leapsDte),
       fill: '25.00',
       fillDate: day(0)
     },
-    short: { strike: EXPIRED_STRIKE, expiration: localDate(1), fill: entryCredit, fillDate: day(0) }
+    short: { strike: EXPIRED_STRIKE, expiration: e2eDate(1), fill: entryCredit, fillDate: day(0) }
   })
 
   const expiredCycle = (credit: string, i: number): PmccLegEvent[] => [
     sellEvent(day(28 * i + 1), {
       strike: EXPIRED_STRIKE,
-      expiration: localDate(1),
+      expiration: e2eDate(1),
       credit,
       contracts
     }),
@@ -195,9 +195,9 @@ async function seedPmcc(page: Page, history: PmccHistory): Promise<string> {
   ]
   const openShortEvents = openShort
     ? [
-        sellEvent(localDate(-7), {
+        sellEvent(e2eDate(-7), {
           strike: legs.shortStrike.toFixed(4),
-          expiration: localDate(legs.shortDte),
+          expiration: e2eDate(legs.shortDte),
           credit: openShort.fill,
           contracts: openShort.contracts
         })

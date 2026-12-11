@@ -4,19 +4,19 @@ import { ContextStrip } from './ContextStrip'
 import { MANAGEMENT_RULES } from '../../lib/verdict'
 import type { CockpitInput } from '../../lib/verdict'
 
-const TODAY = parseISO('2026-01-15')
+// [US-128] The app clock is pinned to noon Eastern on TODAY, so DTE never depends on the run date.
+const TODAY = '2027-07-14'
 
 function daysFromToday(n: number): string {
-  return format(addDays(TODAY, n), 'yyyy-MM-dd')
+  return format(addDays(parseISO(TODAY), n), 'yyyy-MM-dd')
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-01-15T12:00:00Z'))
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
 })
 
 afterEach(() => {
-  vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 const TIGHT_DTE = MANAGEMENT_RULES.tightDte - 2 // well inside tight window
@@ -47,6 +47,13 @@ function makeInput(overrides: Partial<CockpitInput> = {}): CockpitInput {
 }
 
 describe('ContextStrip', () => {
+  // [US-128] 20:30 ET on 2027-07-16 is already the 17th in UTC; the UTC count read 6.
+  it('counts DTE from the New York day of the app clock: 7d at 20:30 ET the evening before', () => {
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+    // theta=-0.05 → $5/d; yieldPct = (5 × 7) / 350 × 100 = 10
+    render(<ContextStrip input={makeInput({ expiration: '2027-07-23' })} />)
+    expect(screen.getByText('10% yield over 7d')).toBeInTheDocument()
+  })
   it('renders null when greeks are absent', () => {
     const { container } = render(<ContextStrip input={makeInput({ greeks: null })} />)
     expect(container.firstChild).toBeNull()

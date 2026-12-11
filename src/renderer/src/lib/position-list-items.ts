@@ -7,8 +7,12 @@ import { computeDte } from '../../../main/core/dte'
 import { sortPositionsByDte } from '../../../main/core/position-order'
 import { isOptionInstrument } from '../../../main/core/types'
 import type { CreatePositionResponse, PositionListItem, WheelListItem } from '../api/positions'
+import { marketToday } from './app-clock'
 
-export function toWheelListItem(res: CreatePositionResponse, now = new Date()): WheelListItem {
+export function toWheelListItem(
+  res: CreatePositionResponse,
+  today: string = marketToday()
+): WheelListItem {
   const { position, leg, costBasisSnapshot: snapshot } = res
   return {
     id: position.id,
@@ -22,7 +26,7 @@ export function toWheelListItem(res: CreatePositionResponse, now = new Date()): 
     pmcc: null,
     strike: leg.strike,
     expiration: leg.expiration,
-    dte: computeDte(leg.expiration, now),
+    dte: computeDte(leg.expiration, today),
     instrumentType: isOptionInstrument(leg.instrumentType) ? leg.instrumentType : null,
     contracts: leg.contracts,
     entryPremiumPerContract: leg.premiumPerContract,

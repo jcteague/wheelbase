@@ -3,7 +3,6 @@
 // below-effective-cost advisory, and the footer. Presentational: the sheet owns the form.
 // [US-114] The underlying's IV context sits between the open short and the replacement; it
 // reads the live replacement expiration and feeds nothing back into the form.
-import { parseISO } from 'date-fns'
 import { useFormContext, useWatch } from 'react-hook-form'
 import type { IvRankPair } from '../api/ivr'
 import type { LegDetail } from '../api/positions'
@@ -88,7 +87,7 @@ export function RollPmccShortCallForm({
     fillDate
   }).success
 
-  const dte = (date: string): number | null => computeDteFromInput(date, parseISO(today))
+  const dte = (date: string): number | null => computeDteFromInput(date, today)
   const shortDte = dte(openShort.expiration)
   const replacementDte = dte(newExpiration)
   const net = pmccRollNet({

@@ -11,14 +11,14 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
 
 // Future expiration — dynamic so tests don't rot (30 days out)
-const EXPIRATION_ISO = localDate(30)
+const EXPIRATION_ISO = e2eDate(30)
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 

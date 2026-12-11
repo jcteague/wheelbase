@@ -1,20 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { expireCspPosition } from './expire-csp-position'
 import { createPosition, closeCspPosition } from './positions'
 
 const EXPIRATION_OFFSET = 30
 
 function makeOpenPosition(db: ReturnType<typeof makeTestDb>): ReturnType<typeof createPosition> {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(EXPIRATION_OFFSET),
-    contracts: 1,
-    premiumPerContract: 2.5,
-    fillDate: isoDate(0)
-  })
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(EXPIRATION_OFFSET),
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: isoDate(0)
+    },
+    { today: TEST_TODAY }
+  )
 }
 
 describe('expireCspPosition', () => {
@@ -23,10 +27,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    const result = expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    const result = expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('WHEEL_COMPLETE')
     expect(result.position.status).toBe('CLOSED')
@@ -38,10 +47,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    const result = expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    const result = expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.leg.legRole).toBe('EXPIRE')
     expect(result.leg.action).toBe('EXPIRE')
@@ -55,16 +69,25 @@ describe('expireCspPosition', () => {
     const db = makeTestDb()
     // Use a past expiry so today passes the too_early check without an override
     const pastExpiry = isoDate(-1)
-    const { position } = createPosition(db, {
-      ticker: 'AAPL',
-      strike: 180,
-      expiration: pastExpiry,
-      contracts: 1,
-      premiumPerContract: 2.5,
-      fillDate: isoDate(-30)
-    })
+    const { position } = createPosition(
+      db,
+      {
+        ticker: 'AAPL',
+        strike: 180,
+        expiration: pastExpiry,
+        contracts: 1,
+        premiumPerContract: 2.5,
+        fillDate: isoDate(-30)
+      },
+      { today: TEST_TODAY }
+    )
 
-    const result = expireCspPosition(db, position.id, { positionId: position.id })
+    const result = expireCspPosition(
+      db,
+      position.id,
+      { positionId: position.id },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.closedDate).toBe(pastExpiry)
     expect(result.leg.fillDate).toBe(pastExpiry)
@@ -75,10 +98,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    const result = expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    const result = expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     // 1 contract at $2.50 = $250 total premium
     expect(result.costBasisSnapshot.finalPnl).toBe('250.0000')
@@ -90,10 +118,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT * FROM legs WHERE position_id = ? AND leg_role = 'EXPIRE'`)
@@ -108,10 +141,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(`SELECT phase, status, closed_date FROM positions WHERE id = ?`)
@@ -126,10 +164,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
     const expirationDate = isoDate(EXPIRATION_OFFSET)
 
-    expireCspPosition(db, position.id, {
-      positionId: position.id,
-      expirationDateOverride: expirationDate
-    })
+    expireCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        expirationDateOverride: expirationDate
+      },
+      { today: TEST_TODAY }
+    )
 
     const row = db
       .prepare(
@@ -144,7 +187,7 @@ describe('expireCspPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      expireCspPosition(db, fakeId, { positionId: fakeId })
+      expireCspPosition(db, fakeId, { positionId: fakeId }, { today: TEST_TODAY })
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).code).toBe('not_found')
@@ -156,17 +199,27 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     // Close the position first so it's no longer CSP_OPEN
-    closeCspPosition(db, position.id, {
-      positionId: position.id,
-      closePricePerContract: 1.0,
-      fillDate: isoDate(1)
-    })
+    closeCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        closePricePerContract: 1.0,
+        fillDate: isoDate(1)
+      },
+      { today: TEST_TODAY }
+    )
 
     try {
-      expireCspPosition(db, position.id, {
-        positionId: position.id,
-        expirationDateOverride: isoDate(EXPIRATION_OFFSET)
-      })
+      expireCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          expirationDateOverride: isoDate(EXPIRATION_OFFSET)
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).code).toBe('invalid_phase')
@@ -178,10 +231,15 @@ describe('expireCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     try {
-      expireCspPosition(db, position.id, {
-        positionId: position.id,
-        expirationDateOverride: isoDate(EXPIRATION_OFFSET - 1) // one day early
-      })
+      expireCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          expirationDateOverride: isoDate(EXPIRATION_OFFSET - 1) // one day early
+        },
+        { today: TEST_TODAY }
+      )
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
       expect((err as ValidationError).code).toBe('too_early')

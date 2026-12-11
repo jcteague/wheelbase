@@ -18,7 +18,7 @@ import {
   seedAndResolveAlert,
   setActiveLegExpiration
 } from './alert-helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 
 describe('US-52: expiration imminent alert', () => {
   let app: ElectronApplication
@@ -74,7 +74,7 @@ describe('US-52: expiration imminent alert', () => {
     expect(firstAlert).toBeDefined()
     expect(firstAlert?.summary).toBe('Expires in 5 days at $180.00 strike')
 
-    setActiveLegExpiration(dbPath, positionId, localDate(3))
+    setActiveLegExpiration(dbPath, positionId, e2eDate(3))
     await runAlertEvaluation(page)
 
     await goToPositionsList(page)

@@ -31,8 +31,8 @@ import {
   type ValuedPmccPnl
 } from './pmcc-card-display'
 
-const NOW = new Date(2026, 10, 6, 10, 0, 0)
-const OPEN: PmccCardDisplayOptions = { closed: false, now: NOW }
+const TODAY = '2026-11-06'
+const OPEN: PmccCardDisplayOptions = { closed: false, today: TODAY }
 
 const BG_SNAPSHOTS = {
   'xyz-leaps': XYZ_LEAPS_SNAPSHOT,
@@ -589,7 +589,7 @@ describe('derivePmccCardDisplay — signal inputs', () => {
     ])
     const display = openDisplay(item, BG_SNAPSHOTS, '104.20', {
       ...OPEN,
-      now: new Date(2026, 10, 16, 10, 0, 0)
+      today: '2026-11-16'
     })
     expect(display.signals.awareness).toEqual([
       {
@@ -608,7 +608,7 @@ describe('derivePmccCardDisplay — signal inputs', () => {
     ])
     const display = openDisplay(item, BG_SNAPSHOTS, '104.20', {
       ...OPEN,
-      now: new Date(2026, 10, 16, 10, 0, 0)
+      today: '2026-11-16'
     })
     expect(display.signals.awareness).toEqual([])
   })
@@ -1008,19 +1008,32 @@ describe('derivePmccCardDisplay — tier 2', () => {
     })
   })
 
-  describe('with the clock pinned instead of an injected now', () => {
+  // [US-128] Days since opening count civil days to the market's today.
+  it('counts days since opening in civil days to the given today', () => {
+    const item: PmccListItem = {
+      ...XYZ_BACKGROUND,
+      pmcc: { ...XYZ_BACKGROUND.pmcc, openedAt: '2027-07-01', entryDebit: null }
+    }
+    const display = openDisplay(item, BG_SNAPSHOTS, '104.20', {
+      closed: false,
+      today: '2027-07-16'
+    })
+    expect(cell(display, 'Entry net debit')?.note).toBe('opened 2027-07-01 · 15d ago')
+  })
+
+  describe('with the app clock pinned instead of an injected today', () => {
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] })
-      vi.setSystemTime(new Date(2026, 10, 7, 10, 0, 0))
+      // 20:30 ET on 2026-11-06 is already the 7th in UTC: New York's day still counts 203.
+      vi.stubGlobal('api', { testClockNow: () => '2026-11-07T01:30:00.000Z' })
     })
     afterEach(() => {
-      vi.useRealTimers()
+      vi.unstubAllGlobals()
     })
 
-    it('counts days since opening from the current date by default', () => {
+    it('counts days since opening from the market day of the app clock by default', () => {
       const display = openDisplay(XYZ_BACKGROUND, BG_SNAPSHOTS, '104.20', { closed: false })
       expect(cell(display, 'Entry net debit')?.note).toBe(
-        '$23.20 / share · opened 2026-04-17 · 204d ago'
+        '$23.20 / share · opened 2026-04-17 · 203d ago'
       )
     })
   })
@@ -1033,7 +1046,7 @@ describe('derivePmccCardDisplay — a closed PMCC', () => {
       item,
       pmccSnapshots(item, BG_SNAPSHOTS),
       xyzQuote('104.20'),
-      { closed: true, now: NOW }
+      { closed: true, today: TODAY }
     )
     expect(display).toEqual({
       kind: 'closed',
@@ -1137,7 +1150,7 @@ describe('derivePmccCardDisplay — a PMCC phase this card does not know', () =>
   it('renders closed, not neutral, once the position is closed', () => {
     const display = derivePmccCardDisplay(UNKNOWN, undefined, undefined, {
       closed: true,
-      now: NOW
+      today: TODAY
     })
     expect(display.kind).toBe('closed')
   })

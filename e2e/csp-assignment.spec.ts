@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { parseISO } from 'date-fns'
 import { _electron as electron } from 'playwright'
 import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
 const APP_CWD = path.join(__dirname, '..')
@@ -53,7 +54,7 @@ async function selectDate(page: Page, triggerSelector: string, iso: string): Pro
   for (let i = 0; i < 24; i++) {
     const heading = await page.textContent('.rdp-month_caption')
     if (heading?.includes(targetHeading)) break
-    const currentDate = heading ? new Date(`${heading} 1`) : new Date()
+    const currentDate = heading ? new Date(`${heading} 1`) : parseISO(E2E_TODAY)
     const targetDate = new Date(year, month - 1, 1)
     const next = targetDate > currentDate
     await page.click(
@@ -102,13 +103,13 @@ describe('US-6: CSP assignment flow', () => {
 
   it('records an assignment: position transitions to HOLDING_SHARES, 100 shares, correct cost basis, leg recorded', async () => {
     const page = await launchFreshApp()
-    const todayIso = localToday()
+    const todayIso = E2E_TODAY
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: new Date().getFullYear() + 1,
+      year: parseISO(E2E_TODAY).getFullYear() + 1,
       month: 1,
       day: 17
     })
@@ -131,7 +132,7 @@ describe('US-6: CSP assignment flow', () => {
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -155,13 +156,13 @@ describe('US-6: CSP assignment flow', () => {
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
     await openDetailFor(page, 'AAPL')
     await page.click('[data-testid="record-assignment-btn"]')
-    await selectDate(page, '#assignment-date', localDate(365))
+    await selectDate(page, '#assignment-date', e2eDate(365))
     await page.waitForSelector('text=This date is in the future — are you sure?')
     const isEnabled = await page.locator('button:has-text("Confirm Assignment")').isEnabled()
     expect(isEnabled).toBe(true)
@@ -174,7 +175,7 @@ describe('US-6: CSP assignment flow', () => {
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -192,26 +193,26 @@ describe('US-6: CSP assignment flow', () => {
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
     await openDetailFor(page, 'AAPL')
     await page.click('[data-testid="record-assignment-btn"]')
-    await selectDate(page, '#assignment-date', localDate(-365))
+    await selectDate(page, '#assignment-date', e2eDate(-365))
     await page.click('button:has-text("Confirm Assignment")')
     await page.waitForSelector('text=Assignment date cannot be before the CSP open date')
   })
 
   it('success state shows strategic nudge and Open Covered Call CTA', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
@@ -225,13 +226,13 @@ describe('US-6: CSP assignment flow', () => {
 
   it('Record Assignment button is not visible when position is in HOLDING_SHARES phase', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
     await openPosition(page, {
       ticker: 'AAPL',
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })

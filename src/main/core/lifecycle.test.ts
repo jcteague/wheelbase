@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localDate } from '../dates'
+import { addDays, format, parseISO } from 'date-fns'
 import * as lifecycle from './lifecycle'
 import {
   ValidationError,
@@ -44,8 +44,9 @@ import type {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** A day `offsetDays` from the pinned 2027-07-14 (US-128: never the real clock). */
 function isoDate(offsetDays: number): string {
-  return localDate(offsetDays)
+  return format(addDays(parseISO('2027-07-14'), offsetDays), 'yyyy-MM-dd')
 }
 
 const TODAY = isoDate(0)

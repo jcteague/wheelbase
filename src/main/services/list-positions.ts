@@ -4,6 +4,8 @@
 import Database from 'better-sqlite3'
 import { money4 } from '../../shared/decimal-text'
 import { computeDte } from '../core/dte'
+import { etDateOf } from '../core/trading-calendar'
+import type { ServiceToday } from '../dates'
 import { sortPositionsByDte } from '../core/position-order'
 import { isOptionInstrument } from '../core/types'
 import type { InstrumentType, StrategyPhase, WheelStatus } from '../core/types'
@@ -82,7 +84,11 @@ function toListItemBase(row: PositionRow, nextEarnings: string | null): Position
   }
 }
 
-function toWheelItem(row: WheelPositionRow, nextEarnings: string | null): WheelListItem {
+function toWheelItem(
+  row: WheelPositionRow,
+  nextEarnings: string | null,
+  today: string
+): WheelListItem {
   return {
     ...toListItemBase(row, nextEarnings),
     strategyType: 'WHEEL',
@@ -90,7 +96,7 @@ function toWheelItem(row: WheelPositionRow, nextEarnings: string | null): WheelL
     pmcc: null,
     strike: row.strike ? money4(row.strike) : null,
     expiration: row.expiration ?? null,
-    dte: computeDte(row.expiration ?? null),
+    dte: computeDte(row.expiration ?? null, today),
     instrumentType: isOptionInstrument(row.instrument_type) ? row.instrument_type : null,
     contracts: row.contracts ?? null,
     entryPremiumPerContract: row.premium_per_contract ? money4(row.premium_per_contract) : null
@@ -120,23 +126,28 @@ function toPmccItem(
 // listPositions
 // ---------------------------------------------------------------------------
 
-/** The list rows for `rows`, unordered; a PMCC whose summary is incomplete is omitted. */
-function toListItems(db: Database.Database, rows: PositionRow[], now: Date): PositionListItem[] {
+/** The list rows for `rows`, unordered, with DTE counted from the market day `today`; a PMCC
+ *  whose summary is incomplete is omitted. */
+function toListItems(
+  db: Database.Database,
+  rows: PositionRow[],
+  today: string
+): PositionListItem[] {
   const pmccSummaries = readPmccSummaries(
     db,
     rows.filter((row): row is PmccPositionRow => row.strategy_type === 'PMCC'),
-    now
+    today
   )
   const earnings = readStoredNextEarnings(
     db,
     rows.map((row) => row.ticker),
-    now
+    today
   )
   logger.debug({ count: earnings.size }, 'list_positions_earnings_joined')
 
   return rows.flatMap((row): PositionListItem[] => {
     const nextEarnings = earnings.get(row.ticker) ?? null
-    if (row.strategy_type !== 'PMCC') return [toWheelItem(row, nextEarnings)]
+    if (row.strategy_type !== 'PMCC') return [toWheelItem(row, nextEarnings, today)]
     const summary = pmccSummaries.get(row.id)
     if (summary) return [toPmccItem(row, summary, nextEarnings)]
     logger.warn({ positionId: row.id }, 'pmcc_list_summary_incomplete')
@@ -144,23 +155,29 @@ function toListItems(db: Database.Database, rows: PositionRow[], now: Date): Pos
   })
 }
 
-export function listPositions(db: Database.Database): PositionListItem[] {
-  logger.debug('list_positions_query_start')
+/** Every position as a list row; DTE counts from the Eastern day of `now` (the injected clock). */
+export function listPositions(db: Database.Database, { now }: { now: Date }): PositionListItem[] {
+  const today = etDateOf(now)
+  logger.debug({ today }, 'list_positions_query_start')
 
   const rows = db.prepare<[], PositionRow>(LIST_QUERY).all()
 
   logger.debug({ count: rows.length }, 'list_positions_query_complete')
 
-  const ordered = sortPositionsByDte(toListItems(db, rows, new Date()))
+  const ordered = sortPositionsByDte(toListItems(db, rows, today))
 
   logger.info({ count: ordered.length }, 'positions_listed')
   return ordered
 }
 
 /** The PMCC row `listPositions` returns for one position; null for a wheel, or when the list omits or lacks it. */
-export function readPmccListItem(db: Database.Database, positionId: string): PmccListItem | null {
+export function readPmccListItem(
+  db: Database.Database,
+  positionId: string,
+  { today }: ServiceToday
+): PmccListItem | null {
   const rows = db.prepare<[string], PositionRow>(`${LIST_QUERY} WHERE p.id = ?`).all(positionId)
-  const [item = null] = toListItems(db, rows, new Date())
+  const [item = null] = toListItems(db, rows, today)
   const pmcc = item?.strategyType === 'PMCC' ? item : null
   logger.debug({ positionId, found: pmcc !== null }, 'pmcc_list_item_read')
   return pmcc

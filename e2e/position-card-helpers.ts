@@ -1,8 +1,8 @@
 // [US-18] Helpers for the position-card e2e spec: launch with the story's Background quotes and
 // option snapshots, seed its four wheels, and read a card's regions back as plain strings.
 //
-// Dates are run-day relative (the app reads the real clock), so expirations are built from the
-// scenario's DTE. Two Background figures cannot be seeded as written: MSFT's 280.00 premium
+// Dates are E2E_TODAY relative (the app runs on the pinned E2E_NOW), so expirations are built
+// from the scenario's DTE. Two Background figures cannot be seeded as written: MSFT's 280.00 premium
 // with a 402.40 basis would need a free CSP, so MSFT is seeded from a $410 put at 4.80. Its
 // basis matches the AC's 402.40 but its premium is 760.00, which S9 asserts as the footer's
 // unchanged "Premium collected" when the MSFT snapshot is unavailable.
@@ -23,7 +23,7 @@ import {
   seedHoldingSharesPosition,
   seedWheelCompletePosition
 } from './calendar-helpers'
-import { localDate } from './dates'
+import { e2eDate } from './dates'
 import { buildEarningsFixtures, type EarningsFixture } from './earnings-fixtures'
 import { reloadPositionsList } from './helpers'
 import { flatStockQuote, optionSnapshot } from './market-data-fixtures'
@@ -89,7 +89,7 @@ export async function launchBackground(
     activities
   }: BackgroundOptions = {}
 ): Promise<CardsHarness> {
-  const msftExpiration = localDate(msftDte)
+  const msftExpiration = e2eDate(msftDte)
   const aaplExpiration = AAPL_PUT_180.expiration
   const optionQuotes: Record<string, OptionQuote> = {
     ...extraSnapshots,
@@ -112,7 +112,7 @@ export async function launchBackground(
     )
   )
   if (earnings) {
-    env.WHEELBASE_MOCK_EARNINGS = JSON.stringify(buildEarningsFixtures(earnings, localDate))
+    env.WHEELBASE_MOCK_EARNINGS = JSON.stringify(buildEarningsFixtures(earnings, e2eDate))
   }
   const app = await launchElectron(env)
   const page = await getPage(app)
@@ -135,7 +135,7 @@ export async function launchBackground(
     cspPremium: 6.4,
     ccStrike: 260,
     ccPremium: 6,
-    ccExpiration: localDate(30)
+    ccExpiration: e2eDate(30)
   })
 
   return {

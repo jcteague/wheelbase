@@ -121,7 +121,12 @@ const api = {
     invoke('_test:iv30-corrupt', payload),
   testTableExists: (name: string) => invoke('_test:table-exists', name),
   testTradingSessionCount: () => invoke('_test:trading-session-count'),
-  testMarketCalendarFetchCount: () => invoke('_test:market-calendar-fetch-count')
+  testMarketCalendarFetchCount: () => invoke('_test:market-calendar-fetch-count'),
+  // [US-128] The main process's fake clock, read synchronously by the renderer's app clock.
+  // Exposed only when WHEELBASE_FAKE_NOW pinned it, so production never has the member.
+  ...(process.env.WHEELBASE_FAKE_NOW !== undefined
+    ? { testClockNow: (): string => ipcRenderer.sendSync('_test:clock-now') as string }
+    : {})
 }
 
 if (process.contextIsolated) {

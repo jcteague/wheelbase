@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Page } from 'playwright'
 import { AAPL_PUT_180, cleanupDb, makeOpasn, runDetectionNow, seedCsp } from './assignment-helpers'
 import { cspAtDte, dismissAlertViaQueue } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { reloadPositionsList } from './helpers'
 import { createXyzPmcc } from './pmcc-ledger-helpers'
 import {
@@ -395,7 +395,7 @@ describe('US-18: position cards', () => {
   })
 
   it('S18: a pending assignment keeps its indicator on the card', async () => {
-    const opasn = makeOpasn(AAPL_PUT_180, { transactionTime: `${localToday()}T08:00:00Z` })
+    const opasn = makeOpasn(AAPL_PUT_180, { transactionTime: `${E2E_TODAY}T08:00:00Z` })
     const { page, ids } = await start('s18', { activities: [opasn] })
     await runDetectionNow(page)
     await viewDashboard(page)
@@ -441,8 +441,8 @@ describe('US-18: position cards', () => {
       msftCall: MSFT_AT_TARGET,
       prices: { XYZ: '117.00' }
     })
-    const leapsExpiration = localDate(161)
-    const shortExpiration = localDate(7)
+    const leapsExpiration = e2eDate(161)
+    const shortExpiration = e2eDate(7)
     await createXyzPmcc(page, {
       long: { expiration: leapsExpiration },
       short: { strike: '118.00', expiration: shortExpiration }

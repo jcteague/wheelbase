@@ -7,7 +7,7 @@
 // story's literal.
 import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
-import { localToday } from './dates'
+import { E2E_NOW, E2E_TODAY } from './dates'
 import { reachCcOpenState } from './helpers'
 import {
   ASSIGNMENT_DATE_INPUT,
@@ -590,10 +590,10 @@ describe('US-111 — Record a PMCC short call assignment', () => {
   })
 
   it('The wheel is unchanged', async () => {
-    // The wheel's services take today from the wall clock, not WHEELBASE_FAKE_NOW, so this test
-    // follows call-away.spec.ts: the covered call expires today and is called away at $182.
-    const { page, dbPath } = await launchAssignment({ fakeNow: null })
-    await reachCcOpenState(page, '182', '2.30', localToday())
+    // On the suite's default clock (E2E_NOW), following call-away.spec.ts: the covered call
+    // expires today and is called away at $182.
+    const { page, dbPath } = await launchAssignment({ fakeNow: E2E_NOW })
+    await reachCcOpenState(page, '182', '2.30', E2E_TODAY)
     const [wheel] = await page.evaluate(() => window.api.listPositions())
 
     // `Record Call-Away →` is the positive control for every PMCC-only absence below.

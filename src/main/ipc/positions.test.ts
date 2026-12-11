@@ -74,6 +74,11 @@ vi.mock('../services/save-position-alert-overrides', () => ({
 
 const POSITION_ID = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 
+// [US-128] 00:30 on 2027-07-17 in New York — still the 16th in Chicago. Every action is handed
+// the Eastern day of the injected clock, and the list counts DTE from the same clock.
+const LATE_NIGHT_ET = (): Date => new Date('2027-07-17T04:30:00.000Z')
+const LATE_NIGHT_TODAY = { today: '2027-07-17' }
+
 function getRegisteredHandler(
   calls: Array<[string, (...args: unknown[]) => unknown]>,
   channel: string
@@ -151,7 +156,7 @@ describe('registerPositionsHandlers', () => {
       }
     })
 
-    registerPositionsHandlers(db)
+    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -163,10 +168,15 @@ describe('registerPositionsHandlers', () => {
       assignmentDate: '2026-01-17'
     })
 
-    expect(assignCspPosition).toHaveBeenCalledWith(db, '11111111-1111-4111-8111-111111111111', {
-      positionId: '11111111-1111-4111-8111-111111111111',
-      assignmentDate: '2026-01-17'
-    })
+    expect(assignCspPosition).toHaveBeenCalledWith(
+      db,
+      '11111111-1111-4111-8111-111111111111',
+      {
+        positionId: '11111111-1111-4111-8111-111111111111',
+        assignmentDate: '2026-01-17'
+      },
+      LATE_NIGHT_TODAY
+    )
     expect(result).toMatchObject({
       ok: true,
       position: { phase: 'HOLDING_SHARES' }
@@ -604,7 +614,7 @@ describe('registerPositionsHandlers', () => {
       sharesHeld: 100
     })
 
-    registerPositionsHandlers(db)
+    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -615,9 +625,14 @@ describe('registerPositionsHandlers', () => {
       positionId: '11111111-1111-4111-8111-111111111111'
     })
 
-    expect(expireCcPosition).toHaveBeenCalledWith(db, '11111111-1111-4111-8111-111111111111', {
-      positionId: '11111111-1111-4111-8111-111111111111'
-    })
+    expect(expireCcPosition).toHaveBeenCalledWith(
+      db,
+      '11111111-1111-4111-8111-111111111111',
+      {
+        positionId: '11111111-1111-4111-8111-111111111111'
+      },
+      LATE_NIGHT_TODAY
+    )
     expect(result).toMatchObject({
       ok: true,
       position: { phase: 'HOLDING_SHARES' },
@@ -726,7 +741,7 @@ describe('registerPositionsHandlers', () => {
       }
     })
 
-    registerPositionsHandlers(db)
+    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -740,12 +755,17 @@ describe('registerPositionsHandlers', () => {
       newExpiration: '2026-05-16'
     })
 
-    expect(rollCspPosition).toHaveBeenCalledWith(db, '11111111-1111-4111-8111-111111111111', {
-      positionId: '11111111-1111-4111-8111-111111111111',
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: '2026-05-16'
-    })
+    expect(rollCspPosition).toHaveBeenCalledWith(
+      db,
+      '11111111-1111-4111-8111-111111111111',
+      {
+        positionId: '11111111-1111-4111-8111-111111111111',
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: '2026-05-16'
+      },
+      LATE_NIGHT_TODAY
+    )
     expect(result).toMatchObject({
       ok: true,
       position: { phase: 'CSP_OPEN' },
@@ -1070,7 +1090,7 @@ describe('registerPositionsHandlers', () => {
 
     createPosition.mockReturnValue({ position: { id: 'p1', ticker: 'TSLA' } })
 
-    registerPositionsHandlers(db, { ivrOnDemand })
+    registerPositionsHandlers(db, { ivrOnDemand, getCurrentDate: LATE_NIGHT_ET })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -1078,7 +1098,12 @@ describe('registerPositionsHandlers', () => {
     )
     await handler?.(null, { ticker: 'TSLA' })
 
-    expect(createPosition).toHaveBeenCalledWith(db, { ticker: 'TSLA' }, ivrOnDemand)
+    expect(createPosition).toHaveBeenCalledWith(
+      db,
+      { ticker: 'TSLA' },
+      LATE_NIGHT_TODAY,
+      ivrOnDemand
+    )
   })
 
   it('positions:list returns the service result unwrapped', async () => {
@@ -1088,7 +1113,7 @@ describe('registerPositionsHandlers', () => {
     const rows = [{ id: 'p1', ticker: 'AAPL' }]
     listPositions.mockReturnValue(rows)
 
-    registerPositionsHandlers(db)
+    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -1096,7 +1121,7 @@ describe('registerPositionsHandlers', () => {
     )
 
     expect(await handler?.()).toBe(rows)
-    expect(listPositions).toHaveBeenCalledWith(db)
+    expect(listPositions).toHaveBeenCalledWith(db, { now: LATE_NIGHT_ET() })
   })
 
   it('positions:get returns ok:true with the position when it exists', async () => {
@@ -1385,10 +1410,18 @@ describe('registerPositionsHandlers', () => {
       }
       createPmccPosition.mockReturnValue(result)
 
-      const handler = await registerAndGetHandler(db, { ivrOnDemand })
+      const handler = await registerAndGetHandler(db, {
+        ivrOnDemand,
+        getCurrentDate: LATE_NIGHT_ET
+      })
 
       expect(await handler?.(null, validPayload)).toEqual({ ok: true, ...result })
-      expect(createPmccPosition).toHaveBeenCalledWith(db, validPayload, ivrOnDemand)
+      expect(createPmccPosition).toHaveBeenCalledWith(
+        db,
+        validPayload,
+        LATE_NIGHT_TODAY,
+        ivrOnDemand
+      )
     })
 
     it('returns the LEAPS fill-price error at long.fillPrice without calling the service', async () => {
@@ -1462,7 +1495,9 @@ describe('registerPositionsHandlers', () => {
     }
 
     const registerAndGetHandler = (db: never): Promise<IpcHandler | undefined> =>
-      registerAndGetChannelHandler('positions:roll-pmcc-short', db)
+      registerAndGetChannelHandler('positions:roll-pmcc-short', db, {
+        getCurrentDate: LATE_NIGHT_ET
+      })
 
     it('registers a positions:roll-pmcc-short handler', async () => {
       const { ipcMain } = await import('electron')
@@ -1490,7 +1525,12 @@ describe('registerPositionsHandlers', () => {
       const handler = await registerAndGetHandler(db)
 
       expect(await handler?.(null, validPayload)).toEqual({ ok: true, ...result })
-      expect(rollPmccShortCallPosition).toHaveBeenCalledWith(db, positionId, validPayload)
+      expect(rollPmccShortCallPosition).toHaveBeenCalledWith(
+        db,
+        positionId,
+        validPayload,
+        LATE_NIGHT_TODAY
+      )
     })
 
     it('rejects costToClosePerContract: 0 at that field without calling the service', async () => {
@@ -1557,7 +1597,9 @@ describe('registerPositionsHandlers', () => {
     }
 
     const registerAndGetHandler = (db: never): Promise<IpcHandler | undefined> =>
-      registerAndGetChannelHandler('positions:roll-pmcc-leaps', db)
+      registerAndGetChannelHandler('positions:roll-pmcc-leaps', db, {
+        getCurrentDate: LATE_NIGHT_ET
+      })
 
     it('registers a positions:roll-pmcc-leaps handler', async () => {
       const { ipcMain } = await import('electron')
@@ -1585,7 +1627,12 @@ describe('registerPositionsHandlers', () => {
       const handler = await registerAndGetHandler(db)
 
       expect(await handler?.(null, validPayload)).toEqual({ ok: true, ...result })
-      expect(rollPmccLeapsPosition).toHaveBeenCalledWith(db, positionId, validPayload)
+      expect(rollPmccLeapsPosition).toHaveBeenCalledWith(
+        db,
+        positionId,
+        validPayload,
+        LATE_NIGHT_TODAY
+      )
     })
 
     it('rejects proceedsPerContract: 0 at that field without calling the service', async () => {

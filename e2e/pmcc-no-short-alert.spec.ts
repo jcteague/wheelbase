@@ -19,7 +19,7 @@ import {
   runAlertEvaluation,
   type AlertRow
 } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { disposeHarness, launch, queueRowWith, seedMsftCoveredCall } from './pmcc-alert-helpers'
 import { leapsBlock, legDte, xyzCard } from './pmcc-card-readers'
 import { recordEvent } from './pmcc-ledger-helpers'
@@ -47,14 +47,14 @@ const ABC_SPEC: PmccSpec = { ticker: 'ABC', leapsStrike: 40, shortStrike: 60, sh
 /** Opens a 1-contract PMCC: the LEAPS 287 days out and a short call `shortDte` days out. */
 async function createPmcc(page: Page, spec: PmccSpec): Promise<string> {
   const leg = { underlying: spec.ticker, instrumentType: 'CALL' as const, deliverableShares: 100 }
-  const today = localToday()
+  const today = E2E_TODAY
   const result = await page.evaluate((payload) => window.api.createPmccPosition(payload), {
     strategy: 'PMCC' as const,
     ticker: spec.ticker,
     long: {
       ...leg,
       strike: spec.leapsStrike,
-      expiration: localDate(LEAPS_DTE),
+      expiration: e2eDate(LEAPS_DTE),
       contracts: 1,
       fillPrice: 25,
       fillDate: today,
@@ -63,7 +63,7 @@ async function createPmcc(page: Page, spec: PmccSpec): Promise<string> {
     short: {
       ...leg,
       strike: spec.shortStrike,
-      expiration: localDate(spec.shortDte),
+      expiration: e2eDate(spec.shortDte),
       contracts: 1,
       fillPrice: 2,
       fillDate: today,
@@ -83,7 +83,7 @@ async function expireShort(
 ): Promise<void> {
   const expired = await recordEvent(page, positionId, {
     triggerEvent: 'PMCC_SHORT_EXPIRED',
-    eventDate: localToday(),
+    eventDate: E2E_TODAY,
     legs: [
       {
         legRole: 'SHORT_CALL_EXPIRED',
@@ -91,7 +91,7 @@ async function expireShort(
         strike: `${strike}.0000`,
         expiration,
         premiumPerContract: '0.0000',
-        fillDate: localToday(),
+        fillDate: E2E_TODAY,
         contracts: 1
       }
     ]
@@ -102,7 +102,7 @@ async function expireShort(
 /** A PMCC whose only open leg is its LEAPS: opened with a short, then that short expired. */
 async function createNoShortPmcc(page: Page, spec: PmccSpec = XYZ_SPEC): Promise<string> {
   const positionId = await createPmcc(page, spec)
-  await expireShort(page, positionId, spec.shortStrike, localDate(spec.shortDte))
+  await expireShort(page, positionId, spec.shortStrike, e2eDate(spec.shortDte))
   return positionId
 }
 
@@ -113,10 +113,10 @@ async function sellShort(page: Page, positionId: string): Promise<void> {
   const sold = await page.evaluate((payload) => window.api.sellPmccShort(payload), {
     positionId,
     strike: NEXT_SHORT.strike,
-    expiration: localDate(NEXT_SHORT.dte),
+    expiration: e2eDate(NEXT_SHORT.dte),
     contracts: 1,
     fillPrice: 2.1,
-    fillDate: localToday(),
+    fillDate: E2E_TODAY,
     fees: 0
   })
   if (!sold.ok) throw new Error(`sellPmccShort failed: ${JSON.stringify(sold)}`)
@@ -127,7 +127,7 @@ async function seedAaplHoldingShares(page: Page): Promise<string> {
   const positionId = await seedCsp(page, cspAtDte('AAPL', 180, 20))
   const assigned = await page.evaluate(
     ({ id, today }) => window.api.assignPosition({ positionId: id, assignmentDate: today }),
-    { id: positionId, today: localToday() }
+    { id: positionId, today: E2E_TODAY }
   )
   if (!assigned.ok) throw new Error(`assignPosition failed: ${JSON.stringify(assigned)}`)
   return positionId
@@ -246,7 +246,7 @@ describe('US-123: PMCC with no open short call', () => {
       expect.objectContaining({ id: fired.id, status: 'resolved' })
     ])
 
-    await expireShort(h.page, positionId, NEXT_SHORT.strike, localDate(NEXT_SHORT.dte))
+    await expireShort(h.page, positionId, NEXT_SHORT.strike, e2eDate(NEXT_SHORT.dte))
     await runAlertEvaluation(h.page)
     const refired = openRow(h.dbPath, positionId)
     expect(refired.id).not.toBe(fired.id)

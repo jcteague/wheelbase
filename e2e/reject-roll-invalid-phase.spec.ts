@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { openPosition, openDetailFor, reachCcOpenState, reachHoldingSharesState } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -18,8 +18,8 @@ describe('reject roll in invalid phase', () => {
   let app: ElectronApplication
   let dbPath: string
 
-  const CSP_EXPIRATION = localDate(30)
-  const CC_EXPIRATION = localDate(60)
+  const CSP_EXPIRATION = e2eDate(30)
+  const CC_EXPIRATION = e2eDate(60)
 
   afterEach(async () => {
     await app?.close()
@@ -139,7 +139,7 @@ describe('reject roll in invalid phase', () => {
   // AC-6: Roll rejected after CSP has been closed (expired)
   it('hides Roll CSP button after CSP has been expired', async () => {
     const page = await launchFreshApp()
-    const today = localToday()
+    const today = E2E_TODAY
     const [ty, tm, td] = today.split('-').map(Number)
 
     // Create a CSP with today's expiration (DTE = 0) so we can expire it

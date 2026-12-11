@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ApiError, ApiFieldError, OpenCcResponse } from '../api/positions'
 import { useOpenCoveredCall } from '../hooks/useOpenCoveredCall'
-import { localToday } from '../lib/dates'
+import { marketToday } from '../lib/app-clock'
 import { CcForm } from './OpenCcForm'
 import { computeGuardrail } from './openCcGuardrail'
 import { CcSuccess } from './OpenCcSuccess'
@@ -28,7 +28,7 @@ export function OpenCoveredCallSheet(props: OpenCoveredCallSheetProps): React.JS
   const [premium, setPremium] = useState('')
   const [ccContracts, setCcContracts] = useState(String(props.contracts))
   const [expiration, setExpiration] = useState('')
-  const [fillDate, setFillDate] = useState(localToday())
+  const [fillDate, setFillDate] = useState(marketToday())
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [successState, setSuccessState] = useState<OpenCcResponse | null>(null)
 

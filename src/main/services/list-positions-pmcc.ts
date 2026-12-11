@@ -23,9 +23,9 @@ export interface PmccSummaryRow {
 function toLegSummary<S extends PmccLegSummary['side']>(
   leg: LegRecord,
   side: S,
-  now: Date
+  today: string
 ): (PmccLegSummary & { side: S }) | null {
-  const dte = computeDte(leg.expiration, now)
+  const dte = computeDte(leg.expiration, today)
   if (dte === null) return null
   return {
     legId: leg.id,
@@ -45,13 +45,13 @@ function countCycles(legs: LegRecord[]): number {
 
 /** The open legs the detail page shows, LEAPS first: a roll's ROLL_TO, and no short between
  *  short calls. Null when there is no LEAPS or an open leg's expiration yields no DTE. */
-function openLegSummaries(legs: LegRecord[], now: Date): PmccListSummary['legs'] | null {
+function openLegSummaries(legs: LegRecord[], today: string): PmccListSummary['legs'] | null {
   const open = pmccOpenLegs(legs)
   if (!open) return null
-  const long = toLegSummary(open.long, 'LONG', now)
+  const long = toLegSummary(open.long, 'LONG', today)
   if (!long) return null
   if (open.short === null) return [long]
-  const short = toLegSummary(open.short, 'SHORT', now)
+  const short = toLegSummary(open.short, 'SHORT', today)
   return short ? [long, short] : null
 }
 
@@ -59,16 +59,16 @@ interface PmccSummaryInput {
   row: PmccSummaryRow
   legs: LegRecord[]
   defaultWindowDte: number
-  now: Date
+  today: string
 }
 
 function toPmccSummary({
   row,
   legs,
   defaultWindowDte,
-  now
+  today
 }: PmccSummaryInput): PmccListSummary | null {
-  const openLegs = openLegSummaries(legs, now)
+  const openLegs = openLegSummaries(legs, today)
   const ledger = pmccLedgerFromLegs(legs)
   if (!openLegs || !ledger) return null
   logger.debug(
@@ -97,7 +97,7 @@ function toPmccSummary({
 export function readPmccSummaries(
   db: Database.Database,
   rows: readonly PmccSummaryRow[],
-  now: Date
+  today: string
 ): Map<string, PmccListSummary> {
   if (rows.length === 0) return new Map()
   const legsByPosition = readLegsByPosition(
@@ -109,7 +109,7 @@ export function readPmccSummaries(
   return new Map(
     rows.flatMap((row): [string, PmccListSummary][] => {
       const legs = legsByPosition.get(row.id) ?? []
-      const summary = toPmccSummary({ row, legs, defaultWindowDte, now })
+      const summary = toPmccSummary({ row, legs, defaultWindowDte, today })
       return summary ? [[row.id, summary]] : []
     })
   )

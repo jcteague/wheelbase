@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ValidationError } from '../core/lifecycle'
-import { isoDate, makeTestDb } from '../test-utils'
+import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
 import { rollCspPosition } from './roll-csp-position'
 import type { RollCspPayload } from '../schemas'
 import { closeCspPosition } from './close-csp-position'
@@ -8,14 +8,18 @@ import { createPosition } from './positions'
 import { getPosition } from './get-position'
 
 function makeOpenPosition(db: ReturnType<typeof makeTestDb>): ReturnType<typeof createPosition> {
-  return createPosition(db, {
-    ticker: 'AAPL',
-    strike: 180,
-    expiration: isoDate(30),
-    contracts: 1,
-    premiumPerContract: 3.5,
-    fillDate: isoDate(0)
-  })
+  return createPosition(
+    db,
+    {
+      ticker: 'AAPL',
+      strike: 180,
+      expiration: isoDate(30),
+      contracts: 1,
+      premiumPerContract: 3.5,
+      fillDate: isoDate(0)
+    },
+    { today: TEST_TODAY }
+  )
 }
 
 describe('rollCspPosition', () => {
@@ -23,12 +27,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position, costBasisSnapshot: originalSnapshot } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.position.phase).toBe('CSP_OPEN')
     expect(result.position.status).toBe('ACTIVE')
@@ -57,12 +66,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.costBasisSnapshot.triggerEvent).toBe('CSP_ROLL')
   })
@@ -71,12 +85,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position, costBasisSnapshot: originalSnapshot } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 3.0,
-      newPremiumPerContract: 2.5,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 3.0,
+        newPremiumPerContract: 2.5,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     // Net debit increases basis
     expect(parseFloat(result.costBasisSnapshot.basisPerShare)).toBeGreaterThan(
@@ -89,12 +108,17 @@ describe('rollCspPosition', () => {
     const fakeId = '00000000-0000-0000-0000-000000000000'
 
     try {
-      rollCspPosition(db, fakeId, {
-        positionId: fakeId,
-        costToClosePerContract: 1.2,
-        newPremiumPerContract: 2.8,
-        newExpiration: isoDate(60)
-      })
+      rollCspPosition(
+        db,
+        fakeId,
+        {
+          positionId: fakeId,
+          costToClosePerContract: 1.2,
+          newPremiumPerContract: 2.8,
+          newExpiration: isoDate(60)
+        },
+        { today: TEST_TODAY }
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -111,12 +135,17 @@ describe('rollCspPosition', () => {
     db.prepare('DELETE FROM legs WHERE position_id = ?').run(position.id)
 
     try {
-      rollCspPosition(db, position.id, {
-        positionId: position.id,
-        costToClosePerContract: 1.2,
-        newPremiumPerContract: 2.8,
-        newExpiration: isoDate(60)
-      })
+      rollCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          costToClosePerContract: 1.2,
+          newPremiumPerContract: 2.8,
+          newExpiration: isoDate(60)
+        },
+        { today: TEST_TODAY }
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -133,12 +162,17 @@ describe('rollCspPosition', () => {
     db.prepare('DELETE FROM cost_basis_snapshots WHERE position_id = ?').run(position.id)
 
     try {
-      rollCspPosition(db, position.id, {
-        positionId: position.id,
-        costToClosePerContract: 1.2,
-        newPremiumPerContract: 2.8,
-        newExpiration: isoDate(60)
-      })
+      rollCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          costToClosePerContract: 1.2,
+          newPremiumPerContract: 2.8,
+          newExpiration: isoDate(60)
+        },
+        { today: TEST_TODAY }
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -152,12 +186,17 @@ describe('rollCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     try {
-      rollCspPosition(db, position.id, {
-        positionId: position.id,
-        costToClosePerContract: 1.2,
-        newPremiumPerContract: 2.8,
-        newExpiration: isoDate(20) // before current expiration of isoDate(30)
-      })
+      rollCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          costToClosePerContract: 1.2,
+          newPremiumPerContract: 2.8,
+          newExpiration: isoDate(20) // before current expiration of isoDate(30)
+        },
+        { today: TEST_TODAY }
+      )
       expect.fail('Expected ValidationError')
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError)
@@ -170,12 +209,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.rollFromLeg.strike).toBe('180.0000')
     expect(result.rollFromLeg.expiration).toBe(isoDate(30))
@@ -187,12 +231,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.rollToLeg.expiration).toBe(isoDate(60))
     expect(result.rollToLeg.premiumPerContract).toBe('2.8000')
@@ -203,12 +252,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.rollToLeg.strike).toBe('180.0000')
   })
@@ -218,22 +272,32 @@ describe('rollCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     // First roll: 180 strike → 175 strike, isoDate(30) → isoDate(60)
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60),
-      newStrike: 175
-    })
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60),
+        newStrike: 175
+      },
+      { today: TEST_TODAY }
+    )
 
     // Second roll: should use 175 strike and isoDate(60) as current leg
-    const result2 = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 0.8,
-      newPremiumPerContract: 2.0,
-      newExpiration: isoDate(90),
-      newStrike: 170
-    })
+    const result2 = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 0.8,
+        newPremiumPerContract: 2.0,
+        newExpiration: isoDate(90),
+        newStrike: 170
+      },
+      { today: TEST_TODAY }
+    )
 
     // ROLL_FROM should reference the first ROLL_TO's strike and expiration
     expect(result2.rollFromLeg.strike).toBe('175.0000')
@@ -249,20 +313,30 @@ describe('rollCspPosition', () => {
     const { position } = makeOpenPosition(db)
 
     // First roll: net credit of 1.60 (2.80 - 1.20)
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     // Second roll: net credit of 1.20 (2.00 - 0.80)
-    const result2 = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 0.8,
-      newPremiumPerContract: 2.0,
-      newExpiration: isoDate(90)
-    })
+    const result2 = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 0.8,
+        newPremiumPerContract: 2.0,
+        newExpiration: isoDate(90)
+      },
+      { today: TEST_TODAY }
+    )
 
     // Total premium = initial 3.50 + roll1 net 1.60 + roll2 net 1.20 = 6.30
     // Total collected (per contract * 100) = 630.0000
@@ -273,21 +347,31 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60),
-      newStrike: 175
-    })
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60),
+        newStrike: 175
+      },
+      { today: TEST_TODAY }
+    )
 
-    rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 0.8,
-      newPremiumPerContract: 2.0,
-      newExpiration: isoDate(90),
-      newStrike: 170
-    })
+    rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 0.8,
+        newPremiumPerContract: 2.0,
+        newExpiration: isoDate(90),
+        newStrike: 170
+      },
+      { today: TEST_TODAY }
+    )
 
     const detail = getPosition(db, position.id)
     expect(detail).not.toBeNull()
@@ -324,7 +408,7 @@ describe('rollCspPosition', () => {
       db.prepare(`UPDATE positions SET phase = ? WHERE id = ?`).run(phase, position.id)
 
       try {
-        rollCspPosition(db, position.id, rollPayload(position.id))
+        rollCspPosition(db, position.id, rollPayload(position.id), { today: TEST_TODAY })
         expect.fail('Expected ValidationError')
       } catch (err) {
         expect(err).toBeInstanceOf(ValidationError)
@@ -348,7 +432,7 @@ describe('rollCspPosition', () => {
       db.prepare(`UPDATE positions SET phase = 'CC_OPEN' WHERE id = ?`).run(position.id)
 
       try {
-        rollCspPosition(db, position.id, rollPayload(position.id))
+        rollCspPosition(db, position.id, rollPayload(position.id), { today: TEST_TODAY })
         expect.fail('Expected ValidationError')
       } catch (err) {
         expect(err).toBeInstanceOf(ValidationError)
@@ -365,17 +449,22 @@ describe('rollCspPosition', () => {
       const { position } = makeOpenPosition(db)
 
       // Close the CSP early (buy to close at a profit)
-      closeCspPosition(db, position.id, {
-        positionId: position.id,
-        closePricePerContract: 1.0,
-        fillDate: isoDate(0)
-      })
+      closeCspPosition(
+        db,
+        position.id,
+        {
+          positionId: position.id,
+          closePricePerContract: 1.0,
+          fillDate: isoDate(0)
+        },
+        { today: TEST_TODAY }
+      )
 
       const detailBefore = getPosition(db, position.id)
       const phaseBefore = detailBefore!.position.phase
 
       try {
-        rollCspPosition(db, position.id, rollPayload(position.id))
+        rollCspPosition(db, position.id, rollPayload(position.id), { today: TEST_TODAY })
         expect.fail('Expected ValidationError')
       } catch (err) {
         expect(err).toBeInstanceOf(ValidationError)
@@ -396,13 +485,18 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 1.5,
-      newExpiration: isoDate(60),
-      newStrike: 175
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 1.5,
+        newExpiration: isoDate(60),
+        newStrike: 175
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('171.2000')
     expect(result.rollToLeg.strike).toBe('175.0000')
@@ -414,13 +508,18 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.0,
-      newPremiumPerContract: 1.5,
-      newExpiration: isoDate(60),
-      newStrike: 185
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.0,
+        newPremiumPerContract: 1.5,
+        newExpiration: isoDate(60),
+        newStrike: 185
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('181.0000')
     expect(result.rollToLeg.strike).toBe('185.0000')
@@ -432,12 +531,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 0.8,
-      newPremiumPerContract: 1.5,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 0.8,
+        newPremiumPerContract: 1.5,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     expect(result.costBasisSnapshot.basisPerShare).toBe('175.8000')
     expect(result.rollToLeg.strike).toBe('180.0000')
@@ -447,12 +551,17 @@ describe('rollCspPosition', () => {
     const db = makeTestDb()
     const { position } = makeOpenPosition(db)
 
-    const result = rollCspPosition(db, position.id, {
-      positionId: position.id,
-      costToClosePerContract: 1.2,
-      newPremiumPerContract: 2.8,
-      newExpiration: isoDate(60)
-    })
+    const result = rollCspPosition(
+      db,
+      position.id,
+      {
+        positionId: position.id,
+        costToClosePerContract: 1.2,
+        newPremiumPerContract: 2.8,
+        newExpiration: isoDate(60)
+      },
+      { today: TEST_TODAY }
+    )
 
     const rollFromRow = db
       .prepare(`SELECT * FROM legs WHERE position_id = ? AND leg_role = 'ROLL_FROM'`)

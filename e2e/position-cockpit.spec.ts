@@ -14,7 +14,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 import { optionSnapshot } from './market-data-fixtures'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -25,10 +25,10 @@ const APP_CWD = path.join(__dirname, '..')
 const STRIKE = 180
 
 // Dynamic expirations — tests never rot
-const EXPIRATION_30D = localDate(30) // normal DTE — most tests
-const EXPIRATION_60D = localDate(60) // HOLD — ample DTE, no management window
-const EXPIRATION_5D = localDate(5) //  TIGHT badge — dte ≤ 7
-const EXPIRATION_2D = localDate(2) //  ACT NOW — dte ≤ 3
+const EXPIRATION_30D = e2eDate(30) // normal DTE — most tests
+const EXPIRATION_60D = e2eDate(60) // HOLD — ample DTE, no management window
+const EXPIRATION_5D = e2eDate(5) //  TIGHT badge — dte ≤ 7
+const EXPIRATION_2D = e2eDate(2) //  ACT NOW — dte ≤ 3
 
 // ── OCC symbol builder ──────────────────────────────────────────────────────
 
@@ -98,6 +98,7 @@ const AAPL_QUOTE = {
   change: '1.45',
   changePercent: '0.0080',
   volume: 50_000_000,
+  // eslint-disable-next-line no-restricted-syntax -- quote timestamp is an instant
   timestamp: new Date().toISOString()
 }
 
@@ -192,7 +193,7 @@ async function assignCsp(page: Page, positionId: string): Promise<void> {
   const result = (await page.evaluate(
     async ({ posId, date }: { posId: string; date: string }) =>
       window.api.assignPosition({ positionId: posId, assignmentDate: date }),
-    { posId: positionId, date: localToday() }
+    { posId: positionId, date: E2E_TODAY }
   )) as AssignResult
   if (!result.ok) throw new Error('assignPosition failed')
 }

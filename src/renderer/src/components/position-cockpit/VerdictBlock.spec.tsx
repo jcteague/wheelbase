@@ -1,13 +1,23 @@
 import { render, screen } from '@testing-library/react'
+import { addDays, format, parseISO } from 'date-fns'
 import { VerdictBlock } from './VerdictBlock'
 import { MANAGEMENT_RULES } from '../../lib/verdict'
 import type { CockpitInput, Verdict, Pnl } from '../../lib/verdict'
 
+// [US-128] The app clock is pinned to noon Eastern on TODAY, so DTE never depends on the run date.
+const TODAY = '2027-07-14'
+
 function daysFromToday(n: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + n)
-  return d.toISOString().slice(0, 10)
+  return format(addDays(parseISO(TODAY), n), 'yyyy-MM-dd')
 }
+
+beforeEach(() => {
+  vi.stubGlobal('api', { testClockNow: () => '2027-07-14T16:00:00.000Z' })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 // DTE values derived from MANAGEMENT_RULES so tests stay valid if thresholds change
 const ACT_NOW_DTE = MANAGEMENT_RULES.actNowDte - 1 // dte ≤ actNowDte → red
@@ -54,6 +64,12 @@ function renderBlock(
 }
 
 describe('VerdictBlock', () => {
+  // [US-128] 20:30 ET on 2027-07-16 is already the 17th in UTC; the UTC count read 6.
+  it('counts DTE from the New York day of the app clock: 7d at 20:30 ET the evening before', () => {
+    vi.stubGlobal('api', { testClockNow: () => '2027-07-17T00:30:00.000Z' })
+    renderBlock({ expiration: '2027-07-23' })
+    expect(screen.getByText('7d')).toBeInTheDocument()
+  })
   it('renders ticker symbol prominently', () => {
     renderBlock()
     expect(screen.getByText('TSLA')).toBeInTheDocument()

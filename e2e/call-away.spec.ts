@@ -4,7 +4,7 @@ import type { ElectronApplication, Page } from 'playwright'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localToday } from './dates'
+import { E2E_TODAY } from './dates'
 import { openPosition, openDetailFor, reachCcOpenState, selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -19,7 +19,7 @@ describe('record shares called away', () => {
   let dbPath: string
 
   // Call-away uses CC expiration as fill date; today is valid (>= CC open date = today)
-  const CC_EXPIRATION = localToday()
+  const CC_EXPIRATION = E2E_TODAY
 
   afterEach(async () => {
     await app?.close()
@@ -112,12 +112,12 @@ describe('record shares called away', () => {
       strike: '180',
       contracts: '1',
       premium: '3.50',
-      year: 2027,
+      year: 2028,
       month: 1,
       day: 17
     })
     await openDetailFor(page, 'AAPL')
-    const today = localToday()
+    const today = E2E_TODAY
     await page.click('[data-testid="record-assignment-btn"]')
     await page.waitForSelector('text=Assign CSP to Shares')
     await selectDate(page, '#assignment-date', today)

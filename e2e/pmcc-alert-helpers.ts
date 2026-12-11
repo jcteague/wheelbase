@@ -14,7 +14,7 @@ import {
   tmpDb
 } from './assignment-helpers'
 import { cspAtDte, QUEUE_ROW } from './alert-helpers'
-import { localDate, localToday } from './dates'
+import { E2E_TODAY, e2eDate } from './dates'
 
 export interface Harness {
   app: ElectronApplication
@@ -81,7 +81,7 @@ export async function seedMsftCoveredCall(page: Page, ccDte: number): Promise<st
       })
       if (!opened.ok) throw new Error(`openCoveredCall failed: ${JSON.stringify(opened)}`)
     },
-    { id: positionId, today: localToday(), expiration: localDate(ccDte) }
+    { id: positionId, today: E2E_TODAY, expiration: e2eDate(ccDte) }
   )
   return positionId
 }

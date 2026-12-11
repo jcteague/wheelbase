@@ -377,10 +377,12 @@ describe("US-121: IV rank from the app's own IV history", () => {
     await page.waitForSelector('[data-testid="watchlist-add-submit"]')
     await page.fill('#ticker', 'MSFT')
 
+    // eslint-disable-next-line no-restricted-syntax -- elapsed wall time, not a date
     const started = Date.now()
     await page.click('[data-testid="watchlist-add-submit"]')
     await waitForBenchCard(page, 'MSFT')
     // The backfill sleeps 3 s on each of its two bar requests.
+    // eslint-disable-next-line no-restricted-syntax -- elapsed wall time, not a date
     expect(Date.now() - started).toBeLessThan(1500)
 
     const computing = await ivrCell(page, 'MSFT')
