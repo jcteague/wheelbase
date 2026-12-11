@@ -186,7 +186,7 @@ A cover-and-keep assignment leaves the row alone.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118,us-127,us-128 -->
 
 ## Transitions
 
@@ -590,45 +590,89 @@ centralised in `src/main/services/active-leg-sql.ts` (us-12-refactor).
 > relaxed validation rules and 5-way roll-type label (`Roll Out`, `Roll Down
 & Out`, `Roll Up & Out`, `Roll Down`, `Roll Up`) are design intent only.
 
-### `rollCc` — `CC_OPEN → CC_OPEN` (us-14)
+### `rollCc` — `CC_OPEN → CC_OPEN` (us-14, us-127)
 
 Closes the current covered call and opens a new one in one atomic operation.
 **Phase does not change.** The CC analogue of `rollCsp` — same architecture,
 same linked-pair persistence, but for CALL legs and with relaxed expiration
 rules so "Roll Up" / "Roll Down" (same-expiration strike-only) is valid.
 
-```typescript
-interface RollCcInput {
-  currentPhase: WheelPhase
-  currentStrike: string
-  currentExpiration: string
-  newStrike: string
-  newExpiration: string
-  costToClosePerContract: string
-  newPremiumPerContract: string
-}
+`RollCcInput` (`src/main/core/lifecycle.ts`) carries the phase, the open
+covered call, the roll's `fillDate`, a `referenceDate`, the new strike and
+expiration, and the two prices. Since us-127 the open call is one value,
+`openCall: OpenCoveredCallTerms | null` (its strike, expiration and the fill
+date it was sold on), replacing the separate `currentStrike` /
+`currentExpiration` strings. `null` means the position has no open covered
+call, which the engine rejects explicitly — the same shape as
+`rollPmccShortCall`'s `openShort`. `referenceDate` is the Eastern today the
+service was handed; the engine never reads a clock. The result is
+`{ phase: 'CC_OPEN' }`.
 
-interface RollCcResult {
-  phase: 'CC_OPEN'
-}
-```
+Validations (in order; the first failure throws):
 
-Validations (in order):
+1. **Phase.** `currentPhase === 'CC_OPEN'` else `__phase__` / `invalid_phase`
+   ("No open covered call on this position") — via shared `requireCcOpenPhase`.
+2. **Open call present.** `openCall !== null` else `__root__` /
+   `no_open_covered_call` ("No open covered call on this position"). It
+   follows the phase check so a `CSP_OPEN` position, whose active leg is a
+   put, still reports `invalid_phase`.
+3. **Fill-date window** (us-127) — the first issue from `ccRollFillDateIssues`,
+   always on `fillDate`, in this order:
+   - `fillDate >= openCall.fillDate` else `close_date_before_open` ("Fill
+     date cannot be before the call being rolled was sold (`<date>`)").
+   - `fillDate <= openCall.expiration` else `close_date_after_expiration`
+     ("Fill date cannot be after the call being rolled expired (`<date>`)").
+   - `fillDate <= referenceDate` else `cannot_be_future` ("Fill date cannot be
+     in the future").
+4. **New expiration.** `newExpiration >= openCall.expiration` else
+   `newExpiration` / `must_be_on_or_after_current` ("New expiration must be on
+   or after the current expiration"). Same-expiration rolls are accepted; this
+   is the key divergence from `rollCsp`'s strict `>` rule.
+5. **No change.** `newStrike === openCall.strike AND newExpiration ===
+openCall.expiration` → `__roll__` / `no_change` ("Roll must change at least
+   one of strike or expiration"). Defence-in-depth alongside the renderer's
+   disabled-confirm guard.
+6. **Money.** `costToClosePerContract > 0` else `costToClosePerContract` /
+   `must_be_positive` ("Cost to close must be greater than zero"), then
+   `newPremiumPerContract > 0` else `newPremiumPerContract` /
+   `must_be_positive` ("New premium must be greater than zero").
 
-- `currentPhase === 'CC_OPEN'` else `__phase__` / `invalid_phase`
-  ("No open covered call on this position") — via shared `requireCcOpenPhase`.
-- `newExpiration >= currentExpiration` else `newExpiration` /
-  `must_be_on_or_after_current` ("New expiration must be on or after the
-  current expiration"). Same-expiration rolls are accepted; this is the key
-  divergence from `rollCsp`'s strict `>` rule.
-- `newStrike === currentStrike AND newExpiration === currentExpiration` →
-  `__roll__` / `no_change` ("Roll must change at least one of strike or
-  expiration"). Defence-in-depth alongside the renderer's disabled-confirm
-  guard.
-- `costToClosePerContract > 0` else `costToClosePerContract` /
-  `must_be_positive` ("Cost to close must be greater than zero").
-- `newPremiumPerContract > 0` else `newPremiumPerContract` / `must_be_positive`
-  ("New premium must be greater than zero").
+**The fill-date window** ([us-127](../features/us-127-cc-roll-fill-date-window.md)).
+A roll buys back the open call, so it cannot be dated before that call was
+sold, after it expired (an expired call is recorded with `expireCc`, not bought back), or in
+the future. Both bounds are inclusive: a roll on the day the call was sold and
+a roll on its expiration day are recorded.
+
+- **One shared rule.** `fillDateWindowIssues(input, wording)` in
+  `src/main/core/fill-date-window.ts` returns every broken rule in the order
+  above; `ccRollFillDateIssues` applies the covered-call wording. The PMCC
+  short close (`pmccShortCloseIssues`, us-119) delegates to the same function
+  with its own wording, so its messages are unchanged. The expiration issue
+  leads the future issue because a fill after the expiration is usually in
+  the future too, and the expiration is what the trader needs to see.
+- **Why.** The active leg is chosen by fill date. A roll dated before the open
+  call's sale left the replaced call as the open one, so call-away and Close
+  Early acted on a call already rolled away from, and the roll's snapshot
+  sorted before the call's own.
+- **Which call.** The service (`roll-cc-position.ts`) resolves the open call
+  with `openCoveredCallLeg(activeLeg)` (`src/shared/covered-call-leg.ts`). The
+  active leg in `CC_OPEN` is the latest `fill_date`, ties broken by recording
+  order, so a second roll — including one on the same day — is judged against
+  the `ROLL_TO` call the first roll opened.
+- **Today.** `rollCcPosition` takes `{ today }` (`ServiceToday`); the handler
+  passes `easternToday()`. A blank fill date becomes `today` and is then
+  judged by the window like any other date. See
+  [dates and time](./dates-and-time.md).
+- **Payload.** `RollCcPayloadSchema` requires `fillDate`, when present, to be
+  an ISO day (`IsoDateSchema`), because the window compares ISO strings.
+  `RollCspPayloadSchema` keeps the loose base; the CSP roll has no window.
+- **The form runs the same rule.** `src/renderer/src/schemas/roll-cc.ts`
+  judges the fill date with `ccRollFillDateIssues` (`rollCcFillDateIssue`:
+  blank is today, an incomplete date is not judged yet). `RollCcSheet`
+  validates on change, disables Confirm Roll while the Fill Date has an
+  error, and routes a refusal from the service to the field it names with
+  `applyIpcFieldErrors`. The service stays the authority.
+- **Logging.** The service logs a refusal at INFO as `cc_roll_rejected`.
 
 The roll is persisted as a **linked leg pair** with a shared `roll_chain_id`,
 identical structure to `rollCsp` but with `instrument_type='CALL'`:
@@ -637,7 +681,7 @@ identical structure to `rollCsp` but with `instrument_type='CALL'`:
   expiration copied from the current open CC leg,
   `premium_per_contract=costToClosePerContract`.
 - `ROLL_TO` — `action='SELL'`, `instrument_type='CALL'`,
-  `strike=newStrike ?? currentStrike`, `expiration=newExpiration`,
+  `strike=newStrike ?? openCall.strike`, `expiration=newExpiration`,
   `premium_per_contract=newPremiumPerContract`.
 
 Both legs plus a new cost-basis snapshot are committed inside a single
@@ -935,8 +979,10 @@ Notable behaviours:
   `NO_OPEN_SHORT_TO_RETIRE` (`src/main/core/pmcc-rules.ts`); the roll keeps its
   own "…to roll." text. Rule 3's message comes from `expirationNotPassedMessage`.
 - **Injected Eastern `today`.** The service takes `today =
-etDateOf(getCurrentDate())` from the handler, as `sellPmccShort` does, not
-  `localToday()`. The wheel's `positions:expire-cc` keeps `localToday()`.
+etDateOf(getCurrentDate())` from the handler, as `sellPmccShort` does. Since
+  us-128 the wheel's `positions:expire-cc` takes the same Eastern `today`;
+  `localToday()` no longer exists
+  ([us-128](../features/us-128-one-clock-for-today-and-dte.md)).
 
 ### `closePmccShortEarly` — `PMCC_OPEN → PMCC_OPEN` (us-119)
 
@@ -1056,7 +1102,7 @@ leapsFillDate })` picks one floor: the previous short's retirement date when
   latest LEAPS roll — so rule 12 judges against the live expiration, not the
   original entry.
 - **Eastern `today`.** `today` is injected (the handler passes
-  `etDateOf(getCurrentDate())`), not `localToday()`.
+  `etDateOf(getCurrentDate())`), never read from the host's clock.
 
 **Service.** `sellPmccShortPosition(db, positionId, payload, { today })`
 (`src/main/services/sell-pmcc-short-position.ts`): `loadPmccRollContext` →
@@ -1484,7 +1530,7 @@ for timeline grouping.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-14,us-104,us-105,us-115,us-119,us-120,us-111,us-127 -->
 
 ## Architectural invariant: the engine is pure
 
@@ -1495,7 +1541,8 @@ values that live in the database — `openFillDate`, `expiration`,
 `assignmentDate`, `positionContracts`, the CC's `openFillDate` and
 `expiration` for `closeCoveredCall`, the CC's `expirationDate` for `expireCc`,
 the CC's `ccOpenFillDate` and the position's `openedDate` for `recordCallAway`,
-the current CC's `currentStrike` and `currentExpiration` for `rollCc`, the
+the open covered call (`openCall`: strike, expiration, fill date) and the
+Eastern `referenceDate` for `rollCc`, the
 derived open short call and LEAPS expiration for `rollPmccShortCall`, the
 derived open LEAPS (with its fill date) and open short for `rollPmccLeaps`, the
 live LEAPS, open short, previous-short retirement date and Eastern `today` for
@@ -1532,7 +1579,7 @@ the new `cost_basis_snapshots` row commit or roll back together.
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-17,us-101,us-104,us-105,us-115,us-119,us-120,us-111,us-118,us-127,us-128 -->
 
 ## Driven by
 
@@ -1556,5 +1603,7 @@ the new `cost_basis_snapshots` row commit or roll back together.
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md)
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md)
 - [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md)
+- [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md)
+- [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md)
 
 <!-- /generated -->

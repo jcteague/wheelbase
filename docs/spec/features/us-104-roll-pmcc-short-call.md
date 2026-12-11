@@ -417,3 +417,7 @@ Related stories:
 <!-- /generated -->
 
 <!-- Hand-written notes below this line are preserved across regeneration. -->
+
+## Later changes
+
+- **2026-12-11 — [US-114](./us-114-pmcc-roll-ivr-context.md):** the Roll Short Call sheet gained a display-only "IV context" section (`IvrRollContext`) between the current and the replacement short call. It is fed by `ivr` and `nextEarnings` on `positions:get`, and nothing in it reaches the roll's preview, validation or payload.

@@ -1,12 +1,12 @@
 # Zod Schemas
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-127,us-128 -->
 
 ## Overview
 
 Every IPC payload that crosses the renderer → main boundary is validated by a Zod schema in `src/main/schemas.ts`. The matching `z.infer<typeof ...>` TypeScript type is exported alongside each schema so the handler, the service function, and the renderer adapter all bind to the same shape. The schema lives in main (it is the source of truth); the renderer learns the field names through the adapter's snake_case → camelCase mapping documented in [IPC handlers](./ipc-handlers.md), then re-parses nothing on its own — the main-process handler is the only place validation runs.
 
-Validation discipline is centralised. Every mutating position handler is registered via `registerParsedPositionHandler(db, channel, errLabel, schema, service)` (a private helper in `src/main/ipc/positions.ts`, built on top of the shared `handleIpcCall` from `src/main/ipc/utils.ts`), which performs `schema.safeParse(raw)` → on failure, returns `{ ok: false, errors: [...zodIssue.path / zodIssue.code / zodIssue.message] }`; on success, calls the service with the parsed payload and wraps the result in `{ ok: true, ...result }`. The helper also catches `ValidationError` thrown by lifecycle engines (mapped to `{ field, code, message }` shape) and any uncaught error (returned as `__root__` / `internal_error`). This means handler files contain no Zod boilerplate — just `registerParsedPositionHandler(db, 'positions:close-csp', 'positions_close_csp_unhandled_error', CloseCspPayloadSchema, closeCspPosition)`.
+Validation discipline is centralised. Every mutating position handler is registered via `registerParsedPositionHandler(channel, errLabel, schema, service)` (a private helper in `src/main/ipc/positions.ts`, built on top of the shared `handleIpcCall` from `src/main/ipc/utils.ts`), which performs `schema.safeParse(raw)` → on failure, returns `{ ok: false, errors: [...zodIssue.path / zodIssue.code / zodIssue.message] }`; on success, calls the service with the parsed payload and wraps the result in `{ ok: true, ...result }`. The helper also catches `ValidationError` thrown by lifecycle engines (mapped to `{ field, code, message }` shape) and any uncaught error (returned as `__root__` / `internal_error`). This means handler files contain no Zod boilerplate — just `registerParsedPositionHandler('positions:close-csp', 'positions_close_csp_unhandled_error', CloseCspPayloadSchema, closeCspPosition)`.
 
 Three classes of types are catalogued below: **core enums** (the discriminator values used throughout the wheel lifecycle), **payload schemas** (one `z.object({...})` per mutating IPC handler), and **result interfaces** (the record shapes returned in IPC responses). Result interfaces are TypeScript `interface`s rather than Zod schemas — they are produced by services, not parsed from input — but they live in `src/main/schemas.ts` alongside the payload schemas because both halves of the IPC contract belong together. A small set of shared helper schemas — `PositionIdSchema = z.string().uuid()` (extracted during the us-10 refactor pass), `RollPayloadBaseSchema` and `RollResultBase` (extracted during the us-14 refactor pass when the CC roll proved field-for-field identical to the CSP roll), and the `IsoDateRegex` / `IsoDateMessage` constants — are reused across payload schemas rather than re-declared.
 
@@ -25,6 +25,10 @@ Three classes of types are catalogued below: **core enums** (the discriminator v
 **Closing a PMCC is a terminal phase plus a settlement leg (us-120).** `PMCC_CLOSED` joins `WheelPhase`, `PMCC_LEAPS_CLOSED` joins `PmccTriggerEvent` (with `PmccTerminalTriggerEvent` naming it), and `LEAPS_CLOSE` gets its first production writer, typed as `PmccSettlementLegRole` so the type system separates the one leg that settles the PMCC from the legs that make up its basis (`PmccBasisLegRole`). `ClosePmccPayloadSchema` keeps us-115's types-only rule: `salePricePerShare` and `fees` are bare `z.number()`, so a bypassed `0` sale gets the engine's `Sale price must be greater than zero`. `ClosePmccPositionResult` carries the closed position, the `LEAPS_CLOSE` leg, the terminal snapshot with its `finalPnl`, the settlement and the ledger. `appendPmccSnapshot` now types `finalPnl` per trigger: required on the terminal trigger, absent on every other. See [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md).
 
 **One map pairs each assignment settlement with its outcome (us-111).** `AssignPmccShortPayloadSchema` is a discriminated union on `settlement` (`PmccAssignmentSettlement`: `EXERCISE` / `SELL_AND_COVER` / `COVER_AND_KEEP`), so each member carries only the fields its settlement reads, and a sell and cover with no sale price fails at the boundary. It keeps us-115's types-only rule: prices and fees are bare `z.number()`. `PMCC_ASSIGNMENT_SETTLEMENT` in `src/main/schemas.ts` pairs each settlement with whether it closes, its phase, its snapshot trigger (`PMCC_ASSIGNMENT_CLOSED` / `PMCC_SHORT_ASSIGNED`, both new in `PmccTriggerEvent`) and its LEAPS role. `PMCC_ASSIGNMENT_READS` in `src/main/core/pmcc-rules.ts` says which inputs each settlement reads, and is checked against the payload union. `AssignPmccShortPositionResult` is discriminated on `settlement` too. See [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md).
+
+**The covered-call roll shares the engine's fill-date rule (us-127).** `RollCcPayloadSchema` no longer equals the roll base: it extends it with `fillDate: IsoDateSchema.optional()`, because the roll's fill-date window compares ISO days as strings. The renderer's Roll Covered Call form schema, `rollCcSchema(ctx)` in `src/renderer/src/schemas/roll-cc.ts`, follows the us-104 pattern: its `superRefine` calls the engine's own `ccRollFillDateIssues` (`src/main/core/fill-date-window.ts`) instead of repeating the rule. See [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md).
+
+**No schema carries `today` (us-128).** A blank fill, assignment or settlement date is defaulted by the service to the `{ today }` its handler passes in — the Eastern day of the injected clock (`ServiceToday` in `src/main/dates.ts`) — and "not in the future" is judged against the same day. `registerParsedPositionHandler` supplies it as a fourth argument after the parsed payload and no longer takes `db`. No payload schema changed for this. See [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md).
 
 <!-- /generated -->
 
@@ -86,7 +90,7 @@ export type InstrumentType = z.infer<typeof InstrumentType>
 
 <!-- /generated -->
 
-<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-13,us-14,us-32,us-33,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-12,us-13,us-14,us-32,us-33,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-127,us-128 -->
 
 ## Payload schemas
 
@@ -109,7 +113,7 @@ const RollPayloadBaseSchema = z.object({
 })
 ```
 
-Extracted during the us-14 refactor pass after `RollCspPayloadSchema` and `RollCcPayloadSchema` proved field-for-field identical. Both roll schemas are now assigned from this base; the divergence between the two roll flows lives entirely in the lifecycle engine (expiration `>` vs `>=`, no-change guard on CC) and in the service layer. The `IsoDateRegex` / `IsoDateMessage` constants are also exported standalone for reuse in any future date-shaped payload field. The base is module-private; consumers import the per-channel schemas. Its `fillDate` stays a bare optional string for the wheel rolls — us-104's PMCC roll tightens it only in its own `.extend()` (see [`RollPmccShortCallPayloadSchema`](#rollpmccshortcallpayloadschema)).
+Extracted during the us-14 refactor pass after `RollCspPayloadSchema` and `RollCcPayloadSchema` proved field-for-field identical. `RollCspPayloadSchema` is assigned from this base and, since us-127, `RollCcPayloadSchema` extends it; the divergence between the two roll flows lives entirely in the lifecycle engine (expiration `>` vs `>=`, no-change guard on CC) and in the service layer. The `IsoDateRegex` / `IsoDateMessage` constants are also exported standalone for reuse in any future date-shaped payload field. The base is module-private; consumers import the per-channel schemas. Its `fillDate` stays a bare optional string, which only the CSP roll still uses as is — us-104's PMCC roll and us-127's covered-call roll each tighten it in their own `.extend()` (see [`RollPmccShortCallPayloadSchema`](#rollpmccshortcallpayloadschema) and [`RollCcPayloadSchema`](#rollccpayloadschema)).
 
 ### `CloseCspPayloadSchema`
 
@@ -122,7 +126,7 @@ export const CloseCspPayloadSchema = z.object({
 export type CloseCspPayload = z.infer<typeof CloseCspPayloadSchema>
 ```
 
-`fillDate` is `YYYY-MM-DD`; the service defaults it to today via `new Date().toISOString().slice(0, 10)` when omitted. Bound to `positions:close-csp`. Driven by [us-4 — Close a CSP early](../features/us-4-close-csp.md).
+`fillDate` is `YYYY-MM-DD`; when omitted the service defaults it to the `today` its handler passes in, the Eastern day of the injected clock (us-128; see [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md)). Bound to `positions:close-csp`. Driven by [us-4 — Close a CSP early](../features/us-4-close-csp.md).
 
 ### `ExpireCspPayloadSchema`
 
@@ -162,7 +166,7 @@ export const OpenCcPayloadSchema = z.object({
 export type OpenCcPayload = z.infer<typeof OpenCcPayloadSchema>
 ```
 
-`expiration` is `YYYY-MM-DD`. `fillDate` defaults to today when omitted. Schema-level checks cover positivity and the integer constraint on `contracts`; phase, the `contracts ≤ sharesHeld` rule, and the date bounds (`>=` assignment date, `<=` today) are enforced by the lifecycle engine, not the schema. Bound to `positions:open-cc`. Driven by [us-7 — Open a covered call](../features/us-7-open-covered-call.md).
+`expiration` is `YYYY-MM-DD`. `fillDate` defaults to today when omitted. Schema-level checks cover positivity and the integer constraint on `contracts`; phase, the `contracts ≤ sharesHeld` rule, and the date bounds (`>=` assignment date, `<=` today) are enforced by the lifecycle engine, not the schema. Since us-128 `today` is the handler's Eastern day, and the `<=` today bound is actually enforced (the service used to compare the fill date with itself). Bound to `positions:open-cc`. Driven by [us-7 — Open a covered call](../features/us-7-open-covered-call.md).
 
 ### `CloseCcPayloadSchema`
 
@@ -214,11 +218,15 @@ The `newExpiration` regex was tightened from a bare `z.string()` during us-12 po
 ### `RollCcPayloadSchema`
 
 ```typescript
-export const RollCcPayloadSchema = RollPayloadBaseSchema // identical shape to RollCsp
+export const RollCcPayloadSchema = RollPayloadBaseSchema.extend({
+  fillDate: IsoDateSchema.optional() // us-127
+})
 export type RollCcPayload = z.infer<typeof RollCcPayloadSchema>
 ```
 
-Mirror of `RollCspPayloadSchema` — every field is the same, only the lifecycle semantics differ (the CC roll engine accepts `newExpiration >= currentExpiration` so "Roll Up" / "Roll Down" with the same expiration are legal, and rejects the case where both strike and expiration are unchanged with `__roll__ / no_change`). `newStrike` is optional and defaults to the current CC strike service-side. Bound to `positions:roll-cc`. Driven by [us-14 — Roll an open covered call](../features/us-14-roll-cc.md).
+The same field names as `RollCspPayloadSchema`; the lifecycle semantics differ (the CC roll engine accepts `newExpiration >= currentExpiration` so "Roll Up" / "Roll Down" with the same expiration are legal, and rejects the case where both strike and expiration are unchanged with `__roll__ / no_change`). `newStrike` is optional and defaults to the current CC strike service-side. Bound to `positions:roll-cc`. Driven by [us-14 — Roll an open covered call](../features/us-14-roll-cc.md).
+
+**us-127 — `fillDate` is an ISO day.** `fillDate` is still optional, but when present it must match `YYYY-MM-DD` (`IsoDateSchema`, message `Must be a valid date (YYYY-MM-DD)`); anything else fails at the boundary as `fillDate` / `invalid_format`. The engine's fill-date window compares ISO days as strings, so the value has to be one. A blank fill date is the handler's Eastern `today`, set in the service. The schema is derived from the base with `.extend()`, not redeclared, and `RollCspPayloadSchema` is untouched: the CSP roll's `fillDate` is still any optional string. The window itself (not before the open call was sold, not after it expired, not in the future) is not a schema rule; it belongs to the `rollCc` engine and `ccRollFillDateIssues`. Error table: [`positions:roll-cc`](./ipc-handlers.md#positionsroll-cc). Driven by [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md).
 
 ### `RollPmccShortCallPayloadSchema`
 
@@ -229,7 +237,7 @@ export const RollPmccShortCallPayloadSchema = RollPayloadBaseSchema.extend({
 export type RollPmccShortCallPayload = z.infer<typeof RollPmccShortCallPayloadSchema>
 ```
 
-Same fields as the wheel roll schemas — `positionId`, `costToClosePerContract`, `newPremiumPerContract`, `newExpiration`, `newStrike?`, `fillDate?` — with money crossing the IPC as numbers, formatted to 4-dp strings in the service (the convention every roll channel and `positions:create-pmcc` already use). Only `fillDate` is tightened to `IsoDateSchema`, and only here, because the PMCC fill date drives the open-short replay order; the wheel rolls' validation is unchanged. Zod guards shape and positivity (`.positive()` fires before the engine for `0`); every cross-field rule — open short present, fill not before the open short's fill, replacement expiring on/after the current short, before the LEAPS and after the fill, strike or expiration changed — belongs to the pure `rollPmccShortCall` engine and `pmccShortRollIssues`. Error table: [`positions:roll-pmcc-short`](./ipc-handlers.md#positionsroll-pmcc-short). Mirrored in the renderer as `RollPmccShortCallPayload = IpcPayload<'rollPmccShortCall'>`. Bound to `positions:roll-pmcc-short`. Driven by [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md).
+Same fields as the wheel roll schemas — `positionId`, `costToClosePerContract`, `newPremiumPerContract`, `newExpiration`, `newStrike?`, `fillDate?` — with money crossing the IPC as numbers, formatted to 4-dp strings in the service (the convention every roll channel and `positions:create-pmcc` already use). Only `fillDate` is tightened to `IsoDateSchema`, because the PMCC fill date drives the open-short replay order; us-104 left the wheel rolls' validation unchanged (us-127 later tightened `RollCcPayloadSchema` the same way). Zod guards shape and positivity (`.positive()` fires before the engine for `0`); every cross-field rule — open short present, fill not before the open short's fill, replacement expiring on/after the current short, before the LEAPS and after the fill, strike or expiration changed — belongs to the pure `rollPmccShortCall` engine and `pmccShortRollIssues`. Error table: [`positions:roll-pmcc-short`](./ipc-handlers.md#positionsroll-pmcc-short). Mirrored in the renderer as `RollPmccShortCallPayload = IpcPayload<'rollPmccShortCall'>`. Bound to `positions:roll-pmcc-short`. Driven by [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md).
 
 ### `RollPmccLeapsPayloadSchema`
 
@@ -485,6 +493,17 @@ Lives in `src/renderer/src/schemas/roll-pmcc-short-call.ts`; drives the `Roll Sh
 - **Defaults and payload:** `EMPTY_ROLL_PMCC_SHORT_CALL_DEFAULTS(today)` (empty inputs, `fillDate: today`; no `.default()` on the schema); `toRollPmccShortCallPayload(values, positionId)` maps `costToClose → costToClosePerContract`, `newPremium → newPremiumPerContract`, numbers via `inputToNumber`.
 - Driven by [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md).
 
+### Renderer covered-call roll schema — `rollCcSchema(ctx)`
+
+Lives in `src/renderer/src/schemas/roll-cc.ts` (new in us-127; the us-14 form's rules moved here). It drives the `Roll Covered Call` sheet (`RollCcSheet`), which validates on change.
+
+- **Factory over the open call:** `rollCcSchema(ctx)` takes `RollCcSchemaContext` — `{ openCall: OpenLegDates; today: string }`, where `OpenLegDates` (`{ fillDate, expiration }`, from `src/main/core/fill-date-window.ts`) is the open covered call being rolled and `today` is the Eastern day. `RollCcFormValues` is `z.input` of the schema. The sheet builds the context from its `ccOpenFillDate` and `expiration` props and a `today` prop that defaults to `marketToday()`.
+- **Field names are the form's snake_case keys:** `cost_to_close`, `new_premium`, `new_expiration`, `new_strike` and an optional `fill_date`, all strings.
+- **Field-level rules** (unchanged from us-14): `cost_to_close` and `new_premium` must parse to a number above zero (`Cost to close must be greater than zero`, `New premium must be greater than zero`); `new_expiration` is required (`New expiration is required`) and must be on or after the open call's expiration (`New expiration must be on or after the current expiration`); `new_strike` must be above zero (`Strike must be greater than zero`).
+- **The fill-date rule is the engine's, not a copy:** the `superRefine` calls `rollCcFillDateIssue(ctx, fill_date)`, which runs `ccRollFillDateIssues` and reports the first issue on `fill_date` with the engine's message. A blank fill date is judged as `today`, because that is what gets recorded; an incomplete date (`decidedDate` from `schemas/common.ts`) is not judged yet. `rollCcFillDateIssue` is exported so the sheet can also judge the watched value directly.
+- **Server refusals:** a rejected roll's field errors are placed on the form's fields with `applyIpcFieldErrors` (`src/renderer/src/lib/ipc-field-errors.ts`). The engine's `rollCc` stays the authority.
+- Driven by [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md); the default `today` is [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md)'s app clock.
+
 ### Renderer PMCC LEAPS roll schema — `rollPmccLeapsSchema(ctx)`
 
 Lives in `src/renderer/src/schemas/roll-pmcc-leaps.ts`; drives the `Roll LEAPS` sheet through `useRollPmccLeapsForm({ leaps, openShort }, today)` (`mode: 'onChange'`, `zodResolver`; returns `{ methods, schema }` so the form judges `valid` with the same instance).
@@ -549,7 +568,7 @@ A test seam, not a production contract: bound to `_test:pmcc-record-leg-event`, 
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-114 -->
 
 ## Result interfaces
 
@@ -652,6 +671,18 @@ interface GetPositionResult {
 **Planned (us-13, not yet implemented):** add `rollCount: number` (count of `legs` with `leg_role = 'ROLL_TO'`) so the renderer can show a "Roll #N" badge in the roll sheet and an informational warning at `rollCount >= 3`. No new IPC channel; this is a response widening on `positions:get`.
 
 Returned by `positions:get`. Introduced by [us-4 — Close a CSP early](../features/us-4-close-csp.md); extended by [us-11 — Wheel leg chain display](../features/us-11-wheel-leg-chain-display.md), [us-103 — PMCC cost-basis ledger](../features/us-103-pmcc-cost-basis.md) (`pmccLedger`), [us-104 — Roll a PMCC short call](../features/us-104-roll-pmcc-short-call.md) (`pmccOpenLegs`), and [us-13 — Roll a CSP down and out](../features/us-13-roll-csp-down-and-out.md) (planned).
+
+### `PositionDetailResult`
+
+```typescript
+interface PositionDetailResult extends GetPositionResult {
+  pmccTimeline: PmccTimeline | null // PMCC only; null for a wheel or a PMCC with no LEAPS leg
+  ivr: IvRankPair // us-114: assessed IV rank, or why there is none; every strategy
+  nextEarnings: string | null // us-114: stored next earnings date (YYYY-MM-DD); never fetched
+}
+```
+
+What `positions:get` returns: the position as every service reads it (`GetPositionResult`), plus the fields only the detail read pays for. It is a TypeScript interface in `src/main/schemas.ts`, not a Zod schema. **us-114** added the last two fields. `ivr` is the existing `IvRankPair` union from `src/main/services/iv-rank-lookup.ts`, imported as a type: exactly one of `ivRank` (`AssessedIvRank`, from `src/main/core/ivr-freshness.ts`) and `ivRankAbsence` (`IvRankAbsence`) is non-null. `nextEarnings` is the stored next print on or after Eastern today, or `null` when the store has never seen the ticker, holds no date, or holds only a past one. Both are carried for every strategy and are display-only; only the PMCC Roll Short Call sheet renders them. `getPosition`, the read the write services use, still returns `GetPositionResult` without them. The preload types `window.api.getPosition` from this interface, so the renderer needs no hand-written mirror. Field shapes: [`positions:get`](./ipc-handlers.md#positionsget). Driven by [us-114 — IV rank context in the PMCC Roll Short Call sheet](../features/us-114-pmcc-roll-ivr-context.md).
 
 ### `CloseCspPositionResult`
 
@@ -1024,7 +1055,7 @@ interface IpcStreamErrorEvent {
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-127,us-114,us-128 -->
 
 ## Driven by
 
@@ -1056,6 +1087,9 @@ interface IpcStreamErrorEvent {
 - [us-119 — Retire the PMCC short call](../features/us-119-retire-pmcc-short-call.md) — `ExpirePmccShortPayloadSchema` / `ExpirePmccShortPayload`, `ClosePmccShortPayloadSchema` / `ClosePmccShortPayload`, `PMCC_SHORT_RETIREMENT` with `PmccShortRetirementKind<O>` / `PmccShortRetireLeg<O>`, `ExpirePmccShortResult` / `ClosePmccShortResult` (over the private `RetirePmccShortResult<O>`, carrying `PmccRetiredCycle<O>`), `GetStockClosePayloadSchema` / `GetStockClosePayload` / `StockCloseResult`; first production writers of `SHORT_CALL_EXPIRED` / `SHORT_CALL_CLOSE` and `PMCC_SHORT_EXPIRED` / `PMCC_SHORT_CLOSED` (no new enum value, role or trigger); renderer `closePmccShortSchema(ctx)`, `ClosePmccShortFormContext`, `ClosePmccShortFormValues`, `EMPTY_CLOSE_PMCC_SHORT_DEFAULTS`, `toClosePmccShortPayload`
 - [us-120 — Close a PMCC by selling the LEAPS](../features/us-120-close-pmcc-position.md) — `WheelPhase + 'PMCC_CLOSED'` with `PmccPhase` / `PmccOpenPhase` / `PmccClosedPhase`, `PmccSettlementLegRole` / `PmccBasisLegRole` / `isPmccBasisLegRole`, `PmccTriggerEvent + 'PMCC_LEAPS_CLOSED'` with `PmccTerminalTriggerEvent`, `ClosePmccPayloadSchema` / `ClosePmccPayload` / `ClosePmccPositionResult`, `PmccCloseSettlement`, per-trigger `AppendPmccSnapshotOptions<T>` / `AppendedPmccSnapshot<T>`; first production writer of `LEAPS_CLOSE`; renderer `closePmccSchema(ctx)`, `ClosePmccFormContext`, `ClosePmccFormValues`, `SALE_PRICE_REQUIRED`, `closePmccDefaults`, `toClosePmccPayload`
 - [us-111 — Record a PMCC short call assignment](../features/us-111-pmcc-short-call-assignment.md) — `LegRole + 'LEAPS_EXERCISED' / 'ASSIGNMENT_COVER'`, exported `PMCC_SETTLEMENT_ROLE_VALUES` with `isPmccSettlementLegRole`, `PmccTriggerEvent + 'PMCC_ASSIGNMENT_CLOSED' / 'PMCC_SHORT_ASSIGNED'` (the first joining `PmccTerminalTriggerEvent`), `PmccAssignmentSettlement`, `PMCC_ASSIGNMENT_SETTLEMENT` / `PmccAssignmentOutcome`, `AssignPmccShortPayloadSchema` / `AssignPmccShortPayload` / `AssignPmccShortPositionResult`, `PmccAssignmentSettlementResult`, `PMCC_ASSIGNMENT_READS`; first production writer of `SHORT_CALL_ASSIGNED`; renderer `assignPmccShortSchema(ctx)`, `AssignPmccFormContext`, `AssignPmccFormValues`, `fieldsReadBy`, `assignPmccDefaults`, `toAssignPmccShortPayload`
+- [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md) — `RollCcPayloadSchema.fillDate` tightened to `IsoDateSchema`; renderer `rollCcSchema(ctx)`, `RollCcSchemaContext`, `RollCcFormValues`, `rollCcFillDateIssue`
+- [us-114 — IV rank context in the PMCC Roll Short Call sheet](../features/us-114-pmcc-roll-ivr-context.md) — `PositionDetailResult.ivr` (`IvRankPair`) and `PositionDetailResult.nextEarnings`
+- [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md) — no schema change; services take the Eastern `today` from their handler (`ServiceToday`), and `registerParsedPositionHandler` no longer takes `db`
 <!-- /generated -->
 
 <!-- generated:from us-35 -->
