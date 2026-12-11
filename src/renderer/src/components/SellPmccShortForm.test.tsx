@@ -105,8 +105,10 @@ type Draft = { strike: string; expiration: string; price: string; contracts?: st
 const NEXT_SHORT: Draft = { strike: '118', expiration: '2027-08-20', price: '1.95' }
 const BELOW_THE_LINE: Draft = { strike: '90', expiration: '2027-08-20', price: '1.50' }
 
+/** Types a short call by hand: `Not listed?` first, since the ladder replaces the inputs. */
 async function enter({ strike, expiration, price, contracts }: Draft): Promise<void> {
   const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Not listed? Enter strike and expiration' }))
   await user.type(screen.getByLabelText('Strike'), strike)
   await user.type(screen.getByLabelText('Expiration'), expiration)
   await user.type(screen.getByLabelText('Actual sale price / share'), price)
@@ -178,6 +180,19 @@ describe('SellPmccShortForm — the short-call section', () => {
         'XYZ calls before 2028-01-21, strikes above $85.00 · 20–45 DTE · Δ 0.25–0.35'
       )
     ).toBeInTheDocument()
+  })
+
+  // [US-129] The ladder replaces the contract dropdown; a pick fills in the mid.
+  it('picking the $118.00 row sets its strike, expiration and the 1.95 mid as the sale price', async () => {
+    render(<Harness />)
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: "Aug 20 '27 · $118.00 · Δ 0.30 · mid 1.95" })
+    )
+    expect(screen.getByLabelText('Actual sale price / share')).toHaveValue('1.95')
+    expect(screen.getByRole('group', { name: 'Credit' })).toHaveTextContent(
+      'Credit $195.00 · 28 DTE'
+    )
   })
 
   it('labels the fill as the actual sale price, defaults contracts to the LEAPS held and today', () => {

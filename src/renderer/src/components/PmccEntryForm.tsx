@@ -1,11 +1,16 @@
 // [US-101] The PMCC branch of the new-position sheet. Owns its <form>, the sheet body and
 // the footer, so the sheet mounts it as-is and hides it (never unmounts it) on toggle.
+// [US-129] In three steps — `1 · LEAPS`, `2 · Short call`, `3 · Fills` — inside the one form:
+// the step only decides what renders. Fields on other steps unmount but keep their values, and
+// the resolver still judges the whole entry on Record PMCC.
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import {
   FormProvider,
+  get,
   useForm,
   useWatch,
+  type FieldErrors,
   type FieldPath,
   type UseFormSetValue
 } from 'react-hook-form'
@@ -13,22 +18,38 @@ import {
   calculatePmccOpeningDebit,
   type PmccOpeningDebitResult
 } from '../../../main/core/costbasis'
+import { ipcFieldErrorsOf } from '../api/error'
 import type { CreatePmccPositionResponse } from '../api/positions'
 import { useCreatePmccPosition } from '../hooks/useCreatePmccPosition'
+import { usePmccLegChain } from '../hooks/usePmccLegChain'
 import { localToday } from '../lib/dates'
 import { applyIpcFieldErrors } from '../lib/ipc-field-errors'
 import { parseInputDecimal, parsePositiveInputDecimal } from '../lib/decimal-input'
 import { fmtMoneyGrouped } from '../lib/format'
 import { LEAPS_PRESET, SHORT_PRESET } from '../lib/pmcc-entry'
 import {
+  legIsSet,
+  pickLabel,
+  PICK_STEP_LEG,
+  PMCC_STEPS,
+  reachableSteps,
+  STEP_FIELDS,
+  stepErrorFlags,
+  stepWithError,
+  type PmccLeg,
+  type PmccStep
+} from '../lib/pmcc-entry-steps'
+import {
   EMPTY_PMCC_DEFAULTS,
   pmccEntrySchema,
   toCreatePmccPayload,
   type PmccEntryFormValues
 } from '../schemas/pmcc-entry'
+import { FillDetails } from './FillDetails'
 import type { PmccRecorded, SharedFieldsHandle } from './new-position-shared'
 import { PmccCashFlows } from './PmccCashFlows'
-import { PmccLegSection } from './PmccLegSection'
+import { PmccLegFill, PmccLegPick } from './PmccLegSection'
+import { PmccStepTabs } from './PmccStepTabs'
 import { AlertBox } from './ui/AlertBox'
 import { ErrorAlert } from './ui/ErrorAlert'
 import { Field } from './ui/FormField'
@@ -52,13 +73,16 @@ const SAVE_FAILED = 'Could not record PMCC. Your entries are preserved. Try agai
 
 type FormPath = FieldPath<PmccEntryFormValues>
 
-// Every path an IPC field error can land on; the engine's paths match the form's 1:1.
-const LEG_FIELDS = ['strike', 'expiration', 'fillPrice', 'fees', 'fillDate'] as const
-const FORM_PATHS: readonly FormPath[] = [
+/** Every path an error can sit on: the shared fields, then each step's own. The engine's IPC
+ *  field paths match the form's 1:1. */
+const ERROR_PATHS: readonly FormPath[] = [
   'ticker',
   'contracts',
-  ...LEG_FIELDS.flatMap((f) => [`long.${f}`, `short.${f}`] as const)
+  ...PMCC_STEPS.flatMap((step) => STEP_FIELDS[step])
 ]
+
+/** The two pick steps' fields: each leg's contract, strike and expiration. */
+const PICK_PATHS: readonly FormPath[] = [...STEP_FIELDS.leaps, ...STEP_FIELDS.short]
 
 /** The form path an IPC field error is shown on; `null` is the save alert. */
 function errorTarget(field: string): FormPath | null {
@@ -66,12 +90,16 @@ function errorTarget(field: string): FormPath | null {
   if (field === '__root__') return null
   // `__pair__` and the boundary-only rules (underlying, instrument, deliverable) have no
   // field of their own.
-  return FORM_PATHS.find((p) => p === field) ?? '__pair__'
+  return ERROR_PATHS.find((p) => p === field) ?? '__pair__'
 }
 
 // A leg's chain pick and fill belong to the ticker they were entered for; fees and fill
 // dates do not.
 const TICKER_BOUND_FIELDS = ['contractId', 'strike', 'expiration', 'fillPrice'] as const
+
+const TICKER_BOUND_PATHS: readonly FormPath[] = (['long', 'short'] as const).flatMap((leg) =>
+  TICKER_BOUND_FIELDS.map((field) => `${leg}.${field}` as const)
+)
 
 function clearTickerBoundFields(setValue: UseFormSetValue<PmccEntryFormValues>): void {
   ;(['long', 'short'] as const).forEach((leg) =>
@@ -112,6 +140,14 @@ function previewDebit([
   })
 }
 
+const NO_MANUAL: Record<PmccLeg, boolean> = { long: false, short: false }
+
+/** The step after / before `step` in step order. */
+const nextStep = (step: PmccStep): PmccStep =>
+  PMCC_STEPS[Math.min(PMCC_STEPS.indexOf(step) + 1, PMCC_STEPS.length - 1)]
+const previousStep = (step: PmccStep): PmccStep =>
+  PMCC_STEPS[Math.max(PMCC_STEPS.indexOf(step) - 1, 0)]
+
 export function PmccEntryForm({
   onRecorded,
   onCancel,
@@ -122,6 +158,8 @@ export function PmccEntryForm({
   today = localToday()
 }: PmccEntryFormProps): React.JSX.Element {
   const schema = useMemo(() => pmccEntrySchema(today), [today])
+  // `shouldUnregister` stays `false` (the default): a step's fields unmount when the trader
+  // moves on, and their values must survive until Record PMCC.
   const methods = useForm<PmccEntryFormValues>({
     resolver: zodResolver(schema),
     mode: 'onBlur',
@@ -133,32 +171,95 @@ export function PmccEntryForm({
     handleSubmit,
     setError,
     setValue,
+    setFocus,
     getValues,
+    getFieldState,
+    clearErrors,
+    trigger,
     formState: { errors, isSubmitting }
   } = methods
   const { mutate, isPending } = useCreatePmccPosition()
   // Set before `mutate`, cleared when it settles: `isPending` only reaches the button on the
   // next render, so a second click queued before it would otherwise record a second PMCC.
   const inFlight = useRef(false)
+  const [step, setStep] = useState<PmccStep>('leaps')
+  // Per leg, and owned here so it survives the leg's pick step unmounting.
+  const [manual, setManual] = useState<Record<PmccLeg, boolean>>(NO_MANUAL)
+  // A field to focus once the step holding it has rendered; a new object per request.
+  const [focusRequest, setFocusRequest] = useState<{ path: FormPath } | null>(null)
 
   useEffect(() => {
     onPendingChange?.(isPending)
   }, [isPending, onPendingChange])
 
-  useImperativeHandle(
-    sharedRef,
-    () => ({
-      getShared: () => ({ ticker: getValues('ticker'), contracts: getValues('contracts') }),
-      setShared: ({ ticker, contracts }) => {
-        if (ticker !== getValues('ticker')) {
-          setValue('ticker', ticker)
-          clearTickerBoundFields(setValue)
-        }
-        setValue('contracts', contracts)
+  // Runs after the pick step's own effect, which focuses its error alert when the leg is in
+  // ladder mode; in manual mode, or on Fills, the field itself takes focus here.
+  useEffect(() => {
+    if (focusRequest) setFocus(focusRequest.path)
+  }, [focusRequest, setFocus])
+
+  /** The trader's own step change: a later visit to a step must not pull focus to its error. */
+  function goTo(next: PmccStep): void {
+    setFocusRequest(null)
+    setStep(next)
+  }
+
+  /** A new ticker clears both legs' picks and fills, so the entry starts again on the LEAPS. */
+  function restartLegs(): void {
+    clearTickerBoundFields(setValue)
+    // Errors on what was cleared judged the old ticker's entry; fees and fill dates keep theirs.
+    clearErrors([...TICKER_BOUND_PATHS, '__pair__'])
+    clearErrors('root')
+    goTo('leaps')
+    setManual(NO_MANUAL)
+  }
+
+  useImperativeHandle(sharedRef, () => ({
+    getShared: () => ({ ticker: getValues('ticker'), contracts: getValues('contracts') }),
+    setShared: ({ ticker, contracts }) => {
+      if (ticker !== getValues('ticker')) {
+        setValue('ticker', ticker)
+        restartLegs()
       }
-    }),
-    [getValues, setValue]
-  )
+      setValue('contracts', contracts)
+    }
+  }))
+
+  const [ticker, longContractId, shortContractId, longStrike, longExpiration] = useWatch({
+    control,
+    name: ['ticker', 'long.contractId', 'short.contractId', 'long.strike', 'long.expiration']
+  })
+  const [shortStrike, shortExpiration] = useWatch({
+    control,
+    name: ['short.strike', 'short.expiration']
+  })
+  // Both legs' chains keep polling whatever the step: Fills reads both picked quotes.
+  const longChain = usePmccLegChain({
+    ticker,
+    contractId: longContractId,
+    preset: LEAPS_PRESET,
+    active
+  })
+  const shortChain = usePmccLegChain({
+    ticker,
+    contractId: shortContractId,
+    preset: SHORT_PRESET,
+    active
+  })
+  const legs = {
+    long: { strike: longStrike, expiration: longExpiration },
+    short: { strike: shortStrike, expiration: shortExpiration }
+  }
+  // One leg's contract can settle a rule on the other (strike above, expiration before the
+  // LEAPS): whenever a contract changes, re-check the pick fields that hold an error.
+  useEffect(() => {
+    const stale = PICK_PATHS.filter((path) => getFieldState(path).invalid)
+    if (stale.length > 0) void trigger(stale)
+  }, [longStrike, longExpiration, shortStrike, shortExpiration, getFieldState, trigger])
+
+  const reachable = reachableSteps(legs)
+  const picks = { leaps: pickLabel(legs.long), short: pickLabel(legs.short) }
+  const errorPaths = ERROR_PATHS.filter((path) => get(errors, path))
 
   const preview = useWatch({
     control,
@@ -174,6 +275,19 @@ export function PmccEntryForm({
   })
   const debit = previewDebit(preview)
 
+  /** Shows the first step holding an error, and focuses that error's field. */
+  function goToError(paths: readonly FormPath[]): void {
+    const target = stepWithError(paths)
+    if (target === null) return
+    setStep(target)
+    const path = STEP_FIELDS[target].find((p) => paths.includes(p))
+    if (path) setFocusRequest({ path })
+  }
+
+  function onInvalid(invalid: FieldErrors<PmccEntryFormValues>): void {
+    goToError(ERROR_PATHS.filter((path) => get(invalid, path)))
+  }
+
   function onSubmit(values: PmccEntryFormValues): void {
     if (isPending || inFlight.current) return
     inFlight.current = true
@@ -185,17 +299,23 @@ export function PmccEntryForm({
       onError: (error) => {
         inFlight.current = false
         applyIpcFieldErrors(error, setError, { target: errorTarget, saveMessage: SAVE_FAILED })
+        goToError(ipcFieldErrorsOf(error).flatMap((fe) => errorTarget(fe.field) ?? []))
       }
     })
   }
 
+  async function next(): Promise<void> {
+    if (await trigger([...STEP_FIELDS[step]])) goTo(nextStep(step))
+  }
+
   // Rule 16 and the boundary-only rules share one slot, whether client or server raised them.
   const pairError = errors.__pair__?.message
+  const pickLeg = step === 'fills' ? null : PICK_STEP_LEG[step]
 
   return (
     <FormProvider {...methods}>
       <form
-        onSubmit={(event) => void handleSubmit(onSubmit)(event)}
+        onSubmit={(event) => void handleSubmit(onSubmit, onInvalid)(event)}
         noValidate
         className="flex h-full min-h-0 flex-1 flex-col"
       >
@@ -208,7 +328,7 @@ export function PmccEntryForm({
           <div className="grid grid-cols-2 gap-4">
             <Field label="Ticker" htmlFor="pmcc-ticker" error={errors.ticker?.message}>
               <NumberInput
-                {...register('ticker', { onChange: () => clearTickerBoundFields(setValue) })}
+                {...register('ticker', { onChange: restartLegs })}
                 id="pmcc-ticker"
                 placeholder="TSLA"
                 hasError={Boolean(errors.ticker)}
@@ -228,69 +348,115 @@ export function PmccEntryForm({
               />
             </Field>
           </div>
-          <PmccLegSection
-            form="entry"
-            leg="long"
-            preset={LEAPS_PRESET}
-            today={today}
-            active={active}
+          <PmccStepTabs
+            current={step}
+            reachable={reachable}
+            picks={picks}
+            errors={stepErrorFlags(errorPaths)}
+            onStep={goTo}
+            disabled={isPending}
           />
-          <PmccLegSection
-            form="entry"
-            leg="short"
-            preset={SHORT_PRESET}
-            today={today}
-            active={active}
-          />
-          {pairError ? <ErrorAlert message={pairError} /> : null}
-          <PmccCashFlows debit={debit} />
-          <details className="font-wb-mono text-xs text-wb-text-secondary">
-            <summary className="cursor-pointer">Advanced · Thesis and notes</summary>
-            <div className="mt-3 flex flex-col gap-3">
-              <Field label="Thesis" htmlFor="pmcc-thesis" error={errors.thesis?.message}>
-                <NumberInput
-                  {...register('thesis')}
-                  id="pmcc-thesis"
-                  placeholder="Why this trade?"
-                />
-              </Field>
-              <Field label="Notes" htmlFor="pmcc-notes" error={errors.notes?.message}>
-                <NumberInput
-                  {...register('notes')}
-                  id="pmcc-notes"
-                  placeholder="Additional notes…"
-                />
-              </Field>
-            </div>
-          </details>
+          {pickLeg ? (
+            <PmccLegPick
+              key={pickLeg}
+              leg={pickLeg}
+              preset={pickLeg === 'long' ? LEAPS_PRESET : SHORT_PRESET}
+              chain={(pickLeg === 'long' ? longChain : shortChain).chain}
+              today={today}
+              manual={manual[pickLeg]}
+              onManualChange={(on) => setManual((current) => ({ ...current, [pickLeg]: on }))}
+              pairRule
+              onPicked={() => goTo(nextStep(step))}
+              focusError={focusRequest?.path.startsWith(`${pickLeg}.`) ? focusRequest : null}
+            />
+          ) : (
+            <>
+              <PmccLegFill
+                leg="long"
+                pick={picks.leaps}
+                quote={longChain.quote}
+                pairRule
+                inlineDetails={false}
+              />
+              <PmccLegFill
+                leg="short"
+                pick={picks.short}
+                quote={shortChain.quote}
+                pairRule
+                inlineDetails={false}
+              />
+              <FillDetails today={today} />
+              {pairError ? <ErrorAlert message={pairError} /> : null}
+              <PmccCashFlows debit={debit} />
+              <details className="font-wb-mono text-xs text-wb-text-secondary">
+                <summary className="cursor-pointer">Advanced · Thesis and notes</summary>
+                <div className="mt-3 flex flex-col gap-3">
+                  <Field label="Thesis" htmlFor="pmcc-thesis" error={errors.thesis?.message}>
+                    <NumberInput
+                      {...register('thesis')}
+                      id="pmcc-thesis"
+                      placeholder="Why this trade?"
+                    />
+                  </Field>
+                  <Field label="Notes" htmlFor="pmcc-notes" error={errors.notes?.message}>
+                    <NumberInput
+                      {...register('notes')}
+                      id="pmcc-notes"
+                      placeholder="Additional notes…"
+                    />
+                  </Field>
+                </div>
+              </details>
+            </>
+          )}
         </SheetBody>
         <SheetFooter>
-          <div className="flex w-full flex-col gap-3">
-            <div className="flex justify-between font-wb-mono text-sm">
-              <span className="text-wb-text-secondary">Initial net debit</span>
-              <strong data-testid="pmcc-initial-net-debit" className="text-wb-gold">
-                {debit ? fmtMoneyGrouped(debit.initialNetDebit) : '—'}
-              </strong>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+          {pickLeg ? (
+            <div className="grid w-full grid-cols-2 gap-3">
+              {step === 'leaps' ? (
+                <FormButton label="Cancel" variant="secondary" onClick={onCancel} />
+              ) : (
+                <FormButton
+                  label="Back"
+                  variant="secondary"
+                  onClick={() => goTo(previousStep(step))}
+                />
+              )}
               <FormButton
-                label="Cancel"
-                variant="secondary"
-                disabled={isPending}
-                onClick={onCancel}
-              />
-              <FormButton
-                label="Record PMCC"
-                pendingLabel="Recording…"
-                isPending={isPending}
-                disabled={isSubmitting}
-                data-testid="record-pmcc"
+                label="Next"
+                type="button"
+                disabled={!legIsSet(legs[pickLeg])}
+                onClick={() => void next()}
               />
             </div>
-            <span className="font-wb-mono text-[10px] text-wb-text-secondary">
-              Uses your actual fills. No order is placed.
-            </span>
-          </div>
+          ) : (
+            <div className="flex w-full flex-col gap-3">
+              <div className="flex justify-between font-wb-mono text-sm">
+                <span className="text-wb-text-secondary">Initial net debit</span>
+                <strong data-testid="pmcc-initial-net-debit" className="text-wb-gold">
+                  {debit ? fmtMoneyGrouped(debit.initialNetDebit) : '—'}
+                </strong>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormButton
+                  label="Back"
+                  variant="secondary"
+                  disabled={isPending}
+                  onClick={() => goTo(previousStep(step))}
+                />
+                <FormButton
+                  label="Record PMCC"
+                  pendingLabel="Recording…"
+                  isPending={isPending}
+                  disabled={isSubmitting}
+                  data-testid="record-pmcc"
+                />
+              </div>
+              <span className="font-wb-mono text-[10px] text-wb-text-secondary">
+                Uses your actual fills. No order is placed.
+              </span>
+            </div>
+          )}
         </SheetFooter>
       </form>
     </FormProvider>

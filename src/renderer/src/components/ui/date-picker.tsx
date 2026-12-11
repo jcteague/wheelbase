@@ -13,6 +13,8 @@ type DatePickerProps = {
   'aria-label'?: string
   'aria-describedby'?: string
   'data-testid'?: string
+  /** The trigger button, so a form can focus the field (React Hook Form's `setFocus`). */
+  ref?: React.Ref<HTMLButtonElement>
 }
 
 export function DatePicker({
@@ -23,7 +25,8 @@ export function DatePicker({
   id,
   'aria-label': ariaLabel,
   'aria-describedby': ariaDescribedBy,
-  'data-testid': dataTestId
+  'data-testid': dataTestId,
+  ref
 }: DatePickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
 
@@ -41,6 +44,7 @@ export function DatePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={ref}
           id={id}
           data-testid={dataTestId}
           type="button"

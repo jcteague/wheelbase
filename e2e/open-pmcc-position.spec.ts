@@ -1,7 +1,10 @@
 // [US-101] Open a PMCC position with two linked opening legs — one `it` per AC `Then`
 // (Linear OPT-7), one `it.each` row per Scenario Outline example. The AC's fixed dates
 // (2026-09-14 / 2027-09-17 / 2026-10-16) are generated relative to the run day so the
-// 368 / 32 DTE labels hold; the money figures are date-independent.
+// 368 / 32 DTE labels hold; the money figures are date-independent. [US-129] The PMCC form is
+// three steps — `1 · LEAPS`, `2 · Short call`, `3 · Fills` — so each case reaches a control on
+// the step that holds it.
+import { format, parseISO } from 'date-fns'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { localDate, localToday } from './dates'
@@ -16,10 +19,14 @@ import {
   fillPmccLegs,
   invokedIpcChannels,
   closePmcc,
+  expirationChips,
+  goToStep,
+  ladderContracts,
   launchPmcc,
   legSection,
   listPositions,
   noMatchingLeapsFixtures,
+  openFillDetails,
   openNewPositionSheet,
   pickDate,
   pmccFixture,
@@ -32,16 +39,25 @@ import {
   sheet,
   spyOnIpcChannels,
   sqlite,
+  stepPick,
   switchLegToManual,
   tableCount,
   tempDbPath,
   typeAndBlur,
   xyzChainFixtures,
-  type PmccLegFixture
+  type PmccLegFixture,
+  type PmccStep
 } from './pmcc-helpers'
 
 const TODAY = localToday()
 const FIXTURE = pmccFixture(TODAY)
+
+/** `Sep 17 '27` — an expiration as the expiration buttons, ladder rows and step tabs name it. */
+const chipDate = (iso: string): string => format(parseISO(iso), "MMM d ''yy")
+
+/** What the `1 · LEAPS` and `2 · Short call` tabs read once the fixture's contracts are picked. */
+const LEAPS_PICK = `${chipDate(FIXTURE.long.expiration)} $80`
+const SHORT_PICK = `${chipDate(FIXTURE.short.expiration)} $110`
 
 let app: ElectronApplication | undefined
 let dbPath: string
@@ -104,6 +120,26 @@ async function valueOf(page: Page, selector: string): Promise<string> {
   const control = page.locator(selector)
   const tag = await control.evaluate((el) => el.tagName)
   return tag === 'BUTTON' ? ((await control.textContent()) ?? '').trim() : control.inputValue()
+}
+
+/** `tab:<step>` keys read a step tab's pick rather than a control. */
+const TAB_KEYS: Record<string, PmccStep> = { 'tab:leaps': 'leaps', 'tab:short': 'short' }
+
+/** The step a control sits on; Ticker and Contracts per leg sit above the steps, on none. */
+function stepOf(selector: string): PmccStep | null {
+  if (selector.startsWith('#pmcc-')) return null
+  if (!selector.endsWith('-strike') && !selector.endsWith('-expiration')) return 'fills'
+  return selector.startsWith('#long-') ? 'leaps' : 'short'
+}
+
+/** [US-129] A value the entry must keep, read on its own step: a control's, or a tab's pick. */
+async function keptValue(page: Page, key: string): Promise<string> {
+  const tab = TAB_KEYS[key]
+  if (tab) return stepPick(page, tab)
+  const step = stepOf(key)
+  if (step) await goToStep(page, step)
+  if (key.endsWith('-fees') || key.endsWith('-fill-date')) await openFillDetails(page)
+  return valueOf(page, key)
 }
 
 async function expectEnabled(locator: Locator, enabled: boolean): Promise<void> {
@@ -205,17 +241,19 @@ describe('Scenario Outline: Switch the entry form in the same panel', () => {
     await selectPmcc(page)
 
     expect(await dialog!.evaluate((el) => el.isConnected)).toBe(true)
-    expect(await legSection(page, 'long').isVisible()).toBe(true)
-    expect(await legSection(page, 'short').isVisible()).toBe(true)
-    expect(await recordButton(page).isVisible()).toBe(true)
-    expect(await recordButton(page).textContent()).toBe('Record PMCC')
     expect(await openWheelButton(page).isVisible()).toBe(false)
     // Shared ticker and quantity carry over; the put's strike does not become a call strike.
     expect(await page.inputValue('#pmcc-ticker')).toBe('XYZ')
     expect(await page.inputValue('#pmcc-contracts')).toBe('2')
-    expect(await page.inputValue('#long-strike')).toBe('')
-    expect(await page.inputValue('#short-strike')).toBe('')
-    expect(await page.inputValue('#long-fill')).toBe('')
+    expect(await stepPick(page, 'leaps')).toBe('')
+    expect(await stepPick(page, 'short')).toBe('')
+    // [US-129] The two legs' rows and Record PMCC sit on `3 · Fills`, once both legs are picked.
+    await selectContract(page, 'long', LEAPS_SYMBOL())
+    await selectContract(page, 'short', SHORT_SYMBOL())
+    expect(await legSection(page, 'long').isVisible()).toBe(true)
+    expect(await legSection(page, 'short').isVisible()).toBe(true)
+    expect(await recordButton(page).isVisible()).toBe(true)
+    expect(await recordButton(page).textContent()).toBe('Record PMCC')
 
     await selectStandard(page)
     expect(await page.inputValue('#ticker')).toBe('XYZ')
@@ -228,7 +266,9 @@ describe('Scenario Outline: Switch the entry form in the same panel', () => {
     const page = await launchInPmcc()
     await page.fill('#pmcc-ticker', 'XYZ')
     await page.fill('#pmcc-contracts', '2')
+    // [US-129] The fill sits on `3 · Fills`, reached once both legs are picked.
     await selectContract(page, 'long', LEAPS_SYMBOL())
+    await selectContract(page, 'short', SHORT_SYMBOL())
     await page.fill('#long-fill', '25.00')
     const dialog = await sheet(page).elementHandle()
 
@@ -249,7 +289,7 @@ describe('Scenario Outline: Switch the entry form in the same panel', () => {
     // The PMCC draft is retained for switching back.
     await selectPmcc(page)
     expect(await page.inputValue('#long-fill')).toBe('25.00')
-    expect(await page.inputValue('#long-contract')).toBe(LEAPS_SYMBOL())
+    expect(await stepPick(page, 'leaps')).toBe(LEAPS_PICK)
     await selectStandard(page)
 
     // Submitting Standard records a plain wheel: no hidden PMCC leg rides along.
@@ -269,51 +309,54 @@ describe('Scenario Outline: Switch the entry form in the same panel', () => {
 })
 
 describe('Scenario: Select the two contracts independently', () => {
-  it('selecting the XYZ $80 call expiring in 368 days for the long leg shows its strike, expiration, 368 DTE, quote timestamp, and bid, ask, mid and delta', async () => {
+  // [US-129] Restated: the dropdown option and the quote strip became the expiration button, the
+  // ladder row and the step tab. A ladder row shows no quote timestamp; a quote's age shows only
+  // as the stale notice (the market-data outline's stale row), so the title no longer claims it.
+  it('selecting the XYZ $80 call expiring in 368 days for the long leg shows its strike, expiration, 368 DTE, and bid, ask, mid and delta', async () => {
     const page = await launchInPmcc()
     await page.fill('#pmcc-ticker', 'XYZ')
 
-    const option = page.locator(`#long-contract option[value="${LEAPS_SYMBOL()}"]`)
-    await option.waitFor({ state: 'attached' })
-    expect(await option.textContent()).toContain(`$80.00 · ${LEAPS_DTE} DTE · Δ 0.80 · mid $25.00`)
-    await selectContract(page, 'long', LEAPS_SYMBOL())
+    const expiration = chipDate(FIXTURE.long.expiration)
+    await sheet(page)
+      .getByRole('button', { name: `${expiration} · ${LEAPS_DTE} DTE`, exact: true })
+      .click()
+    const row = sheet(page).locator(`[data-contract-id="${LEAPS_SYMBOL()}"]`)
+    expect(await row.getAttribute('aria-label')).toBe(`${expiration} · $80.00 · Δ 0.80 · mid 25.00`)
+    expect(await row.textContent()).toContain('24.80 × 25.20')
+    await row.click()
 
-    expect(await page.inputValue('#long-strike')).toBe('80.00')
-    expect(await page.inputValue('#long-expiration')).toBe(FIXTURE.long.expiration)
-    expect(await fieldOf(page, 'long-expiration').textContent()).toContain(`${LEAPS_DTE} DTE`)
-    const long = (await legSection(page, 'long').textContent()) ?? ''
-    expect(long).toContain('Bid $24.80 · Ask $25.20 · Mid $25.00 · Δ 0.80')
-    expect(long).toMatch(/[A-Z][a-z]{2} \d{1,2}, \d{4} · \d{2}:\d{2} ET/)
-    // Nothing leaked into the short leg.
-    expect(await page.inputValue('#short-strike')).toBe('')
-    expect(await legSection(page, 'short').textContent()).toContain('No quote available')
+    expect(await stepPick(page, 'leaps')).toBe(LEAPS_PICK)
+    // Nothing leaked into the short leg: its ladder lists its call with no row picked.
+    await sheet(page).locator(`[data-contract-id="${SHORT_SYMBOL()}"]`).waitFor()
+    expect(await sheet(page).locator('[data-contract-id][aria-pressed="true"]').count()).toBe(0)
+    expect(await stepPick(page, 'short')).toBe('')
   })
 
   it('the short-call selection remains independent and is limited to XYZ calls', async () => {
     const page = await launchInPmcc()
     await page.fill('#pmcc-ticker', 'XYZ')
     await selectContract(page, 'long', LEAPS_SYMBOL())
-    await page.locator(`#short-contract option[value="${SHORT_SYMBOL()}"]`).waitFor({
-      state: 'attached'
-    })
+    // [US-129] Restated: the short call's step lists its own expiration and ladder.
+    const short = sheet(page).locator(`[data-contract-id="${SHORT_SYMBOL()}"]`)
+    await short.waitFor()
+    expect(await expirationChips(sheet(page)).getAttribute('aria-label')).toBe(
+      `${chipDate(FIXTURE.short.expiration)} · ${SHORT_DTE} DTE`
+    )
 
     // The ABC call and the XYZ put sit in the short band too; neither is offered.
-    const offered = await page
-      .locator('#short-contract option')
-      .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value).filter(Boolean))
-    expect(offered).toEqual([SHORT_SYMBOL()])
+    expect(await ladderContracts(sheet(page))).toEqual([SHORT_SYMBOL()])
+    expect(await short.textContent()).toContain('1.90 × 2.10')
 
     await selectContract(page, 'short', SHORT_SYMBOL())
-    expect(await page.inputValue('#short-strike')).toBe('110.00')
-    expect(await page.inputValue('#short-expiration')).toBe(FIXTURE.short.expiration)
-    expect(await fieldOf(page, 'short-expiration').textContent()).toContain(`${SHORT_DTE} DTE`)
+    expect(await stepPick(page, 'short')).toBe(SHORT_PICK)
     expect(await legSection(page, 'short').textContent()).toContain(
-      'Bid $1.90 · Ask $2.10 · Mid $2.00 · Δ 0.30'
+      `${SHORT_PICK} callmid 2.00 · Δ 0.30`
     )
     // The long selection is untouched.
-    expect(await page.inputValue('#long-contract')).toBe(LEAPS_SYMBOL())
-    expect(await page.inputValue('#long-strike')).toBe('80.00')
-    expect(await page.inputValue('#long-expiration')).toBe(FIXTURE.long.expiration)
+    expect(await stepPick(page, 'leaps')).toBe(LEAPS_PICK)
+    expect(await legSection(page, 'long').textContent()).toContain(
+      `${LEAPS_PICK} callmid 25.00 · Δ 0.80`
+    )
   })
 
   it('the actual fill price remains a separate required input', async () => {
@@ -323,9 +366,12 @@ describe('Scenario: Select the two contracts independently', () => {
     await selectContract(page, 'long', LEAPS_SYMBOL())
     await selectContract(page, 'short', SHORT_SYMBOL())
 
-    // The quote's mid is never copied into the fill.
-    expect(await page.inputValue('#long-fill')).toBe('')
-    expect(await page.inputValue('#short-fill')).toBe('')
+    // [US-129] Restated: a ladder pick pre-fills each fill with the mid, which the trader then
+    // confirms or corrects — the fill is still its own input. Emptied, it is required.
+    expect(await page.inputValue('#long-fill')).toBe('25.00')
+    expect(await page.inputValue('#short-fill')).toBe('2.00')
+    await typeAndBlur(page, '#long-fill', '')
+    await typeAndBlur(page, '#short-fill', '')
 
     // Record PMCC stays available; selecting it names each missing fill and records nothing.
     await recordButton(page).click()
@@ -343,8 +389,12 @@ describe('Scenario: Select the two contracts independently', () => {
 describe('Scenario: Review the initial cash flows', () => {
   it('shows LEAPS purchase cost $2,500.00 and Short-call credit $200.00', async () => {
     const page = await launchInPmcc()
-    expect(await cashRow(page, 'LEAPS purchase cost').textContent()).toBe('LEAPS purchase cost—')
+    // [US-129] The cash flows sit on `3 · Fills`, which the picks reach with each mid already in
+    // its fill; an emptied fill shows the dash.
     await fillPmccLegs(page, FIXTURE, { today: TODAY })
+    await typeAndBlur(page, '#long-fill', '')
+    expect(await cashRow(page, 'LEAPS purchase cost').textContent()).toBe('LEAPS purchase cost—')
+    await typeAndBlur(page, '#long-fill', FIXTURE.long.fill)
 
     expect(await cashRow(page, 'LEAPS purchase cost').textContent()).toBe(
       'LEAPS purchase cost$2,500.00'
@@ -380,6 +430,7 @@ describe('Scenario: Review the initial cash flows', () => {
     const page = await launchFilledPmcc()
     expect(await netDebit(page).textContent()).toBe('$2,300.00')
 
+    await openFillDetails(page)
     await typeAndBlur(page, '#long-fees', '1.00')
     await typeAndBlur(page, '#short-fees', '1.00')
 
@@ -487,13 +538,13 @@ type RejectStep = {
   apply: (page: Page) => Promise<void>
   /** Where the error is shown: a control id (its Field) or the pair-level slot. */
   at: string | 'pair'
-  /** Controls whose entered value must survive, with that value. */
+  /** Controls (or `tab:<step>` picks) whose entered value must survive, with that value. */
   kept: Record<string, string>
 }
 
 type UiRejectRow = { invalidCase: string; message: string; steps: RejectStep[] }
 
-const BASE_KEPT = { '#pmcc-ticker': 'XYZ', '#long-strike': '80.00' }
+const BASE_KEPT = { '#pmcc-ticker': 'XYZ', 'tab:leaps': LEAPS_PICK }
 
 const UI_REJECT_ROWS: UiRejectRow[] = [
   {
@@ -582,7 +633,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
     message: 'Fees cannot be negative.',
     steps: [
       {
-        apply: (page) => typeAndBlur(page, '#long-fees', '-1'),
+        apply: async (page) => {
+          await openFillDetails(page)
+          await typeAndBlur(page, '#long-fees', '-1')
+        },
         at: 'long-fees',
         kept: { ...BASE_KEPT, '#long-fees': '-1', '#long-fill': '25.00' }
       }
@@ -593,7 +647,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
     message: 'Fill date cannot be in the future.',
     steps: [
       {
-        apply: (page) => pickDate(page, '#long-fill-date', localDate(1)),
+        apply: async (page) => {
+          await openFillDetails(page)
+          await pickDate(page, '#long-fill-date', localDate(1))
+        },
         at: 'long-fill-date',
         kept: { ...BASE_KEPT, '#long-fill-date': localDate(1), '#long-fill': '25.00' }
       }
@@ -604,7 +661,10 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
     message: 'LEAPS must be acquired no later than the short-call fill.',
     steps: [
       {
-        apply: (page) => pickDate(page, '#short-fill-date', localDate(-1)),
+        apply: async (page) => {
+          await openFillDetails(page)
+          await pickDate(page, '#short-fill-date', localDate(-1))
+        },
         at: 'short-fill-date',
         kept: { ...BASE_KEPT, '#short-fill-date': localDate(-1), '#long-fill-date': TODAY }
       }
@@ -630,8 +690,9 @@ const UI_REJECT_ROWS: UiRejectRow[] = [
     steps: [
       {
         apply: async (page) => {
-          await switchLegToManual(page, 'long')
+          await openFillDetails(page)
           await pickDate(page, '#long-fill-date', localDate(-5))
+          await switchLegToManual(page, 'long')
           await pickDate(page, '#long-expiration', localDate(-1))
         },
         at: 'long-expiration',
@@ -717,7 +778,11 @@ describe('Scenario Outline: Reject an unsupported or incomplete entry', () => {
       expect(await sheet(page).getByRole('alert').count()).toBe(0)
 
       for (const step of steps) {
+        // [US-129] Each change is made from `3 · Fills` (a contract change goes to its own step),
+        // and Record PMCC sits there; an error then returns to the step that owns it.
+        await goToStep(page, 'fills')
         await step.apply(page)
+        await goToStep(page, 'fills')
         await recordButton(page).click()
         const slot =
           step.at === 'pair'
@@ -726,8 +791,8 @@ describe('Scenario Outline: Reject an unsupported or incomplete entry', () => {
         await slot.waitFor({ timeout: 5_000 })
         expect(await slot.textContent()).toBe(message)
         expect(await sheet(page).isVisible()).toBe(true)
-        for (const [selector, value] of Object.entries(step.kept)) {
-          expect(await valueOf(page, selector), selector).toBe(value)
+        for (const [key, value] of Object.entries(step.kept)) {
+          expect(await keptValue(page, key), key).toBe(value)
         }
         expect(await listPositions(page)).toEqual([])
       }
@@ -756,9 +821,9 @@ type MarketRow = {
   notice: string
   /** Called per run, so fixture timestamps are relative to that run's launch. */
   launch: () => Parameters<typeof launchPmcc>[1]
-  /** Brings about the state after the fill is typed (a chain pick, for the stale row). */
+  /** Brings about the state (a chain pick, for the stale row). */
   reach?: (page: Page) => Promise<void>
-  /** The long leg's contract picker value that must survive. */
+  /** The LEAPS contract that must stay picked, or `''` for none. */
   keptContract: string
 }
 
@@ -805,30 +870,37 @@ describe('Scenario Outline: Continue when market data cannot supply a selection'
       const page = await launchInPmcc(opts())
       await page.fill('#pmcc-ticker', 'XYZ')
       await typeAndBlur(page, '#pmcc-contracts', '1')
-      await typeAndBlur(page, '#long-fill', '25.00')
       await reach?.(page)
 
-      const box = legSection(page, 'long').getByRole('status').filter({ hasText: notice })
+      // [US-129] The notice shows on the pick step, in place of (or above) the ladder. The fills
+      // sit on `3 · Fills`, so they are typed once both contracts are entered by hand below.
+      await goToStep(page, 'leaps')
+      const box = sheet(page).getByRole('status').filter({ hasText: notice })
       await box.waitFor({ timeout: 20_000 })
       expect(await box.textContent()).toBe(notice)
-      expect(await page.inputValue('#long-fill')).toBe('25.00')
-      expect(await page.inputValue('#long-contract')).toBe(keptContract)
-      if (keptContract) expect(await page.inputValue('#long-strike')).toBe('80.00')
-
-      if (notice.startsWith('No matching')) {
-        // Only the LEAPS band is empty; the short picker still lists its contract.
-        expect(
-          await page.locator(`#short-contract option[value="${SHORT_SYMBOL()}"]`).count()
-        ).toBe(1)
+      expect(await stepPick(page, 'leaps')).toBe(keptContract ? LEAPS_PICK : '')
+      if (keptContract) {
+        const row = sheet(page).locator(`[data-contract-id="${keptContract}"]`)
+        expect(await row.getAttribute('aria-pressed')).toBe('true')
       }
 
-      // Manual contract and fill entry remain available, and the fill survives it.
+      // Manual contract and fill entry remain available.
       await enterLegManually(page, 'long', FIXTURE.long)
+      if (notice.startsWith('No matching')) {
+        // Only the LEAPS band is empty; the short ladder still lists its contract.
+        await goToStep(page, 'short')
+        await expect.poll(() => ladderContracts(sheet(page))).toEqual([SHORT_SYMBOL()])
+      }
       await enterLegManually(page, 'short', FIXTURE.short)
+      await goToStep(page, 'fills')
+      await typeAndBlur(page, '#long-fill', FIXTURE.long.fill)
       await typeAndBlur(page, '#short-fill', FIXTURE.short.fill)
-      expect(await page.inputValue('#long-fill')).toBe('25.00')
+
+      // The fill survives a return to the hand-entered LEAPS.
+      await goToStep(page, 'leaps')
       expect(await valueOf(page, '#long-expiration')).toBe(FIXTURE.long.expiration)
-      if (notice.startsWith('Loading')) expect(await box.isVisible()).toBe(true)
+      await goToStep(page, 'fills')
+      expect(await page.inputValue('#long-fill')).toBe('25.00')
       await expectEnabled(recordButton(page), true)
 
       await recordPmcc(page)
@@ -857,15 +929,15 @@ describe('Scenario: Recover from a failed save without a partial position', () =
     )
     expect(await sheet(page).isVisible()).toBe(true)
     expect(await page.getByRole('button', { name: 'PMCC', pressed: true }).count()).toBe(1)
-    for (const [selector, value] of Object.entries({
+    for (const [key, value] of Object.entries({
       '#pmcc-ticker': 'XYZ',
       '#pmcc-contracts': '1',
-      '#long-contract': LEAPS_SYMBOL(),
+      'tab:leaps': LEAPS_PICK,
       '#long-fill': '25.00',
-      '#short-contract': SHORT_SYMBOL(),
+      'tab:short': SHORT_PICK,
       '#short-fill': '2.00'
     })) {
-      expect(await page.inputValue(selector), selector).toBe(value)
+      expect(await keptValue(page, key), key).toBe(value)
     }
     await expectNothingRecorded(page)
     await expectEnabled(recordButton(page), true)
@@ -893,7 +965,9 @@ describe('Scenario: Cancel without recording', () => {
     await openNewPositionSheet(page)
     await selectPmcc(page)
     await page.fill('#pmcc-ticker', 'XYZ')
-    await typeAndBlur(page, '#long-fill', '25.00')
+    // [US-129] A draft: the LEAPS picked. Cancel sits on `1 · LEAPS`.
+    await selectContract(page, 'long', LEAPS_SYMBOL())
+    await goToStep(page, 'leaps')
     await sheet(page)
       .locator('button:visible', { hasText: /^Cancel$/ })
       .click()

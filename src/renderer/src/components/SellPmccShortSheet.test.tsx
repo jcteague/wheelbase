@@ -76,6 +76,7 @@ const record = (): HTMLElement => screen.getByRole('button', { name: 'Record Sho
 
 async function enterNextShort(): Promise<void> {
   const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Not listed? Enter strike and expiration' }))
   await user.type(screen.getByLabelText('Strike'), '118')
   await user.type(screen.getByLabelText('Expiration'), '2027-08-20')
   await user.type(screen.getByLabelText('Actual sale price / share'), '1.95')

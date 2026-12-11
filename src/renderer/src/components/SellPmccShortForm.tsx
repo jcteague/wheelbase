@@ -76,7 +76,6 @@ export function SellPmccShortForm({
           today={today}
         />
         <PmccLegSection
-          form="sell"
           leg="short"
           preset={SHORT_PRESET}
           today={today}

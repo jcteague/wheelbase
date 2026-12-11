@@ -23,6 +23,13 @@ it('forwards aria-describedby to the trigger button', () => {
   )
 })
 
+// [US-129] React Hook Form's `setFocus` reaches a Controller's field through its ref.
+it('hands its ref to the trigger button, so the field can be focused', () => {
+  const ref = { current: null as HTMLButtonElement | null }
+  render(<DatePicker ref={ref} aria-label="Expiration" onChange={() => {}} />)
+  expect(ref.current).toBe(screen.getByRole('button', { name: 'Expiration' }))
+})
+
 describe('the trigger', () => {
   it('shows the chosen day', () => {
     render(<DatePicker value="2027-04-03" onChange={() => {}} />)

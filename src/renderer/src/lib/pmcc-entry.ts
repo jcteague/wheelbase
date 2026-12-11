@@ -1,11 +1,18 @@
 // [US-101] The PMCC contract picker's view model. Pure: the chain arrives through
 // `useCallChain`, and everything here only filters, labels and classifies it.
-import { addDays, differenceInMilliseconds, format, parseISO, subDays } from 'date-fns'
+import {
+  addDays,
+  differenceInCalendarDays,
+  differenceInMilliseconds,
+  format,
+  parseISO,
+  subDays
+} from 'date-fns'
 import Decimal from 'decimal.js'
 import { shortExpiresBeforeLeaps, shortStrikeAboveLeaps } from '../../../main/core/pmcc-rules'
 import { parseOccSymbol } from '../../../shared/option-symbol'
 import type { OptionChainQuote } from '../api/market-data'
-import { computeDteFromInput, fmtMoney } from './format'
+import { fmtMoney } from './format'
 
 /** One leg's chain filter: a DTE band, an absolute-delta band, and which side of the
  *  underlying price its strikes sit on. */
@@ -54,8 +61,14 @@ export interface ShortCallChainBounds {
   strikeAbove: string
 }
 
-/** What a chain pick writes into a leg; `null` means "Enter manually". */
-export type ContractSelection = { contractId: string; strike: string; expiration: string }
+/** [US-129] What a chain pick writes into a leg: the contract, its strike and expiration, and
+ *  its mid as the default fill. */
+export type ContractSelection = {
+  contractId: string
+  strike: string
+  expiration: string
+  fillPrice: string
+}
 
 /** The detail page's `SNAPSHOT_STALE_THRESHOLD_MS`, so "stale" means the same thing everywhere. */
 export const STALE_QUOTE_MS = 5 * 60 * 1000
@@ -157,9 +170,100 @@ export function strikeBounds(
   return preset.side === 'below' ? { strikeTo: underlyingPrice } : { strikeFrom: underlyingPrice }
 }
 
-export function formatContractOption(q: OptionChainQuote, today: Date): string {
-  const expiration = format(parseISO(q.expiration), 'MMM d, yyyy')
-  const dte = computeDteFromInput(q.expiration, today)
-  const delta = q.greeks ? new Decimal(q.greeks.delta).abs().toFixed(2) : '—'
-  return `${expiration} · ${fmtMoney(q.strike)} · ${dte} DTE · Δ ${delta} · mid ${fmtMoney(q.mid)}`
+/** [US-129] A short expiration label: `Sep 17 '27`. */
+export const SHORT_EXPIRATION_FORMAT = "MMM d ''yy"
+
+/** Strikes, mids and deltas on the ladder read to the cent. */
+const CENTS = 2
+
+/** One expiration button and its strike ladder. */
+export type ExpirationGroup = { expiration: string; dte: number; contracts: OptionChainQuote[] }
+
+/** Calendar days from `today` to a chain expiration (always an ISO day, unlike a typed input). */
+const dteOf = (expiration: string, today: Date): number =>
+  differenceInCalendarDays(parseISO(expiration), today)
+
+const byStrike = (a: OptionChainQuote, b: OptionChainQuote): number =>
+  new Decimal(a.strike).comparedTo(b.strike)
+
+/** The chain by expiration, earliest first, each group's strikes ascending. */
+export function groupChainByExpiration(
+  contracts: OptionChainQuote[],
+  today: Date
+): ExpirationGroup[] {
+  const byExpiration = contracts.reduce<Record<string, OptionChainQuote[]>>(
+    (groups, q) => ({ ...groups, [q.expiration]: [...(groups[q.expiration] ?? []), q] }),
+    {}
+  )
+  // ISO days sort as strings.
+  return Object.keys(byExpiration)
+    .sort()
+    .map((expiration) => ({
+      expiration,
+      dte: dteOf(expiration, today),
+      contracts: [...byExpiration[expiration]].sort(byStrike)
+    }))
+}
+
+/** The expiration a pick step opens on: the picked contract's, else the first holding a contract
+ *  with Greeks (an in-band one: `filterCallChain` keeps no other), else the first. */
+export function defaultExpiration(
+  groups: ExpirationGroup[],
+  selectedContractId?: string
+): string | null {
+  const holding = (test: (q: OptionChainQuote) => boolean): ExpirationGroup | undefined =>
+    groups.find((g) => g.contracts.some(test))
+  const picked = selectedContractId
+    ? holding((q) => q.contractId === selectedContractId)
+    : undefined
+  return (picked ?? holding((q) => q.greeks !== undefined) ?? groups[0])?.expiration ?? null
+}
+
+/** What picking `quote` writes into the leg; the fill defaults to the mid, half up to the cent. */
+export function toContractSelection(quote: OptionChainQuote): ContractSelection {
+  return {
+    contractId: quote.contractId,
+    strike: new Decimal(quote.strike).toFixed(CENTS),
+    expiration: quote.expiration,
+    fillPrice: new Decimal(quote.mid).toDecimalPlaces(CENTS, Decimal.ROUND_HALF_UP).toFixed(CENTS)
+  }
+}
+
+/** `Sep 17 '27` — an expiration as the expiration buttons, ladder rows and step tabs name it. */
+export const shortExpiration = (expiration: string): string =>
+  format(parseISO(expiration), SHORT_EXPIRATION_FORMAT)
+
+/** An expiration button's two lines: `Sep 17 '27` over `286 DTE`. */
+export function expirationChipLabel(
+  expiration: string,
+  today: Date
+): { date: string; dte: string } {
+  return {
+    date: shortExpiration(expiration),
+    dte: `${dteOf(expiration, today)} DTE`
+  }
+}
+
+const cents = (value: string): string => new Decimal(value).toFixed(CENTS)
+
+/** A ladder row's four cells: `$90.00` · `0.78` · `21.00 × 21.60` · `21.30`; Δ reads `—`
+ *  without Greeks. */
+export function ladderCells(q: OptionChainQuote): {
+  strike: string
+  delta: string
+  bidAsk: string
+  mid: string
+} {
+  return {
+    strike: fmtMoney(q.strike),
+    delta: q.greeks ? new Decimal(q.greeks.delta).abs().toFixed(CENTS) : '—',
+    bidAsk: `${cents(q.bid)} × ${cents(q.ask)}`,
+    mid: cents(q.mid)
+  }
+}
+
+/** A ladder row's accessible name: `Sep 17 '27 · $90.00 · Δ 0.78 · mid 21.30`. */
+export function ladderRowLabel(q: OptionChainQuote): string {
+  const { strike, delta, mid } = ladderCells(q)
+  return `${shortExpiration(q.expiration)} · ${strike} · Δ ${delta} · mid ${mid}`
 }

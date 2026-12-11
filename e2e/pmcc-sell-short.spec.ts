@@ -8,7 +8,9 @@ import type { Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { reachHoldingSharesState } from './helpers'
 import {
+  expirationChips,
   invokedIpcChannels,
+  ladderContracts,
   spyOnIpcChannels,
   sqlite,
   tableCount,
@@ -86,15 +88,11 @@ const rowCounts = (dbPath: string): { legs: number; snapshots: number } => ({
   snapshots: tableCount(dbPath, 'cost_basis_snapshots')
 })
 
-/** `Aug 20, 2027` — the date as the chain picker names it. */
-const pickerDate = (iso: string): string => format(parseISO(iso), 'MMM d, yyyy')
+/** `Aug 20 '27` — the date as the expiration buttons and ladder rows name it (US-129). */
+const pickerDate = (iso: string): string => format(parseISO(iso), "MMM d ''yy")
 
-/** The chain picker's offered contracts (its option values), placeholder excluded. */
-async function offeredContracts(page: Page): Promise<string[]> {
-  return sellSheet(page)
-    .locator('#short-contract option:not([value=""])')
-    .evaluateAll((options) => options.map((option) => option.getAttribute('value') ?? ''))
-}
+/** [US-129] The ladder's offered contracts under the selected expiration. */
+const offeredContracts = (page: Page): Promise<string[]> => ladderContracts(sellSheet(page))
 
 describe('US-115 — Sell a subsequent short call against an open LEAPS', () => {
   it('Sell the next short call', async () => {
@@ -154,10 +152,17 @@ describe('US-115 — Sell a subsequent short call against an open LEAPS', () => 
       ])
 
     await pickContract(page, TARGET_SYMBOL())
-    expect(await offeredContracts(page)).toEqual([TARGET_SYMBOL(), BELOW_LINE_SYMBOL()])
-    expect(await sellSheet(page).locator(`option[value="${TARGET_SYMBOL()}"]`).textContent()).toBe(
-      `${pickerDate(shift('2027-08-20'))} · $118.00 · 28 DTE · Δ 0.30 · mid $1.95`
+    // [US-129] The ladder lists one expiration's strikes, lowest first; the expiration button
+    // carries the DTE and the row the strike, Δ and mid.
+    expect(await expirationChips(sellSheet(page)).getAttribute('aria-label')).toBe(
+      `${pickerDate(shift('2027-08-20'))} · 28 DTE`
     )
+    expect(await offeredContracts(page)).toEqual([BELOW_LINE_SYMBOL(), TARGET_SYMBOL()])
+    expect(
+      await sellSheet(page)
+        .locator(`[data-contract-id="${TARGET_SYMBOL()}"]`)
+        .getAttribute('aria-label')
+    ).toBe(`${pickerDate(shift('2027-08-20'))} · $118.00 · Δ 0.30 · mid 1.95`)
     expect(
       await sellSheet(page)
         .getByText(
@@ -173,6 +178,7 @@ describe('US-115 — Sell a subsequent short call against an open LEAPS', () => 
     await openDetail(page, await seedNearLeaps(page))
     await openSellSheet(page)
     await pickContract(page, NEAR_INSIDE_SYMBOL())
+    expect(await expirationChips(sellSheet(page)).count()).toBe(1)
     expect(await offeredContracts(page)).toEqual([NEAR_INSIDE_SYMBOL()])
   })
 
@@ -464,8 +470,12 @@ describe('US-115 — Sell a subsequent short call against an open LEAPS', () => 
     expect(await textOf(alert)).toBe(
       'Could not record the short call. Your entries are preserved. Try again.'
     )
-    expect(await page.inputValue('#short-strike')).toBe('118.00')
-    expect(await page.inputValue('#short-expiration')).toBe(shift('2027-08-20'))
+    // [US-129] A ladder pick has no strike or expiration input: the picked row stays pressed.
+    expect(
+      await sellSheet(page)
+        .locator(`[data-contract-id="${TARGET_SYMBOL()}"]`)
+        .getAttribute('aria-pressed')
+    ).toBe('true')
     expect(await page.inputValue('#short-fill')).toBe('1.95')
     expect(await textOf(page.locator('#short-fill-date'))).toBe(today())
     expect(rowCounts(dbPath)).toEqual({ legs: before.legs, snapshots: 0 })

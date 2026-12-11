@@ -1,6 +1,6 @@
 // Grouped money text with the app's U+2212 minus. Shared so core engines (the PMCC cockpit lane
 // reasons [US-118]) and the renderer (the PMCC card [US-108], the leg timeline [US-109]) format
-// money one way.
+// money one way. [US-129] adds the short strike label the PMCC step tabs read.
 import Decimal from 'decimal.js'
 
 const GROUPED_MONEY = new Intl.NumberFormat('en-US', {
@@ -27,4 +27,19 @@ export function signedMoneyGrouped(value: string): string {
 export function minusMoneyGrouped(value: string): string {
   const amount = new Decimal(value)
   return `${amount.lt(0) ? '−' : ''}${fmtMoneyGrouped(amount.abs().toString())}`
+}
+
+const WHOLE_DOLLARS = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0
+})
+
+/** A strike as a short label: whole dollars drop the cents (`90.0000` → `$90`), anything else
+ *  reads as `fmtMoneyGrouped` (`107.5` → `$107.50`). Rounds half up to the cent first. */
+export function fmtStrikeShort(value: string): string {
+  const cents = new Decimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+  return cents.isInteger()
+    ? WHOLE_DOLLARS.format(cents.toNumber())
+    : fmtMoneyGrouped(cents.toString())
 }

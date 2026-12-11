@@ -1,8 +1,13 @@
 // Grouped money text, shared by core lane reasons [US-118] and the renderer. [US-108] Signed
 // money: `+` on a gain, the app's U+2212 `−` on a loss. [US-109] Unsigned money that still reads a
-// negative with the U+2212 `−`.
+// negative with the U+2212 `−`. [US-129] A strike as a short label: `$90`, but `$107.50`.
 import { describe, expect, it } from 'vitest'
-import { fmtMoneyGrouped, minusMoneyGrouped, signedMoneyGrouped } from './money-text'
+import {
+  fmtMoneyGrouped,
+  fmtStrikeShort,
+  minusMoneyGrouped,
+  signedMoneyGrouped
+} from './money-text'
 
 describe('fmtMoneyGrouped', () => {
   it.each([
@@ -42,5 +47,18 @@ describe('minusMoneyGrouped', () => {
     ['-2120.0000', '−$2,120.00']
   ])('%s reads %s', (value, expected) => {
     expect(minusMoneyGrouped(value)).toBe(expected)
+  })
+})
+
+describe('fmtStrikeShort', () => {
+  it.each([
+    ['90.0000', '$90'],
+    ['107.5', '$107.50'],
+    ['1250', '$1,250'],
+    // ROUND_HALF_UP at the third decimal: a half-even or truncating rounding reads $90.00 / $90.
+    ['90.005', '$90.01'],
+    ['89.995', '$90']
+  ])('%s reads %s', (value, expected) => {
+    expect(fmtStrikeShort(value)).toBe(expected)
   })
 })

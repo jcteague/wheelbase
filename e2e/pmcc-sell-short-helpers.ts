@@ -5,12 +5,18 @@
 // (research.md ADR "E2e runs on the real clock"). `shift` is the one place that offset is applied:
 // the seeded legs, the chain fixture and every displayed date a spec expects all go through it,
 // so day counts (28 DTE, 182 DTE, 7 days uncovered) and money stay the story's literals.
-import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { CLOSED_SESSION, buildLaunchEnv, getPage, launchElectron } from './assignment-helpers'
-import { nyToday } from './dates'
 import { flatStockQuote, optionSnapshot } from './market-data-fixtures'
-import { closePmcc, occSymbol, pickDate, tempDbPath, typeAndBlur } from './pmcc-helpers'
+import {
+  closePmcc,
+  occSymbol,
+  pickDate,
+  pickFromLadder,
+  shiftFrom,
+  tempDbPath,
+  typeAndBlur
+} from './pmcc-helpers'
 import { type Variant, VARIANTS, backgroundLegs } from './pmcc-timeline-helpers'
 
 // ── Dates ────────────────────────────────────────────────────────────────────
@@ -19,10 +25,7 @@ import { type Variant, VARIANTS, backgroundLegs } from './pmcc-timeline-helpers'
 const STORY_TODAY = '2027-07-23'
 
 /** `iso` moved by as many days as today (New York) is from the story's 2027-07-23. */
-export function shift(iso: string): string {
-  const offset = differenceInCalendarDays(parseISO(nyToday()), parseISO(STORY_TODAY))
-  return format(addDays(parseISO(iso), offset), 'yyyy-MM-dd')
-}
+export const shift = shiftFrom(STORY_TODAY)
 
 /** `T`: the run day, the story's 2027-07-23. */
 export const today = (): string => shift(STORY_TODAY)
@@ -213,11 +216,12 @@ export async function openSellSheet(page: Page): Promise<void> {
   await sellSheet(page).waitFor()
 }
 
-/** Picks a contract from the sheet's chain, which fills the strike and expiration. */
+/**
+ * Picks a contract from the sheet's ladder, which fills the strike, the expiration and (US-129)
+ * the fill with its mid.
+ */
 export async function pickContract(page: Page, symbol: string): Promise<void> {
-  const select = sellSheet(page).locator('#short-contract')
-  await select.locator(`option[value="${symbol}"]`).waitFor({ state: 'attached' })
-  await select.selectOption(symbol)
+  await pickFromLadder(sellSheet(page), symbol)
 }
 
 /** Switches to manual entry and types the strike and the (story-dated) expiration. */
@@ -225,7 +229,9 @@ export async function enterManually(
   page: Page,
   { strike, expiration }: { strike: string; expiration: string }
 ): Promise<void> {
-  await sellSheet(page).getByRole('button', { name: 'Enter manually' }).click()
+  await sellSheet(page)
+    .getByRole('button', { name: 'Not listed? Enter strike and expiration' })
+    .click()
   await typeAndBlur(page, '#short-strike', strike)
   await pickDate(page, '#short-expiration', shift(expiration))
 }

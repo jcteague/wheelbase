@@ -338,7 +338,8 @@ describe('NewPositionSheet — switching strategy', () => {
     expect(wheelForm()).toBeInTheDocument()
     expect(wheelForm()).not.toBeVisible()
     expect(input('pmcc-ticker')).toBeVisible()
-    expect(screen.getByTestId('record-pmcc')).toBeVisible()
+    // [US-129] Record PMCC sits on step 3; the form opens on its step tabs.
+    expect(screen.getByRole('navigation', { name: 'Steps' })).toBeVisible()
   })
 
   it('keeps the hidden PMCC form’s chain requests disabled until PMCC is chosen', async () => {

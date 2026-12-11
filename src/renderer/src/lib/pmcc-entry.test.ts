@@ -1,14 +1,20 @@
+import { parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import type { OptionChainQuote } from '../api/market-data'
+import { JUN_90, SEP_85, SEP_90, SEP_95, STEPS_TODAY } from '../test-fixtures/pmcc-entry-steps'
 import {
   LEAPS_PRESET,
   SHORT_PRESET,
   chainNoticeMessage,
   chainWindow,
+  defaultExpiration,
   deriveChainNotice,
+  expirationChipLabel,
   filterCallChain,
-  formatContractOption,
+  groupChainByExpiration,
+  ladderRowLabel,
   strikeBounds,
+  toContractSelection,
   type ShortCallChainBounds
 } from './pmcc-entry'
 
@@ -35,8 +41,6 @@ function quote(overrides: Partial<OptionChainQuote> & { delta?: string | null })
     ...rest
   }
 }
-
-const LEAPS_FIXTURE = quote({})
 
 const LEAPS_BOUNDS: ShortCallChainBounds = {
   expirationBefore: '2028-01-21',
@@ -293,16 +297,109 @@ describe('strikeBounds', () => {
   })
 })
 
-describe('formatContractOption', () => {
-  it('labels the LEAPS fixture with expiration, strike, DTE, delta and mid', () => {
-    expect(formatContractOption(LEAPS_FIXTURE, TODAY)).toBe(
-      'Sep 17, 2027 · $80.00 · 368 DTE · Δ 0.80 · mid $25.00'
+// [US-129] The expiration buttons and strike ladder, on OPT-34's Background chain.
+describe('groupChainByExpiration', () => {
+  const stepsToday = parseISO(STEPS_TODAY)
+
+  it('groups by expiration, earliest first, each with its DTE', () => {
+    const groups = groupChainByExpiration([SEP_90, JUN_90, SEP_85], stepsToday)
+    expect(groups.map(({ expiration, dte }) => ({ expiration, dte }))).toEqual([
+      { expiration: '2027-06-18', dte: 195 },
+      { expiration: '2027-09-17', dte: 286 }
+    ])
+  })
+
+  it('sorts strikes ascending within a group, comparing them as decimals', () => {
+    // As strings, '100.0000' sorts before '95.0000'; as numbers it comes last.
+    const sep100 = { ...SEP_95, contractId: 'XYZ270917C00100000', strike: '100.0000' }
+    const [group] = groupChainByExpiration([SEP_95, sep100, SEP_90, SEP_85], stepsToday)
+    expect(group.contracts.map((q) => q.strike)).toEqual([
+      '85.0000',
+      '90.0000',
+      '95.0000',
+      '100.0000'
+    ])
+  })
+
+  it('returns every contract exactly once, whatever the input order', () => {
+    const shuffled = [SEP_95, JUN_90, SEP_85, SEP_90]
+    const ids = groupChainByExpiration(shuffled, stepsToday).flatMap((g) =>
+      g.contracts.map((q) => q.contractId)
+    )
+    expect(ids).toHaveLength(shuffled.length)
+    expect(new Set(ids)).toEqual(new Set(shuffled.map((q) => q.contractId)))
+  })
+
+  it('returns no groups for an empty chain', () => {
+    expect(groupChainByExpiration([], stepsToday)).toEqual([])
+  })
+})
+
+describe('defaultExpiration', () => {
+  const stepsToday = parseISO(STEPS_TODAY)
+  const ladder = (quotes: OptionChainQuote[]): ReturnType<typeof groupChainByExpiration> =>
+    groupChainByExpiration(quotes, stepsToday)
+  const greekless = (q: OptionChainQuote): OptionChainQuote => ({ ...q, greeks: undefined })
+
+  it('opens on the first expiration holding a contract with Greeks when nothing is picked', () => {
+    expect(defaultExpiration(ladder([JUN_90, SEP_85, SEP_90, SEP_95]))).toBe('2027-06-18')
+  })
+
+  it("opens on the picked contract's expiration", () => {
+    expect(defaultExpiration(ladder([JUN_90, SEP_85, SEP_90]), SEP_85.contractId)).toBe(
+      '2027-09-17'
     )
   })
 
-  it('shows Δ — when the contract has no greeks', () => {
-    expect(formatContractOption(quote({ delta: null }), TODAY)).toBe(
-      'Sep 17, 2027 · $80.00 · 368 DTE · Δ — · mid $25.00'
+  it('falls back to the first Greek-bearing expiration when the pick is not in the chain', () => {
+    expect(defaultExpiration(ladder([JUN_90, SEP_90]), 'XYZ271217C00090000')).toBe('2027-06-18')
+  })
+
+  it('skips an expiration whose contracts all lack Greeks', () => {
+    expect(defaultExpiration(ladder([greekless(JUN_90), SEP_90]))).toBe('2027-09-17')
+  })
+
+  it('opens on the first expiration when no contract has Greeks', () => {
+    expect(defaultExpiration(ladder([greekless(SEP_90), greekless(JUN_90)]))).toBe('2027-06-18')
+  })
+
+  it('is null with no expirations', () => {
+    expect(defaultExpiration([])).toBeNull()
+  })
+})
+
+describe('toContractSelection', () => {
+  it("carries the quote's contract, its strike to the cent, its expiration and its mid", () => {
+    expect(toContractSelection(SEP_90)).toEqual({
+      contractId: 'XYZ270917C00090000',
+      strike: '90.00',
+      expiration: '2027-09-17',
+      fillPrice: '21.30'
+    })
+  })
+
+  it('rounds a half-cent mid up', () => {
+    expect(toContractSelection({ ...SEP_90, mid: '2.405' }).fillPrice).toBe('2.41')
+  })
+})
+
+describe('expirationChipLabel', () => {
+  it("reads the date as Sep 17 '27 over its DTE", () => {
+    expect(expirationChipLabel('2027-09-17', parseISO(STEPS_TODAY))).toEqual({
+      date: "Sep 17 '27",
+      dte: '286 DTE'
+    })
+  })
+})
+
+describe('ladderRowLabel', () => {
+  it('names the expiration, strike, delta and mid', () => {
+    expect(ladderRowLabel(SEP_90)).toBe("Sep 17 '27 · $90.00 · Δ 0.78 · mid 21.30")
+  })
+
+  it('reads Δ — for a contract without Greeks', () => {
+    expect(ladderRowLabel({ ...SEP_90, greeks: undefined })).toBe(
+      "Sep 17 '27 · $90.00 · Δ — · mid 21.30"
     )
   })
 })

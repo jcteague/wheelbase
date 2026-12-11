@@ -1,12 +1,14 @@
 // [US-101] Helpers for the PMCC entry e2e spec: launch with an XYZ call chain, drive the
-// New position sheet in PMCC mode, and read back what was recorded.
+// New position sheet in PMCC mode, and read back what was recorded. [US-129] The PMCC form is
+// three steps (`1 · LEAPS`, `2 · Short call`, `3 · Fills`) with an expiration and strike ladder.
 import { _electron as electron } from 'playwright'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { localDate } from './dates'
+import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
+import { localDate, nyToday } from './dates'
 import { selectDate } from './helpers'
 
 const APP_PATH = path.join(__dirname, '../out/main/index.js')
@@ -132,6 +134,20 @@ export function noMatchingLeapsFixtures(): Record<string, SnapshotFixture> {
   }
 }
 
+// ── Story dates on the real clock ────────────────────────────────────────────
+
+/**
+ * A spec whose app counts days from the renderer's real clock (which `WHEELBASE_FAKE_NOW` does not
+ * reach) seeds its story with every date moved by `T − storyToday`, `T` being today in New York.
+ * `shiftFrom(storyToday)` is that move: day counts and money stay the story's literals.
+ */
+export function shiftFrom(storyToday: string): (iso: string) => string {
+  return (iso) => {
+    const offset = differenceInCalendarDays(parseISO(nyToday()), parseISO(storyToday))
+    return format(addDays(parseISO(iso), offset), 'yyyy-MM-dd')
+  }
+}
+
 // ── Launch ───────────────────────────────────────────────────────────────────
 
 type PmccApp = { app: ElectronApplication; page: Page }
@@ -184,11 +200,12 @@ export const sheet = (page: Page): Locator =>
 
 export const recordButton = (page: Page): Locator => page.getByTestId('record-pmcc')
 
-/** A leg's SectionCard, by its `Buy LEAPS call` / `Sell short call` header. */
+/** [US-129] A leg's row on `3 · Fills`: its `Buy LEAPS call` / `Sell short call` group. */
 export const legSection = (page: Page, leg: 'long' | 'short'): Locator =>
-  sheet(page)
-    .locator('section')
-    .filter({ hasText: leg === 'long' ? 'Buy LEAPS call' : 'Sell short call' })
+  sheet(page).getByRole('group', {
+    name: leg === 'long' ? 'Buy LEAPS call' : 'Sell short call',
+    exact: true
+  })
 
 /** The `Field` wrapping a control: its label, the control and its error line. */
 export const fieldOf = (page: Page, controlId: string): Locator =>
@@ -225,19 +242,91 @@ export async function pickDate(page: Page, selector: string, iso: string): Promi
   await page.locator(selector).blur()
 }
 
+// ── Steps and the ladder (US-129) ────────────────────────────────────────────
+
+export type PmccStep = 'leaps' | 'short' | 'fills'
+
+const STEP_ORDER: readonly PmccStep[] = ['leaps', 'short', 'fills']
+
+/** The step that picks `leg`'s contract. */
+const pickStepOf = (leg: 'long' | 'short'): PmccStep => (leg === 'long' ? 'leaps' : 'short')
+
+/** A step tab. Its accessible name grows with the pick and an error mark, so it is found by place. */
+export const stepTab = (page: Page, step: PmccStep): Locator =>
+  sheet(page)
+    .getByRole('navigation', { name: 'Steps' })
+    .getByRole('button')
+    .nth(STEP_ORDER.indexOf(step))
+
+/** The pick a step tab reads (`Sep 17 '27 $90`), or `''` while its leg is unset. */
+export async function stepPick(page: Page, step: PmccStep): Promise<string> {
+  // The tab itself must be there: an absent tab is not an unset leg.
+  await stepTab(page, step).waitFor()
+  const pick = stepTab(page, step).locator('span').nth(1)
+  return (await pick.count()) === 0 ? '' : ((await pick.textContent()) ?? '').trim()
+}
+
+/** Selects a step tab and waits until it is the current step. */
+export async function goToStep(page: Page, step: PmccStep): Promise<void> {
+  const tab = stepTab(page, step)
+  await tab.click()
+  await tab.and(page.locator('[aria-current="step"]')).waitFor()
+}
+
+/** The footer's `Next` on a pick step; waits until the following step is current. */
+export async function nextStep(page: Page): Promise<void> {
+  const current = await sheet(page)
+    .getByRole('navigation', { name: 'Steps' })
+    .getByRole('button')
+    .evaluateAll((tabs) => tabs.findIndex((tab) => tab.getAttribute('aria-current') === 'step'))
+  await sheet(page).getByRole('button', { name: 'Next', exact: true }).click()
+  await stepTab(page, STEP_ORDER[current + 1])
+    .and(page.locator('[aria-current="step"]'))
+    .waitFor()
+}
+
+/** The expiration buttons: each is named `<expiration> · <n> DTE`. */
+export const expirationChips = (scope: Locator): Locator =>
+  scope.locator('button[aria-label$=" DTE"]')
+
+/** Presses expiration buttons until the ladder shows `contractId`'s row, then picks that row. */
+export async function pickFromLadder(scope: Locator, contractId: string): Promise<void> {
+  const row = scope.locator(`[data-contract-id="${contractId}"]`)
+  const chips = expirationChips(scope)
+  await chips.first().waitFor()
+  const count = await chips.count()
+  for (let i = 0; i < count && (await row.count()) === 0; i++) await chips.nth(i).click()
+  await row.click()
+}
+
+/** The contracts the ladder lists under the selected expiration, top to bottom. */
+export async function ladderContracts(scope: Locator): Promise<string[]> {
+  return scope
+    .locator('[data-contract-id]')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-contract-id') ?? ''))
+}
+
+/** Unfolds `3 · Fills`'s fees and fill dates, if they are still one line. */
+export async function openFillDetails(page: Page): Promise<void> {
+  const edit = sheet(page).getByRole('button', { name: 'Edit', exact: true })
+  if ((await edit.count()) > 0) await edit.click()
+  await page.locator('#long-fees').waitFor()
+}
+
+/** Goes to `leg`'s step and picks `contractId` from its ladder. */
 export async function selectContract(
   page: Page,
   leg: 'long' | 'short',
   contractId: string
 ): Promise<void> {
-  const select = page.locator(`#${leg}-contract`)
-  await select.locator(`option[value="${contractId}"]`).waitFor({ state: 'attached' })
-  await select.selectOption(contractId)
+  await goToStep(page, pickStepOf(leg))
+  await pickFromLadder(sheet(page), contractId)
 }
 
-/** Swaps a leg's contract picker for the manual strike and expiration inputs. */
+/** Goes to `leg`'s step and swaps its ladder for the manual strike and expiration inputs. */
 export async function switchLegToManual(page: Page, leg: 'long' | 'short'): Promise<void> {
-  await legSection(page, leg).getByRole('button', { name: 'Enter manually' }).click()
+  await goToStep(page, pickStepOf(leg))
+  await sheet(page).getByRole('button', { name: 'Not listed? Enter strike and expiration' }).click()
   await page.locator(`button#${leg}-expiration`).waitFor()
 }
 
@@ -252,10 +341,13 @@ export async function enterLegManually(
   await pickDate(page, `#${leg}-expiration`, expiration)
 }
 
+const DEFAULT_FEES = '0.00'
+
 /**
- * Fills the whole PMCC entry. `chain` picks both contracts from the fixture chain;
- * `manual` types strikes and expirations. Fill dates default to today in the form, so
- * they are only touched when the fixture says otherwise.
+ * Fills the whole PMCC entry. `chain` picks both contracts from the fixture chain; `manual` types
+ * strikes and expirations. [US-129] Both legs are set on their steps, then `3 · Fills` takes the
+ * fills. Fees and fill dates default to 0.00 and today, so the fees and fill dates are only
+ * unfolded when the fixture says otherwise.
  */
 export async function fillPmccLegs(
   page: Page,
@@ -265,13 +357,18 @@ export async function fillPmccLegs(
   await page.fill('#pmcc-ticker', fixture.ticker)
   await typeAndBlur(page, '#pmcc-contracts', fixture.contracts)
   for (const leg of ['long', 'short'] as const) {
-    const values = fixture[leg]
     if (via === 'chain') {
       await selectContract(page, leg, leg === 'long' ? LEAPS_SYMBOL() : SHORT_SYMBOL())
     } else {
-      await enterLegManually(page, leg, values)
+      await enterLegManually(page, leg, fixture[leg])
     }
+  }
+  await goToStep(page, 'fills')
+  for (const leg of ['long', 'short'] as const) {
+    const values = fixture[leg]
     await typeAndBlur(page, `#${leg}-fill`, values.fill)
+    if (values.fees === DEFAULT_FEES && values.fillDate === today) continue
+    await openFillDetails(page)
     await typeAndBlur(page, `#${leg}-fees`, values.fees)
     if (values.fillDate !== today) await pickDate(page, `#${leg}-fill-date`, values.fillDate)
   }

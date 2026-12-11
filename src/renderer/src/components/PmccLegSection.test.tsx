@@ -1,11 +1,19 @@
+// [US-101] One PMCC leg. [US-129] Its pick part (ladder or manual inputs) and fill part, as the
+// stepped entry form uses them, and [US-115] the Sell Short Call sheet's one-screen composition.
 import { zodResolver } from '@hookform/resolvers/zod'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FormProvider, useForm, type Resolver } from 'react-hook-form'
+import { createRef, useImperativeHandle } from 'react'
+import {
+  FormProvider,
+  useForm,
+  useFormContext,
+  type Resolver,
+  type UseFormReturn
+} from 'react-hook-form'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { OptionChainQuote } from '../api/market-data'
-import { useCallChain } from '../hooks/useCallChain'
-import { useUnderlyingPrice } from '../hooks/useUnderlyingPrice'
+import { useCallChain, type UseCallChainResult } from '../hooks/useCallChain'
 import {
   filterCallChain,
   LEAPS_PRESET,
@@ -21,7 +29,14 @@ import {
   EMPTY_SELL_PMCC_SHORT_DEFAULTS,
   type SellPmccShortFormValues
 } from '../schemas/sell-pmcc-short'
-import { PmccLegSection, TICKER_SETTLE_MS } from './PmccLegSection'
+import {
+  JAN_110,
+  LEAPS_LADDER,
+  SEP_90,
+  SHORT_LADDER,
+  STEPS_TODAY
+} from '../test-fixtures/pmcc-entry-steps'
+import { PmccLegFill, PmccLegPick, PmccLegSection } from './PmccLegSection'
 
 vi.mock('../hooks/useCallChain')
 vi.mock('../hooks/useUnderlyingPrice', () => ({
@@ -31,277 +46,322 @@ vi.mock('@/components/ui/date-picker', () => ({
   DatePicker: ({
     value,
     onChange,
-    id
+    id,
+    'aria-label': ariaLabel
   }: {
     value?: string
     onChange: (v: string) => void
     id?: string
-  }) => <input id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+    'aria-label'?: string
+  }) => (
+    <input
+      id={id}
+      aria-label={ariaLabel}
+      value={value ?? ''}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  )
 }))
 
-const TODAY = '2026-09-14'
-
-const LEAPS: OptionChainQuote = {
-  contractId: 'XYZ270917C00080000',
-  strike: '80.0000',
-  expiration: '2027-09-17',
-  contractType: 'call',
-  bid: '24.80',
-  ask: '25.20',
-  mid: '25.00',
-  lastTrade: '25.00',
-  openInterest: 100,
-  volume: 10,
-  greeks: { delta: '0.8000', gamma: '0.0100', theta: '-0.0200', vega: '0.3000' },
-  timestamp: '2026-09-14T14:42:00Z'
-}
-
-const SHORT: OptionChainQuote = {
-  ...LEAPS,
-  contractId: 'XYZ261016C00110000',
-  strike: '110.0000',
-  expiration: '2026-10-16',
-  bid: '1.90',
-  ask: '2.10',
-  mid: '2.00',
-  greeks: { delta: '0.3000', gamma: '0.0100', theta: '-0.0200', vega: '0.3000' }
-}
-
 const mockUseCallChain = vi.mocked(useCallChain)
-const mockUseUnderlyingPrice = vi.mocked(useUnderlyingPrice)
 
-const SELECTED: PmccEntryFormValues = {
-  ...EMPTY_PMCC_DEFAULTS(TODAY),
-  ticker: 'XYZ',
-  contracts: '1',
+const loaded = (contracts: OptionChainQuote[]): UseCallChainResult => ({
+  status: 'success',
+  contracts,
+  error: null
+})
+
+const PAIR_ERROR = 'This PMCC entry requires a net debit before fees.'
+const MANUAL_LINK = 'Not listed? Enter strike and expiration'
+
+const EMPTY = { ...EMPTY_PMCC_DEFAULTS(STEPS_TODAY), ticker: 'XYZ', contracts: '1' }
+
+/** Both legs picked as OPT-34's Background: Sep 17 '27 $90 at 21.30, Jan 15 '27 $110 at 2.40. */
+const PICKED: PmccEntryFormValues = {
+  ...EMPTY,
   long: {
-    contractId: LEAPS.contractId,
-    strike: '80.00',
+    ...EMPTY.long,
+    contractId: SEP_90.contractId,
+    strike: '90.00',
     expiration: '2027-09-17',
-    fillPrice: '25.00',
-    fees: '0.00',
-    fillDate: TODAY
+    fillPrice: '21.30'
   },
   short: {
-    contractId: SHORT.contractId,
+    ...EMPTY.short,
+    contractId: JAN_110.contractId,
     strike: '110.00',
-    expiration: '2026-10-16',
-    fillPrice: '2.00',
-    fees: '0.00',
-    fillDate: TODAY
+    expiration: '2027-01-15',
+    fillPrice: '2.40'
   }
 }
 
-type SectionProps = React.ComponentProps<typeof PmccLegSection>
+/** A draft whose short fill (30.00) is a net credit against any LEAPS fill below it. */
+const CREDIT_SHORT: PmccEntryFormValues = {
+  ...EMPTY,
+  short: { ...PICKED.short, fillPrice: '30.00' }
+}
 
-function Harness({
-  leg,
+const formRef = createRef<UseFormReturn<PmccEntryFormValues>>()
+
+/** The entry form under test, as React Hook Form hands it out. */
+function entryForm(): UseFormReturn<PmccEntryFormValues> {
+  if (!formRef.current) throw new Error('the entry form has not rendered')
+  return formRef.current
+}
+
+/** The entry form's own resolver, so `__pair__` (rule 16) is judged as US-101 judges it. */
+function EntryForm({
   values,
-  active
+  children
 }: {
-  leg: 'long' | 'short'
   values: PmccEntryFormValues
-} & Pick<SectionProps, 'active'>): React.JSX.Element {
-  // The entry form's own resolver, so `__pair__` (rule 16) is judged as US-101 judges it.
+  children: React.ReactNode
+}): React.JSX.Element {
   const methods = useForm<PmccEntryFormValues>({
     defaultValues: values,
-    resolver: zodResolver(pmccEntrySchema(TODAY))
+    resolver: zodResolver(pmccEntrySchema(STEPS_TODAY))
   })
+  useImperativeHandle(formRef, () => methods, [methods])
   return (
     <FormProvider {...methods}>
-      <input aria-label="Ticker" {...methods.register('ticker')} />
-      <PmccLegSection
-        form="entry"
-        leg={leg}
-        preset={leg === 'long' ? LEAPS_PRESET : SHORT_PRESET}
-        today={TODAY}
-        active={active}
-      />
-      <p>{methods.formState.errors.__pair__?.message}</p>
+      {children}
+      <PairError />
     </FormProvider>
   )
 }
 
+function PairError(): React.JSX.Element {
+  const {
+    formState: { errors }
+  } = useFormContext<PmccEntryFormValues>()
+  return <p>{errors.__pair__?.message}</p>
+}
+
+type PickProps = React.ComponentProps<typeof PmccLegPick>
+
+function renderPick(
+  props: Partial<PickProps> = {},
+  values: PmccEntryFormValues = EMPTY
+): { onManualChange: ReturnType<typeof vi.fn>; onPicked: ReturnType<typeof vi.fn> } {
+  const onManualChange = vi.fn()
+  const onPicked = vi.fn()
+  const leg = props.leg ?? 'long'
+  render(
+    <EntryForm values={values}>
+      <PmccLegPick
+        leg={leg}
+        preset={leg === 'long' ? LEAPS_PRESET : SHORT_PRESET}
+        chain={loaded(leg === 'long' ? LEAPS_LADDER : SHORT_LADDER)}
+        today={STEPS_TODAY}
+        manual={false}
+        onManualChange={onManualChange}
+        pairRule
+        onPicked={onPicked}
+        {...props}
+      />
+    </EntryForm>
+  )
+  return { onManualChange, onPicked }
+}
+
+const row = (name: string): HTMLElement => screen.getByRole('button', { name })
+
+/** Lets a blur's async validation settle before asserting what it reported. */
+async function settleValidation(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-09-14T14:45:00Z'))
-  mockUseCallChain.mockImplementation(({ preset }) => ({
-    status: 'success',
-    contracts: preset === LEAPS_PRESET ? [LEAPS] : [SHORT],
-    error: null
-  }))
+  vi.setSystemTime(new Date('2026-12-05T14:45:00Z'))
 })
 
 afterEach(() => {
   vi.useRealTimers()
   mockUseCallChain.mockReset()
-  mockUseUnderlyingPrice.mockClear()
 })
 
-describe('PmccLegSection', () => {
-  it('heads the long leg "Buy LEAPS call" with its action chip and filter caption', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByText('Buy LEAPS call')).toBeInTheDocument()
+describe('PmccLegPick — header', () => {
+  it('heads the long leg BUY TO OPEN · LEAPS call with its band caption', () => {
+    renderPick({ leg: 'long' })
     expect(screen.getByText('BUY TO OPEN')).toBeInTheDocument()
+    expect(screen.getByText('LEAPS call')).toBeInTheDocument()
     expect(screen.getByText('180+ DTE · Δ 0.70–0.85')).toBeInTheDocument()
   })
 
-  it('heads the short leg "Sell short call" with its action chip and filter caption', () => {
-    render(<Harness leg="short" values={SELECTED} />)
-    expect(screen.getByText('Sell short call')).toBeInTheDocument()
+  it('heads the short leg SELL TO OPEN · Short call with its band caption', () => {
+    renderPick({ leg: 'short' })
     expect(screen.getByText('SELL TO OPEN')).toBeInTheDocument()
+    expect(screen.getByText('Short call')).toBeInTheDocument()
     expect(screen.getByText('20–45 DTE · Δ 0.25–0.35')).toBeInTheDocument()
   })
+})
 
-  it('requests the chain for the form’s ticker and the leg’s preset', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(mockUseCallChain).toHaveBeenCalledWith({
-      ticker: 'XYZ',
-      preset: LEAPS_PRESET,
-      underlyingPrice: '100.00',
-      selectedContractId: LEAPS.contractId,
-      enabled: true
+describe('PmccLegPick — picking from the ladder', () => {
+  it('writes the contract, strike, expiration and the mid as the fill, then reports the pick', async () => {
+    const { onPicked } = renderPick()
+    await userEvent.click(screen.getByRole('button', { name: "Sep 17 '27 · 286 DTE" }))
+    await userEvent.click(row("Sep 17 '27 · $90.00 · Δ 0.78 · mid 21.30"))
+
+    expect(entryForm().getValues('long')).toEqual(
+      expect.objectContaining({
+        contractId: 'XYZ270917C00090000',
+        strike: '90.00',
+        expiration: '2027-09-17',
+        fillPrice: '21.30'
+      })
+    )
+    expect(onPicked).toHaveBeenCalledTimes(1)
+  })
+
+  it('overwrites a fill typed for the previous contract with the new mid', async () => {
+    renderPick({}, { ...PICKED, long: { ...PICKED.long, fillPrice: '21.45' } })
+    await userEvent.click(row("Sep 17 '27 · $85.00 · Δ 0.83 · mid 24.80"))
+    expect(entryForm().getValues('long.fillPrice')).toBe('24.80')
+  })
+
+  it('re-runs the net-debit rule after a pick in the entry form', async () => {
+    renderPick({}, CREDIT_SHORT)
+    expect(screen.queryByText(PAIR_ERROR)).not.toBeInTheDocument()
+    await userEvent.click(row("Jun 18 '27 · $90.00 · Δ 0.80 · mid 19.20"))
+    await settleValidation()
+    expect(screen.getByText(PAIR_ERROR)).toBeInTheDocument()
+  })
+
+  it('does not run the net-debit rule after a pick without pairRule', async () => {
+    renderPick({ pairRule: false }, CREDIT_SHORT)
+    await userEvent.click(row("Jun 18 '27 · $90.00 · Δ 0.80 · mid 19.20"))
+    await settleValidation()
+    expect(entryForm().getValues('long.fillPrice')).toBe('19.20')
+    expect(screen.queryByText(PAIR_ERROR)).not.toBeInTheDocument()
+  })
+})
+
+describe('PmccLegPick — manual entry', () => {
+  it('shows Strike and Expiration in place of the ladder', () => {
+    renderPick({ manual: true }, PICKED)
+    expect(screen.getByLabelText('Strike')).toHaveAttribute('id', 'long-strike')
+    expect(screen.getByLabelText('Strike')).toHaveValue('90.00')
+    expect(screen.getByLabelText('Expiration')).toHaveAttribute('id', 'long-expiration')
+    expect(screen.getByText('286 DTE')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'LEAPS call expiration' })).not.toBeInTheDocument()
+  })
+
+  it('"Not listed?" keeps the leg’s values and forgets only the contract', async () => {
+    const { onManualChange } = renderPick({}, PICKED)
+    await userEvent.click(screen.getByRole('button', { name: MANUAL_LINK }))
+    expect(onManualChange).toHaveBeenCalledWith(true)
+    expect(entryForm().getValues('long')).toEqual(
+      expect.objectContaining({
+        contractId: undefined,
+        strike: '90.00',
+        expiration: '2027-09-17',
+        fillPrice: '21.30'
+      })
+    )
+  })
+
+  it('"Pick from the chain" clears the hand-entered strike, expiration and fill', async () => {
+    const { onManualChange } = renderPick({ manual: true }, PICKED)
+    await userEvent.click(screen.getByRole('button', { name: 'Pick from the chain' }))
+    expect(onManualChange).toHaveBeenCalledWith(false)
+    expect(entryForm().getValues('long')).toEqual(
+      expect.objectContaining({ strike: '', expiration: '', fillPrice: '' })
+    )
+  })
+
+  it('shows a manual Strike’s validation message beside it', async () => {
+    renderPick({ manual: true })
+    await userEvent.type(screen.getByLabelText('Strike'), '0')
+    await act(async () => {
+      await entryForm().trigger('long.strike')
     })
-    expect(mockUseUnderlyingPrice).toHaveBeenLastCalledWith('XYZ', { enabled: true })
+    expect(screen.getByRole('alert')).toHaveTextContent('Strike must be positive')
   })
+})
 
-  it('holds the chain and price requests until the typed ticker settles', () => {
-    vi.useFakeTimers()
-    render(<Harness leg="long" values={EMPTY_PMCC_DEFAULTS(TODAY)} />)
-
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'A' } })
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: 'AAPL' } })
-    expect(mockUseCallChain).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: '' }))
-    expect(mockUseUnderlyingPrice).toHaveBeenLastCalledWith('', { enabled: true })
-    expect(mockUseCallChain).not.toHaveBeenCalledWith(expect.objectContaining({ ticker: 'A' }))
-
-    act(() => vi.advanceTimersByTime(TICKER_SETTLE_MS))
-
-    expect(mockUseCallChain).toHaveBeenLastCalledWith(expect.objectContaining({ ticker: 'AAPL' }))
-    expect(mockUseUnderlyingPrice).toHaveBeenLastCalledWith('AAPL', { enabled: true })
-    expect(mockUseCallChain).not.toHaveBeenCalledWith(expect.objectContaining({ ticker: 'A' }))
-  })
-
-  it('disables the chain and price requests while the leg is not on screen', () => {
-    render(<Harness leg="long" values={SELECTED} active={false} />)
-    expect(mockUseCallChain).toHaveBeenLastCalledWith(
-      expect.objectContaining({ ticker: 'XYZ', enabled: false })
-    )
-    expect(mockUseUnderlyingPrice).toHaveBeenLastCalledWith('XYZ', { enabled: false })
-  })
-
-  it('keeps the selection, its last quote and the stale notice after a refetch drops it', () => {
-    const { rerender } = render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByLabelText('Contract')).toHaveValue(LEAPS.contractId)
-
-    // Ten minutes after the 14:42 quote, the polled page no longer carries the contract.
-    vi.setSystemTime(new Date('2026-09-14T14:52:00Z'))
-    const other: OptionChainQuote = { ...LEAPS, contractId: 'XYZ270917C00075000' }
-    mockUseCallChain.mockReturnValue({ status: 'success', contracts: [other], error: null })
-    rerender(<Harness leg="long" values={SELECTED} />)
-
-    expect(screen.getByLabelText('Contract')).toHaveValue(LEAPS.contractId)
-    expect(document.querySelector('#long-strike')).toHaveAttribute('readonly')
-    expect(screen.getByText('Bid $24.80 · Ask $25.20 · Mid $25.00 · Δ 0.80')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Quote is stale. Verify against your actual fill.'
-    )
-  })
-
-  it('forgets the held quote once the leg switches to manual entry', async () => {
-    const { rerender } = render(<Harness leg="long" values={SELECTED} />)
-    mockUseCallChain.mockReturnValue({ status: 'success', contracts: [], error: null })
-    rerender(<Harness leg="long" values={SELECTED} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
-
-    expect(screen.getByLabelText('Contract')).toHaveValue('')
-    expect(screen.getByText('No quote available')).toBeInTheDocument()
-  })
-
-  it('shows the selected contract’s quote and quote time', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByText('Bid $24.80 · Ask $25.20 · Mid $25.00 · Δ 0.80')).toBeInTheDocument()
-    expect(screen.getByText('Sep 14, 2026 · 10:42 ET')).toBeInTheDocument()
-  })
-
-  it('shows an em-dashed quote when the selected contract has no quote', () => {
-    mockUseCallChain.mockReturnValue({ status: 'error', contracts: [], error: null })
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByText('Quote / delta: —')).toBeInTheDocument()
-    expect(screen.getByText('No quote available')).toBeInTheDocument()
-  })
-
-  it('shows the DTE hint under Expiration', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByText('368 DTE')).toBeInTheDocument()
-  })
-
-  it('locks strike and expiration while a chain contract is selected', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(document.querySelector('#long-strike')).toHaveAttribute('readonly')
-    expect(document.querySelector('#long-expiration')).toHaveAttribute('readonly')
-    expect(document.querySelector('#long-strike')).toHaveValue('80.00')
-    expect(document.querySelector('#long-expiration')).toHaveValue('2027-09-17')
-  })
-
-  it('unlocks strike and expiration after "Enter manually", keeping their values', async () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
-    const strike = document.querySelector('#long-strike')
-    const expiration = document.querySelector('#long-expiration')
-    expect(strike).not.toHaveAttribute('readonly')
-    expect(expiration).not.toHaveAttribute('readonly')
-    expect(strike).toHaveValue('80.00')
-    expect(expiration).toHaveValue('2027-09-17')
-    expect(screen.getByText('Quote / delta: —')).toBeInTheDocument()
-  })
-
-  it('writes a chosen contract’s strike and expiration but never the fill', async () => {
-    const manual: PmccEntryFormValues = {
-      ...SELECTED,
-      long: { ...SELECTED.long, contractId: undefined, strike: '', expiration: '' }
-    }
-    render(<Harness leg="long" values={manual} />)
-    await userEvent.selectOptions(screen.getByLabelText('Contract'), LEAPS.contractId)
-    expect(document.querySelector('#long-strike')).toHaveValue('80.00')
-    expect(document.querySelector('#long-expiration')).toHaveValue('2027-09-17')
-    expect(document.querySelector('#long-fill')).toHaveValue('25.00')
-  })
-
-  it('renders the field ids the e2e suite targets', () => {
-    render(<Harness leg="short" values={SELECTED} />)
-    ;['contract', 'strike', 'expiration', 'fill', 'fees', 'fill-date'].forEach((f) =>
-      expect(document.querySelector(`#short-${f}`)).toBeInTheDocument()
-    )
-  })
-
-  it('labels the long fill "Premium / share" and previews it as a debit', () => {
-    render(<Harness leg="long" values={SELECTED} />)
-    expect(screen.getByLabelText('Premium / share')).toHaveValue('25.00')
-    expect(screen.getByText('Debit $2,500.00')).toBeInTheDocument()
-  })
-
-  it('labels the short fill "Premium / share" and previews it as a credit', () => {
-    render(<Harness leg="short" values={SELECTED} />)
-    expect(screen.getByLabelText('Premium / share')).toHaveValue('2.00')
-    expect(screen.getByText('Credit $200.00')).toBeInTheDocument()
-  })
-
-  it('dashes the preview while the fill is half-typed', () => {
+describe('PmccLegFill', () => {
+  function renderFill(
+    props: Partial<React.ComponentProps<typeof PmccLegFill>> = {},
+    values: PmccEntryFormValues = PICKED
+  ): void {
     render(
-      <Harness
-        leg="short"
-        values={{ ...SELECTED, short: { ...SELECTED.short, fillPrice: '2.' } }}
-      />
+      <EntryForm values={values}>
+        <PmccLegFill
+          leg="long"
+          pick="Sep 17 '27 $90"
+          quote={SEP_90}
+          pairRule
+          inlineDetails={false}
+          {...props}
+        />
+      </EntryForm>
     )
-    expect(screen.getByText('Credit —')).toBeInTheDocument()
+  }
+
+  it('reads BUY, the LEAPS contract and its mid and Δ beside the Bought at fill', () => {
+    renderFill()
+    const group = screen.getByRole('group', { name: 'Buy LEAPS call' })
+    expect(within(group).getByText('BUY')).toBeInTheDocument()
+    expect(within(group).getByText("Sep 17 '27 $90 call")).toBeInTheDocument()
+    expect(within(group).getByText('mid 21.30 · Δ 0.78')).toBeInTheDocument()
+    expect(within(group).getByLabelText('Bought at / share')).toHaveAttribute('id', 'long-fill')
+    expect(within(group).getByLabelText('Bought at / share')).toHaveValue('21.30')
   })
 
-  it('shows no chain notice on a fresh leg with no ticker', () => {
-    mockUseCallChain.mockReturnValue({ status: 'idle', contracts: [], error: null })
-    render(<Harness leg="long" values={EMPTY_PMCC_DEFAULTS(TODAY)} />)
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.queryByText('Loading call contracts…')).not.toBeInTheDocument()
+  it('reads SELL, the short contract and its mid and Δ beside the Sold at fill', () => {
+    renderFill({ leg: 'short', pick: "Jan 15 '27 $110", quote: JAN_110 })
+    const group = screen.getByRole('group', { name: 'Sell short call' })
+    expect(within(group).getByText('SELL')).toBeInTheDocument()
+    expect(within(group).getByText("Jan 15 '27 $110 call")).toBeInTheDocument()
+    expect(within(group).getByText('mid 2.40 · Δ 0.34')).toBeInTheDocument()
+    expect(within(group).getByLabelText('Sold at / share')).toHaveAttribute('id', 'short-fill')
+  })
+
+  it('shows no hint for a leg with no quote', () => {
+    renderFill({ quote: undefined })
+    const group = screen.getByRole('group', { name: 'Buy LEAPS call' })
+    expect(within(group).getByText("Sep 17 '27 $90 call")).toBeInTheDocument()
+    expect(group).not.toHaveTextContent('mid 21.30')
+  })
+
+  it('dashes the contract of a leg not yet set', () => {
+    renderFill({ pick: null, quote: undefined }, EMPTY)
+    const group = screen.getByRole('group', { name: 'Buy LEAPS call' })
+    expect(within(group).getByText('—')).toBeInTheDocument()
+  })
+
+  it('renders the leg’s fees and fill date only inline', () => {
+    renderFill({ leg: 'short', quote: JAN_110, inlineDetails: true })
+    expect(screen.getByLabelText('Total leg fees')).toHaveAttribute('id', 'short-fees')
+    expect(screen.getByLabelText('Fill date')).toHaveAttribute('id', 'short-fill-date')
+  })
+
+  it('leaves the fees and fill date out without inlineDetails', () => {
+    renderFill({ leg: 'short', quote: JAN_110 })
+    expect(screen.getByLabelText('Sold at / share')).toBeInTheDocument()
+    expect(document.querySelector('#short-fees')).not.toBeInTheDocument()
+    expect(document.querySelector('#short-fill-date')).not.toBeInTheDocument()
+  })
+
+  it('re-runs the net-debit rule when the fill blurs in the entry form', async () => {
+    renderFill(
+      { leg: 'short', quote: JAN_110 },
+      { ...PICKED, short: { ...PICKED.short, fillPrice: '25.00' } }
+    )
+    fireEvent.blur(screen.getByLabelText('Sold at / share'))
+    await settleValidation()
+    expect(screen.getByText(PAIR_ERROR)).toBeInTheDocument()
+  })
+
+  it('shows the fill’s validation message beside it', async () => {
+    renderFill({}, { ...PICKED, long: { ...PICKED.long, fillPrice: '' } })
+    await act(async () => {
+      await entryForm().trigger('long.fillPrice')
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the actual LEAPS fill price.')
   })
 })
 
@@ -312,13 +372,14 @@ const SALE_DAY = '2027-07-23'
 const BOUNDS: ShortCallChainBounds = { expirationBefore: '2028-01-21', strikeAbove: '85.0000' }
 
 const SALE: OptionChainQuote = {
-  ...SHORT,
+  ...JAN_110,
   contractId: 'XYZ270820C00118000',
   strike: '118.0000',
   expiration: '2027-08-20',
   bid: '1.90',
   ask: '2.00',
   mid: '1.95',
+  greeks: { delta: '0.3000', gamma: '0.0100', theta: '-0.0200', vega: '0.3000' },
   timestamp: '2027-07-23T14:42:00Z'
 }
 
@@ -331,7 +392,7 @@ const AT_LEAPS_STRIKE: OptionChainQuote = {
 
 const OTHER_TICKER: OptionChainQuote = { ...SALE, contractId: 'ABC270820C00118000' }
 
-const SALE_OPTION = 'Aug 20, 2027 · $118.00 · 28 DTE · Δ 0.30 · mid $1.95'
+const SALE_ROW = "Aug 20 '27 · $118.00 · Δ 0.30 · mid 1.95"
 
 const UNSELECTED = EMPTY_SELL_PMCC_SHORT_DEFAULTS(SALE_DAY, 1)
 
@@ -345,28 +406,28 @@ const SALE_SELECTED: SellPmccShortFormValues = {
   }
 }
 
+const sellFormRef = createRef<UseFormReturn<SellPmccShortFormValues>>()
+
 function SellHarness({
   values = UNSELECTED,
-  bounds = BOUNDS,
-  fillLabel,
   resolver,
   children
 }: {
   values?: SellPmccShortFormValues
-  bounds?: ShortCallChainBounds
   resolver?: Resolver<SellPmccShortFormValues>
-} & Pick<SectionProps, 'fillLabel' | 'children'>): React.JSX.Element {
+  children?: React.ReactNode
+}): React.JSX.Element {
   const methods = useForm<SellPmccShortFormValues>({ defaultValues: values, resolver })
+  useImperativeHandle(sellFormRef, () => methods, [methods])
   return (
     <FormProvider {...methods}>
       <PmccLegSection
-        form="sell"
         leg="short"
         preset={SHORT_PRESET}
         today={SALE_DAY}
         ticker="XYZ"
-        bounds={bounds}
-        fillLabel={fillLabel}
+        bounds={BOUNDS}
+        fillLabel="Actual sale price / share"
       >
         {children}
       </PmccLegSection>
@@ -374,54 +435,42 @@ function SellHarness({
   )
 }
 
-/** Lets a blur's async validation settle before asserting what it reported. */
-async function settleValidation(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
-}
+const ladderRows = (): (string | null)[] =>
+  within(screen.getByRole('group', { name: 'Short call strikes' }))
+    .getAllByRole('button')
+    .map((b) => b.getAttribute('aria-label'))
 
-function contractOptions(): (string | null)[] {
-  return within(screen.getByLabelText('Contract'))
-    .getAllByRole('option')
-    .map((o) => o.textContent)
-}
-
-describe('PmccLegSection — US-115 options', () => {
+describe('PmccLegSection — the Sell Short Call sheet', () => {
   beforeEach(() => {
     vi.setSystemTime(new Date('2027-07-23T14:45:00Z'))
-    // The hook's own filter, so the list follows the ticker and bounds the section passes.
-    mockUseCallChain.mockImplementation(({ ticker, preset, bounds }) => ({
-      status: 'success',
-      contracts: filterCallChain([SALE, AT_LEAPS_STRIKE, OTHER_TICKER], preset, {
-        underlying: ticker,
-        bounds
-      }),
-      error: null
-    }))
+    // The hook's own filter, so the ladder follows the ticker and bounds the section passes.
+    mockUseCallChain.mockImplementation(({ ticker, preset, bounds }) =>
+      loaded(
+        filterCallChain([SALE, AT_LEAPS_STRIKE, OTHER_TICKER], preset, {
+          underlying: ticker,
+          bounds
+        })
+      )
+    )
   })
 
-  it('requests the given ticker’s chain inside the LEAPS bounds and lists only what they cover', () => {
+  it('requests the given ticker’s chain inside the LEAPS bounds and ladders only what they cover', () => {
     render(<SellHarness />)
     expect(mockUseCallChain).toHaveBeenLastCalledWith(
       expect.objectContaining({ ticker: 'XYZ', bounds: BOUNDS })
     )
-    expect(contractOptions()).toEqual(['Choose contract / enter manually', SALE_OPTION])
+    expect(ladderRows()).toEqual([SALE_ROW])
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
-  it('types the sell form apart from the entry form', () => {
-    type SellProps = Extract<SectionProps, { form: 'sell' }>
-    type EntryProps = Extract<SectionProps, { form: 'entry' }>
-    // The sell form has only the short leg and must pass its underlying and the LEAPS bounds.
+  it('types the sell composition to the short leg, its ticker and the LEAPS bounds', () => {
+    type SellProps = React.ComponentProps<typeof PmccLegSection>
     expectTypeOf<SellProps['leg']>().toEqualTypeOf<'short'>()
     expectTypeOf<SellProps['ticker']>().toEqualTypeOf<string>()
     expectTypeOf<SellProps['bounds']>().toEqualTypeOf<ShortCallChainBounds>()
-    // The entry form reads its ticker from the form and takes no bounds.
-    expectTypeOf<EntryProps>().not.toHaveProperty('ticker')
-    expectTypeOf<EntryProps>().not.toHaveProperty('bounds')
   })
 
-  it('captions the picker with the LEAPS bounds ahead of the preset band', () => {
+  it('captions the ladder with the LEAPS bounds ahead of the preset band', () => {
     render(<SellHarness />)
     expect(
       screen.getByText(
@@ -430,33 +479,36 @@ describe('PmccLegSection — US-115 options', () => {
     ).toBeInTheDocument()
   })
 
-  it('labels the fill with fillLabel, and a picked contract leaves it empty', async () => {
-    render(<SellHarness fillLabel="Actual sale price / share" />)
-    expect(screen.queryByLabelText('Premium / share')).not.toBeInTheDocument()
+  it('picks a row on the same screen: strike, expiration and the mid as the fill', async () => {
+    render(<SellHarness />)
+    await userEvent.click(row(SALE_ROW))
 
-    await userEvent.selectOptions(screen.getByLabelText('Contract'), SALE.contractId)
-
-    expect(document.querySelector('#short-strike')).toHaveValue('118.00')
-    expect(document.querySelector('#short-expiration')).toHaveValue('2027-08-20')
-    expect(screen.getByLabelText('Actual sale price / share')).toHaveValue('')
+    expect(sellFormRef.current?.getValues('short')).toEqual(
+      expect.objectContaining({
+        contractId: SALE.contractId,
+        strike: '118.00',
+        expiration: '2027-08-20',
+        fillPrice: '1.95'
+      })
+    )
+    expect(screen.getByLabelText('Actual sale price / share')).toHaveValue('1.95')
+    expect(screen.getByLabelText('Total leg fees')).toBeInTheDocument()
+    expect(screen.getByLabelText('Fill date')).toBeInTheDocument()
+    expect(row(SALE_ROW)).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('re-runs the net-debit rule when the fill blurs, by default', async () => {
-    const equalFills = { ...SELECTED, short: { ...SELECTED.short, fillPrice: '25.00' } }
-    render(<Harness leg="short" values={equalFills} />)
-    fireEvent.blur(screen.getByLabelText('Premium / share'))
-    await settleValidation()
-    expect(
-      screen.getByText('This PMCC entry requires a net debit before fees.')
-    ).toBeInTheDocument()
+  it('shows the picked contract’s mid and Δ beside the fill', () => {
+    render(<SellHarness values={SALE_SELECTED} />)
+    expect(screen.getByText("Aug 20 '27 $118 call")).toBeInTheDocument()
+    expect(screen.getByText('mid 1.95 · Δ 0.30')).toBeInTheDocument()
   })
 
-  it('does not validate the form when the fill blurs in the sell form', async () => {
+  it('does not validate the form when the fill blurs', async () => {
     const resolver = vi.fn<Resolver<SellPmccShortFormValues>>(async (values) => ({
       values,
       errors: {}
     }))
-    render(<SellHarness fillLabel="Actual sale price / share" resolver={resolver} />)
+    render(<SellHarness resolver={resolver} />)
     fireEvent.blur(screen.getByLabelText('Actual sale price / share'))
     await settleValidation()
     expect(resolver).not.toHaveBeenCalled()
@@ -471,7 +523,6 @@ describe('PmccLegSection — US-115 options', () => {
     )
     const section = screen.getByText('Sell short call').closest('section')
     expect(section).toContainElement(screen.getByLabelText('Contracts'))
-    expect(screen.getByLabelText('Contracts')).toHaveValue('1')
   })
 
   it('offers manual entry with the unavailable notice when the chain fails', async () => {
@@ -481,31 +532,9 @@ describe('PmccLegSection — US-115 options', () => {
       'Quotes unavailable. Enter your filled trade manually.'
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+    await userEvent.click(screen.getByRole('button', { name: MANUAL_LINK }))
 
-    const strike = document.querySelector('#short-strike')
-    expect(strike).not.toHaveAttribute('readonly')
-    expect(strike).toHaveValue('118.00')
-  })
-
-  it('holds a selected contract still inside the bounds when a refetch drops it', () => {
-    const { rerender } = render(<SellHarness values={SALE_SELECTED} />)
-    mockUseCallChain.mockReturnValue({ status: 'success', contracts: [], error: null })
-    rerender(<SellHarness values={SALE_SELECTED} />)
-
-    expect(contractOptions()).toEqual(['Choose contract / enter manually', SALE_OPTION])
-    expect(screen.getByText('Bid $1.90 · Ask $2.00 · Mid $1.95 · Δ 0.30')).toBeInTheDocument()
-  })
-
-  it('does not put back a selected contract that the bounds now exclude', () => {
-    const { rerender } = render(<SellHarness values={SALE_SELECTED} />)
-    expect(contractOptions()).toEqual(['Choose contract / enter manually', SALE_OPTION])
-
-    // A LEAPS strike of $120.00: the $118.00 call no longer strikes above it.
-    const higher: ShortCallChainBounds = { ...BOUNDS, strikeAbove: '120.0000' }
-    rerender(<SellHarness values={SALE_SELECTED} bounds={higher} />)
-
-    expect(contractOptions()).toEqual(['Choose contract / enter manually'])
-    expect(screen.getByText('No quote available')).toBeInTheDocument()
+    expect(screen.getByLabelText('Strike')).toHaveValue('118.00')
+    expect(screen.getByLabelText('Expiration')).toHaveValue('2027-08-20')
   })
 })

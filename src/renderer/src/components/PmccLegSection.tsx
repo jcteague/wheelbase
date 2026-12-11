@@ -1,69 +1,54 @@
-// [US-101] One PMCC leg: contract picker, strike / expiration (locked while a chain
-// contract is selected), the selected contract's quote, the actual fill, fees and fill
-// date. The long and short invocations differ only by LEG_COPY and the preset.
-// [US-115] The Sell Short Call sheet reuses the short leg: it passes the ticker and the live
-// LEAPS bounds as props, its own fill label, no `__pair__` rule, and its Contracts field.
+// [US-101] One PMCC leg. [US-129] Split into its two parts so the entry form can show them on
+// different steps:
+// - `PmccLegPick`: the leg header, then the expiration buttons and strike ladder, or the manual
+//   Strike and Expiration inputs. A pick writes the contract, strike, expiration and the mid as
+//   the fill.
+// - `PmccLegFill`: one fill row (side, contract, the picked quote's mid and Δ, the fill input),
+//   with the leg's fees and fill date inline when the form has no `FillDetails`.
+// [US-115] `PmccLegSection` is the Sell Short Call sheet's composition of both parts on one
+// screen: the ticker and the live LEAPS bounds come in as props, with its own fill label, no
+// `__pair__` rule, and its Contracts field as `children`.
 import { parseISO } from 'date-fns'
-import Decimal from 'decimal.js'
-import { useState } from 'react'
-import { Controller, useFormContext, useWatch } from 'react-hook-form'
-import { DatePicker } from '@/components/ui/date-picker'
+import { useEffect, useRef, useState } from 'react'
+import { useFormContext, useWatch } from 'react-hook-form'
 import type { OptionChainQuote } from '../api/market-data'
-import { useCallChain } from '../hooks/useCallChain'
-import { useDebouncedValue } from '../hooks/useDebouncedValue'
-import { useUnderlyingPrice } from '../hooks/useUnderlyingPrice'
-import { parsePositiveInputDecimal } from '../lib/decimal-input'
-import { computeDteFromInput, fmtMoney, fmtMoneyGrouped } from '../lib/format'
+import type { UseCallChainResult } from '../hooks/useCallChain'
+import { usePmccLegChain } from '../hooks/usePmccLegChain'
+import { computeDteFromInput, fmtMoney } from '../lib/format'
 import {
-  withinLeapsBounds,
+  ladderCells,
   type ContractSelection,
   type LegPreset,
   type ShortCallChainBounds
 } from '../lib/pmcc-entry'
+import { pickLabel, type PmccLeg } from '../lib/pmcc-entry-steps'
 import type { PmccEntryFormValues, PmccLegFormSlice } from '../schemas/pmcc-entry'
-import { CallContractPicker } from './CallContractPicker'
+import { ExpirationStrikePicker } from './ExpirationStrikePicker'
+import { LegDatePicker } from './LegDatePicker'
 import { Field } from './ui/FormField'
+import { LinkButton } from './ui/LinkButton'
 import { NumberInput } from './ui/NumberInput'
 import { SectionCard } from './ui/SectionCard'
 
-export type PmccLeg = 'long' | 'short'
-
-const LEG_COPY: Record<PmccLeg, { title: string; action: string; flow: 'Debit' | 'Credit' }> = {
+/** Every piece of copy that differs between the legs. */
+const LEG_COPY: Record<
+  PmccLeg,
+  { title: string; heading: string; action: string; side: string; fillLabel: string }
+> = {
   long: {
     title: 'Buy LEAPS call',
+    heading: 'LEAPS call',
     action: 'BUY TO OPEN',
-    flow: 'Debit'
+    side: 'BUY',
+    fillLabel: 'Bought at / share'
   },
   short: {
     title: 'Sell short call',
+    heading: 'Short call',
     action: 'SELL TO OPEN',
-    flow: 'Credit'
+    side: 'SELL',
+    fillLabel: 'Sold at / share'
   }
-}
-
-const SHARES_PER_CONTRACT = 100
-
-/** How long the ticker must stop changing before its chain and price are requested. */
-export const TICKER_SETTLE_MS = 300
-
-const easternDay = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric'
-})
-
-const easternTime = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23'
-})
-
-/** `Sep 14, 2026 · 10:42 ET` — quote times are named by the exchange's clock. */
-function quoteTime(timestamp: string): string {
-  const at = new Date(timestamp)
-  return `${easternDay.format(at)} · ${easternTime.format(at)} ET`
 }
 
 /** `180+ DTE · Δ 0.70–0.85` / `20–45 DTE · Δ 0.25–0.35`; with LEAPS bounds,
@@ -75,101 +60,53 @@ function presetCaption(preset: LegPreset, ticker: string, bounds?: ShortCallChai
   return `${ticker} calls before ${bounds.expirationBefore}, strikes above ${fmtMoney(bounds.strikeAbove)} · ${band}`
 }
 
-function QuoteStrip({ quote }: { quote: OptionChainQuote | undefined }): React.JSX.Element {
-  const delta = quote?.greeks ? new Decimal(quote.greeks.delta).abs().toFixed(2) : '—'
-  return (
-    <div className="border-l-2 border-wb-gold pl-3 font-wb-mono text-[11px] leading-relaxed text-wb-text-secondary">
-      <div className="font-semibold uppercase tracking-wider text-wb-text-muted">Quote</div>
-      {quote ? (
-        <>
-          <div>
-            Bid {fmtMoney(quote.bid)} · Ask {fmtMoney(quote.ask)} · Mid {fmtMoney(quote.mid)} · Δ{' '}
-            {delta}
-          </div>
-          <div className="text-wb-text-muted">{quoteTime(quote.timestamp)}</div>
-        </>
-      ) : (
-        <>
-          <div>Quote / delta: —</div>
-          <div className="text-wb-text-muted">No quote available</div>
-        </>
-      )}
-    </div>
-  )
-}
-
-/** The leg's gross fill cash flow (`fill × 100 × contracts`), or `—` until both parse. */
-function legCashFlow(fillPrice: string, contracts: string): string {
-  const fill = parsePositiveInputDecimal(fillPrice)
-  const quantity = parsePositiveInputDecimal(contracts)
-  if (!fill || !quantity?.isInteger()) return '—'
-  return fmtMoneyGrouped(fill.times(SHARES_PER_CONTRACT).times(quantity).toString())
-}
-
-type LegDatePickerProps = {
-  name: `${PmccLeg}.${'expiration' | 'fillDate'}`
-  id: string
-  label: string
-  hasError: boolean
-}
-
-function LegDatePicker({ name, id, label, hasError }: LegDatePickerProps): React.JSX.Element {
-  const { control } = useFormContext<PmccLegSectionValues>()
-  return (
-    <Controller
-      control={control}
-      name={name}
-      render={({ field }) => (
-        <DatePicker
-          id={id}
-          aria-label={label}
-          value={field.value}
-          onChange={field.onChange}
-          onBlur={field.onBlur}
-          hasError={hasError}
-        />
-      )}
-    />
-  )
-}
-
 /**
- * The section's form: the slice both sheets share, plus what only US-101's entry form has (the
+ * The parts' form: the slice both sheets share, plus what only US-101's entry form has (the
  * LEAPS leg, the ticker and rule 16's `__pair__`), picked from that form's own values so a rename
- * there breaks this type. They are optional because the sell form has none of them; the section
- * reads them only when `form` is `'entry'` (`data-model.md` § Type Design records why).
+ * there breaks this type. They are optional because the sell form has none of them; only the
+ * entry form renders a `long` part or sets `pairRule`.
  */
-type PmccLegSectionValues = PmccLegFormSlice &
+export type PmccLegSectionValues = PmccLegFormSlice &
   Partial<Pick<PmccEntryFormValues, 'long' | 'ticker' | '__pair__'>>
 
-type PmccLegSectionCommon = {
+const fieldId = (leg: PmccLeg, field: string): string => `${leg}-${field}`
+
+export type PmccLegPickProps = {
+  leg: PmccLeg
   preset: LegPreset
-  /** Local calendar date, `yyyy-MM-dd`, the DTE figures count from. */
+  chain: UseCallChainResult
+  /** `yyyy-MM-dd`, the day the DTE figures count from. */
   today: string
-  /** `false` while the sheet shows the other strategy: the leg's market data stops requesting. */
-  active?: boolean
-  /** The fill's label; defaults to `Premium / share`. */
-  fillLabel?: string
-  /** Extra fields, after the fill and fees (the sheet's Contracts). */
-  children?: React.ReactNode
+  /** Manual Strike and Expiration inputs in place of the ladder. */
+  manual: boolean
+  onManualChange: (manual: boolean) => void
+  /** Re-run rule 16 on `__pair__` after a pick (the entry form). */
+  pairRule: boolean
+  /** Called after a ladder pick (the entry form moves to the next step). */
+  onPicked?: () => void
+  /**
+   * Set (a new object each time) when the form routes an error to this leg's strike or
+   * expiration. In ladder mode those fields have no input, so the leg's error alert takes focus.
+   */
+  focusError?: object | null
+  /** [US-115] The ticker and LEAPS bounds the caption names. */
+  captionTicker?: string
+  bounds?: ShortCallChainBounds
 }
 
-/**
- * Which form the section sits in. US-101's entry form holds both legs, reads the ticker from the
- * form and re-runs rule 16 on `__pair__` when the fill blurs. The Sell Short Call sheet (US-115)
- * holds only the short leg: it passes the underlying and the live LEAPS bounds the chain, and any
- * held quote, must stay inside.
- */
-type PmccLegSectionProps = PmccLegSectionCommon &
-  (
-    | { form: 'entry'; leg: PmccLeg }
-    | { form: 'sell'; leg: 'short'; ticker: string; bounds: ShortCallChainBounds }
-  )
-
-export function PmccLegSection(props: PmccLegSectionProps): React.JSX.Element {
-  const { leg, preset, today, active = true, fillLabel = 'Premium / share', children } = props
-  const bounds = props.form === 'sell' ? props.bounds : undefined
-  const pairRule = props.form === 'entry'
+export function PmccLegPick({
+  leg,
+  preset,
+  chain,
+  today,
+  manual,
+  onManualChange,
+  pairRule,
+  onPicked,
+  focusError = null,
+  captionTicker = '',
+  bounds
+}: PmccLegPickProps): React.JSX.Element {
   const copy = LEG_COPY[leg]
   const {
     register,
@@ -178,153 +115,289 @@ export function PmccLegSection(props: PmccLegSectionProps): React.JSX.Element {
     trigger,
     formState: { errors }
   } = useFormContext<PmccLegSectionValues>()
-  const [formTicker, contracts, contractId, expiration, fillPrice] = useWatch({
+  const [contractId, expiration] = useWatch({
     control,
-    name: ['ticker', 'contracts', `${leg}.contractId`, `${leg}.expiration`, `${leg}.fillPrice`]
+    name: [`${leg}.contractId`, `${leg}.expiration`]
   })
-  const ticker = props.form === 'sell' ? props.ticker : (formTicker ?? '')
-
-  // Typing A, AA, AAP, AAPL must not request four chains: market data waits for the ticker
-  // to settle, and reads as no ticker meanwhile so the previous ticker's contracts go too.
-  const settledTicker = useDebouncedValue(ticker, TICKER_SETTLE_MS)
-  const marketTicker = settledTicker === ticker ? ticker : ''
-  const underlyingPrice = useUnderlyingPrice(marketTicker, { enabled: active })
-  const polled = useCallChain({
-    ticker: marketTicker,
-    preset,
-    underlyingPrice,
-    selectedContractId: contractId,
-    bounds,
-    enabled: active
-  })
-
-  const selected = Boolean(contractId)
-  const found = selected ? polled.contracts.find((q) => q.contractId === contractId) : undefined
-  // A refetch that no longer carries the selected contract (a new strike bound, a page
-  // that shifted) must not drop the selection: hold its last-seen quote, so the picker
-  // still lists it, the strip still shows it and its age still reads as stale. A contract
-  // the LEAPS bounds now exclude is not held: the bounds dropped it, not the page.
-  const [lastSeen, setLastSeen] = useState(found)
-  if (found && found !== lastSeen) setLastSeen(found)
-  const held =
-    selected &&
-    lastSeen &&
-    lastSeen.contractId === contractId &&
-    (bounds === undefined || withinLeapsBounds(lastSeen, bounds))
-      ? lastSeen
-      : undefined
-  const quote = found ?? held
-  const chain = quote && !found ? { ...polled, contracts: [...polled.contracts, quote] } : polled
   const todayDate = parseISO(today)
   const dte = computeDteFromInput(expiration, todayDate)
   const legErrors = errors[leg]
+  const write = { shouldValidate: true, shouldDirty: true }
+  // A rule on the strike or expiration (above the LEAPS, before it, unexpired) can break after a
+  // ladder pick; with no input to sit beside, it shows above the ladder.
+  const pickErrors = [legErrors?.strike?.message, legErrors?.expiration?.message].filter(
+    (message): message is string => Boolean(message)
+  )
+  const alertRef = useRef<HTMLDivElement>(null)
 
-  // `long.fillPrice` reads `undefined` only in a form without a LEAPS leg, which never renders it.
-  const flow = legCashFlow(fillPrice ?? '', contracts)
+  useEffect(() => {
+    if (focusError) alertRef.current?.focus()
+  }, [focusError])
 
-  function select(selection: ContractSelection | null): void {
-    setValue(`${leg}.contractId`, selection?.contractId)
-    if (!selection) return
-    setValue(`${leg}.strike`, selection.strike, { shouldValidate: true, shouldDirty: true })
-    setValue(`${leg}.expiration`, selection.expiration, { shouldValidate: true, shouldDirty: true })
+  function select(selection: ContractSelection): void {
+    setValue(`${leg}.contractId`, selection.contractId, { shouldDirty: true })
+    setValue(`${leg}.strike`, selection.strike, write)
+    setValue(`${leg}.expiration`, selection.expiration, write)
+    setValue(`${leg}.fillPrice`, selection.fillPrice, write)
+    if (pairRule) void trigger('__pair__')
+    onPicked?.()
   }
 
-  function id(field: string): string {
-    return `${leg}-${field}`
+  // A hand-entered contract keeps what the trader picked so far; going back to the chain clears
+  // it, so the ladder never shows no row pressed while a hand-entered contract is recorded.
+  function enterManually(): void {
+    setValue(`${leg}.contractId`, undefined)
+    onManualChange(true)
+  }
+
+  function pickFromChain(): void {
+    setValue(`${leg}.contractId`, undefined)
+    ;(['strike', 'expiration', 'fillPrice'] as const).forEach((field) =>
+      setValue(`${leg}.${field}`, '', { shouldDirty: true })
+    )
+    onManualChange(false)
   }
 
   return (
-    <SectionCard header={copy.title} headerVariant="emphasized" className="shrink-0">
-      <div className="flex flex-col gap-3 p-4">
-        <div className="flex items-center justify-between">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
           <span className="rounded bg-wb-gold-dim px-2 py-1 font-wb-mono text-xs font-bold tracking-wide text-wb-gold">
             {copy.action}
           </span>
-          <span className="font-wb-mono text-[10px] text-wb-text-secondary">
-            {presetCaption(preset, ticker, bounds)}
+          <span className="font-wb-mono text-sm font-semibold text-wb-text-primary">
+            {copy.heading}
           </span>
         </div>
-        <CallContractPicker
-          id={id('contract')}
-          chain={chain}
-          selectedContractId={contractId}
-          onSelect={select}
-          today={todayDate}
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Strike" htmlFor={id('strike')} error={legErrors?.strike?.message}>
-            <NumberInput
-              {...register(`${leg}.strike`)}
-              id={id('strike')}
-              inputMode="decimal"
-              placeholder="0.00"
-              readOnly={selected}
-              hasError={Boolean(legErrors?.strike)}
-            />
-          </Field>
-          <Field
-            label="Expiration"
-            htmlFor={id('expiration')}
-            hint={dte === null ? undefined : `${dte} DTE`}
-            error={legErrors?.expiration?.message}
-          >
-            {selected ? (
+        <span className="font-wb-mono text-[10px] text-wb-text-secondary">
+          {presetCaption(preset, captionTicker, bounds)}
+        </span>
+      </div>
+      {manual ? (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              label="Strike"
+              htmlFor={fieldId(leg, 'strike')}
+              error={legErrors?.strike?.message}
+            >
               <NumberInput
-                id={id('expiration')}
-                value={expiration}
-                readOnly
-                hasError={Boolean(legErrors?.expiration)}
+                {...register(`${leg}.strike`)}
+                id={fieldId(leg, 'strike')}
+                inputMode="decimal"
+                placeholder="0.00"
+                hasError={Boolean(legErrors?.strike)}
               />
-            ) : (
+            </Field>
+            <Field
+              label="Expiration"
+              htmlFor={fieldId(leg, 'expiration')}
+              hint={dte === null ? undefined : `${dte} DTE`}
+              error={legErrors?.expiration?.message}
+            >
               <LegDatePicker
                 name={`${leg}.expiration`}
-                id={id('expiration')}
+                id={fieldId(leg, 'expiration')}
                 label="Expiration"
                 hasError={Boolean(legErrors?.expiration)}
               />
-            )}
-          </Field>
-        </div>
-        <QuoteStrip quote={quote} />
-        {/* Rule 16 (net debit before fees) reports on `__pair__`, which no input owns, so
-            onBlur validation never shows it on its own; each fill re-runs it on blur — in the
-            entry form only (`form: 'entry'`), since no other form has the rule. */}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={fillLabel} htmlFor={id('fill')} error={legErrors?.fillPrice?.message}>
-            <NumberInput
-              {...register(`${leg}.fillPrice`, {
-                onBlur: pairRule ? () => void trigger('__pair__') : undefined
-              })}
-              id={id('fill')}
-              inputMode="decimal"
-              placeholder="0.00"
-              hasError={Boolean(legErrors?.fillPrice)}
-            />
-          </Field>
-          <Field label="Total leg fees" htmlFor={id('fees')} error={legErrors?.fees?.message}>
-            <NumberInput
-              {...register(`${leg}.fees`)}
-              id={id('fees')}
-              inputMode="decimal"
-              hasError={Boolean(legErrors?.fees)}
-            />
-          </Field>
-        </div>
-        {children}
-        <Field label="Fill date" htmlFor={id('fill-date')} error={legErrors?.fillDate?.message}>
-          <LegDatePicker
-            name={`${leg}.fillDate`}
-            id={id('fill-date')}
-            label="Fill date"
-            hasError={Boolean(legErrors?.fillDate)}
+            </Field>
+          </div>
+          <LinkButton onClick={pickFromChain}>Pick from the chain</LinkButton>
+        </>
+      ) : (
+        <>
+          {pickErrors.length > 0 ? (
+            <div
+              ref={alertRef}
+              role="alert"
+              tabIndex={-1}
+              className="flex flex-col gap-1 rounded-md border border-wb-red/30 bg-wb-red-dim px-3 py-2 font-wb-mono text-xs text-wb-red"
+            >
+              {pickErrors.map((message) => (
+                <span key={message}>{message}</span>
+              ))}
+            </div>
+          ) : null}
+          <ExpirationStrikePicker
+            legLabel={copy.heading}
+            chain={chain}
+            selectedContractId={contractId}
+            onSelect={select}
+            onManual={enterManually}
+            today={todayDate}
           />
-        </Field>
-        <div className="flex justify-between font-wb-mono text-xs">
-          <span className="text-wb-text-secondary">Opening cash flow</span>
-          <span>
-            {copy.flow} {flow}
+        </>
+      )}
+    </div>
+  )
+}
+
+export type PmccLegFillProps = {
+  leg: PmccLeg
+  /** The leg's contract as its step tab names it (`Sep 17 '27 $90`); `null` while it is unset. */
+  pick: string | null
+  /** The picked contract's quote; `undefined` for a hand-entered leg or a chain that is down. */
+  quote: OptionChainQuote | undefined
+  /** The fill's label; defaults to `Bought at / share` / `Sold at / share`. */
+  fillLabel?: string
+  /** Re-run rule 16 on `__pair__` when the fill blurs (the entry form). */
+  pairRule: boolean
+  /** The leg's fees and fill date inline (the sell sheet, which has no `FillDetails`). */
+  inlineDetails: boolean
+  /** Extra fields after the fill and fees (the sell sheet's Contracts). */
+  children?: React.ReactNode
+}
+
+export function PmccLegFill({
+  leg,
+  pick,
+  quote,
+  fillLabel,
+  pairRule,
+  inlineDetails,
+  children
+}: PmccLegFillProps): React.JSX.Element {
+  const copy = LEG_COPY[leg]
+  const {
+    register,
+    trigger,
+    formState: { errors }
+  } = useFormContext<PmccLegSectionValues>()
+  const hint = quote ? ladderCells(quote) : undefined
+  const legErrors = errors[leg]
+
+  const fill = (
+    // Rule 16 (net debit before fees) reports on `__pair__`, which no input owns, so onBlur
+    // validation never shows it on its own; each fill re-runs it on blur — in the entry form
+    // only (`pairRule`), since no other form has the rule.
+    <Field
+      label={fillLabel ?? copy.fillLabel}
+      htmlFor={fieldId(leg, 'fill')}
+      error={legErrors?.fillPrice?.message}
+    >
+      <NumberInput
+        {...register(`${leg}.fillPrice`, {
+          onBlur: pairRule ? () => void trigger('__pair__') : undefined
+        })}
+        id={fieldId(leg, 'fill')}
+        inputMode="decimal"
+        placeholder="0.00"
+        hasError={Boolean(legErrors?.fillPrice)}
+      />
+    </Field>
+  )
+
+  return (
+    <div role="group" aria-label={copy.title} className="flex flex-col gap-3">
+      <div className="flex items-baseline gap-2 font-wb-mono text-xs">
+        <span className="rounded bg-wb-gold-dim px-2 py-0.5 font-bold tracking-wide text-wb-gold">
+          {copy.side}
+        </span>
+        <span className="font-semibold text-wb-text-primary">{pick ? `${pick} call` : '—'}</span>
+        {hint ? (
+          <span className="text-wb-text-secondary">
+            mid {hint.mid} · Δ {hint.delta}
           </span>
-        </div>
+        ) : null}
+      </div>
+      {inlineDetails ? (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            {fill}
+            <Field
+              label="Total leg fees"
+              htmlFor={fieldId(leg, 'fees')}
+              error={legErrors?.fees?.message}
+            >
+              <NumberInput
+                {...register(`${leg}.fees`)}
+                id={fieldId(leg, 'fees')}
+                inputMode="decimal"
+                hasError={Boolean(legErrors?.fees)}
+              />
+            </Field>
+          </div>
+          {children}
+          <Field
+            label="Fill date"
+            htmlFor={fieldId(leg, 'fill-date')}
+            error={legErrors?.fillDate?.message}
+          >
+            <LegDatePicker
+              name={`${leg}.fillDate`}
+              id={fieldId(leg, 'fill-date')}
+              label="Fill date"
+              hasError={Boolean(legErrors?.fillDate)}
+            />
+          </Field>
+        </>
+      ) : (
+        <>
+          {fill}
+          {children}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** [US-115] The Sell Short Call sheet's short leg: it passes the underlying and the live LEAPS
+ *  bounds the chain, and any held quote, must stay inside. */
+export type PmccLegSectionProps = {
+  leg: 'short'
+  preset: LegPreset
+  /** `yyyy-MM-dd`, the day the DTE figures count from. */
+  today: string
+  ticker: string
+  bounds: ShortCallChainBounds
+  /** The fill's label; defaults to `Sold at / share`. */
+  fillLabel?: string
+  /** The sheet's Contracts field, after the fill and fees. */
+  children?: React.ReactNode
+}
+
+export function PmccLegSection({
+  leg,
+  preset,
+  today,
+  ticker,
+  bounds,
+  fillLabel,
+  children
+}: PmccLegSectionProps): React.JSX.Element {
+  const { control } = useFormContext<PmccLegSectionValues>()
+  const [contractId, strike, expiration] = useWatch({
+    control,
+    name: [`${leg}.contractId`, `${leg}.strike`, `${leg}.expiration`]
+  })
+  const { chain, quote } = usePmccLegChain({ ticker, contractId, preset, bounds })
+  const [manual, setManual] = useState(false)
+
+  return (
+    <SectionCard header={LEG_COPY[leg].title} headerVariant="emphasized" className="shrink-0">
+      <div className="flex flex-col gap-4 p-4">
+        <PmccLegPick
+          leg={leg}
+          preset={preset}
+          chain={chain}
+          today={today}
+          manual={manual}
+          onManualChange={setManual}
+          pairRule={false}
+          captionTicker={ticker}
+          bounds={bounds}
+        />
+        <PmccLegFill
+          leg={leg}
+          pick={pickLabel({ strike, expiration })}
+          quote={quote}
+          fillLabel={fillLabel}
+          pairRule={false}
+          inlineDetails
+        >
+          {children}
+        </PmccLegFill>
       </div>
     </SectionCard>
   )
