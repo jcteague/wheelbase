@@ -11,13 +11,17 @@ import { makeTestDb } from '../test-utils'
 import {
   getEarnings,
   getEarningsCalendar,
+  readStoredLastEarnings,
   readStoredNextEarnings,
   type EarningsCalendarFetcher
 } from './earnings-dates'
+import { fetchEarningsCalendar } from '../integrations/finnhub-earnings'
 
 vi.mock('../logger', () => ({
   logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }))
+
+vi.mock('../integrations/finnhub-earnings', () => ({ fetchEarningsCalendar: vi.fn() }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -744,6 +748,74 @@ describe('readStoredNextEarnings', () => {
     })
 
     expect(readStoredNextEarnings(db, ['XYZ'], LIST_NOW).size).toBe(0)
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ tickers: ['XYZ'] }),
+      'earnings_date_read_failed'
+    )
+  })
+})
+
+// [US-114] The detail read's synchronous last-print read of the store — never a fetch.
+describe('readStoredLastEarnings', () => {
+  // 10:00 ET on 2026-11-06, so Eastern today is 2026-11-06.
+  const DETAIL_NOW = new Date('2026-11-06T15:00:00Z')
+
+  function seedPrints(
+    db: Database.Database,
+    rows: Array<{ ticker: string; next: string | null; last: string | null }>
+  ): void {
+    const insert = db.prepare(
+      `INSERT INTO earnings_date (ticker, next_earnings, last_earnings, checked_through, checked_at, source)
+       VALUES (?, ?, ?, '2026-12-31', '2026-11-06T12:00:00.000Z', 'finnhub')`
+    )
+    for (const row of rows) insert.run(row.ticker, row.next, row.last)
+  }
+
+  it('maps a ticker to its stored last print when the next print is still ahead', () => {
+    const db = makeTestDb()
+    seedPrints(db, [{ ticker: 'XYZ', next: '2026-12-02', last: '2026-10-22' }])
+
+    expect(readStoredLastEarnings(db, ['XYZ'], DETAIL_NOW).get('XYZ')).toBe('2026-10-22')
+  })
+
+  it('counts a next print already before Eastern today as the last print', () => {
+    const db = makeTestDb()
+    seedPrints(db, [{ ticker: 'XYZ', next: '2026-11-04', last: '2026-08-01' }])
+
+    expect(readStoredLastEarnings(db, ['XYZ'], DETAIL_NOW).get('XYZ')).toBe('2026-11-04')
+  })
+
+  it('does not count a next print landing on Eastern today as passed', () => {
+    const db = makeTestDb()
+    seedPrints(db, [{ ticker: 'XYZ', next: '2026-11-06', last: '2026-08-01' }])
+
+    expect(readStoredLastEarnings(db, ['XYZ'], DETAIL_NOW).get('XYZ')).toBe('2026-08-01')
+  })
+
+  it('maps a row with no dates to null and leaves an unseen ticker absent', () => {
+    const db = makeTestDb()
+    seedPrints(db, [{ ticker: 'XYZ', next: null, last: null }])
+
+    const result = readStoredLastEarnings(db, ['XYZ', 'TSLA'], DETAIL_NOW)
+
+    expect([...result]).toEqual([['XYZ', null]])
+  })
+
+  it('never asks the earnings feed', () => {
+    const db = makeTestDb()
+
+    readStoredLastEarnings(db, ['XYZ'], DETAIL_NOW)
+
+    expect(fetchEarningsCalendar).not.toHaveBeenCalled()
+  })
+
+  it('degrades to an empty map and logs earnings_date_read_failed when the read throws', () => {
+    const db = makeTestDb()
+    seedPrints(db, [{ ticker: 'XYZ', next: '2026-12-02', last: '2026-10-22' }])
+    db.exec('DROP TABLE earnings_date')
+
+    expect(readStoredLastEarnings(db, ['XYZ'], DETAIL_NOW).size).toBe(0)
+    expect(logger.warn).toHaveBeenCalledTimes(1)
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ tickers: ['XYZ'] }),
       'earnings_date_read_failed'

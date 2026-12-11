@@ -41,6 +41,7 @@ import type { PmccRetiredCycle, PmccRetireOutcome } from './core/pmcc-cycle'
 import type { PmccTimeline } from './core/pmcc-timeline'
 import type { PmccListPhase } from './pmcc-phase'
 import type { AppendPmccSnapshotResult, PmccOpenLegs } from './services/pmcc-ledger'
+import type { IvRankPair } from './services/iv-rank-lookup'
 export type { PmccOpenLegs }
 import { LegAction, LegRole } from './core/types'
 import type {
@@ -250,6 +251,12 @@ export interface PositionDetailResult extends GetPositionResult {
   /** PMCC only: the two-track leg timeline folded from every leg as of the Eastern valuation
    *  date; null for a wheel or a PMCC with no LEAPS leg. */
   pmccTimeline: PmccTimeline | null
+  /** [US-114] The underlying's freshness-assessed IV rank, or why there is none. Carried for
+   *  every strategy; only the PMCC Roll Short Call sheet renders it. Display-only. */
+  ivr: IvRankPair
+  /** [US-114] The stored next earnings print on or after Eastern today, or null when the store
+   *  has never seen the ticker, holds no date, or holds only a past one. Never fetched. */
+  nextEarnings: string | null
 }
 
 /** One open PMCC leg on the list row: the LEAPS (`LONG`) or a short call (`SHORT`). */

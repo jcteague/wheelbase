@@ -9,6 +9,7 @@ import { OPEN_LEAPS, UP_OUT_RESPONSE } from '../test-fixtures/pmcc-roll'
 import { SOLD_RESPONSE, XYZ_LEAPS, XYZ_LEDGER } from '../test-fixtures/pmcc-sell-short'
 import { legRecord, snapshotRecord } from '../test-fixtures/position-records'
 import { usePositionDetailSheets } from './usePositionDetailSheets'
+import { NO_IV_CONTEXT } from '../test-fixtures/ivr-pairs'
 
 const leg = (overrides: Partial<LegDetail>): LegDetail => ({
   id: 'leg-1',
@@ -63,6 +64,7 @@ const SNAPSHOT: NonNullable<PositionDetail['costBasisSnapshot']> = {
 }
 
 const CSP_DETAIL: PositionDetail = {
+  ...NO_IV_CONTEXT,
   position: {
     id: 'pos-1',
     ticker: 'AAPL',

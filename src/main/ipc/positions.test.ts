@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GetPositionResult } from '../schemas'
 import { ValidationError } from '../core/lifecycle'
+import { createIvRunState, type IvRunState } from '../services/iv-run-state'
 
 const assignCspPosition = vi.fn()
 const createPosition = vi.fn()
@@ -82,7 +83,11 @@ function getRegisteredHandler(
 
 type IpcHandler = (...args: unknown[]) => unknown
 
-type HandlerDeps = { ivrOnDemand?: { collect: () => Promise<void> }; getCurrentDate?: () => Date }
+type HandlerDeps = {
+  ivrOnDemand?: { collect: () => Promise<void> }
+  getCurrentDate?: () => Date
+  runState?: IvRunState
+}
 
 async function registerAndGetChannelHandler(
   channel: string,
@@ -1159,9 +1164,11 @@ describe('registerPositionsHandlers', () => {
 
       await handler?.(null, { positionId: POSITION_ID })
 
-      expect(getPositionDetail).toHaveBeenCalledWith(db, POSITION_ID, {
-        valuationDate: '2027-08-13'
-      })
+      expect(getPositionDetail).toHaveBeenCalledWith(
+        db,
+        POSITION_ID,
+        expect.objectContaining({ valuationDate: '2027-08-13' })
+      )
     })
 
     it('values the timeline at the Eastern day of getCurrentDate: 05:00Z on the 14th is the 14th', async () => {
@@ -1171,9 +1178,11 @@ describe('registerPositionsHandlers', () => {
 
       await handler?.(null, { positionId: POSITION_ID })
 
-      expect(getPositionDetail).toHaveBeenCalledWith(db, POSITION_ID, {
-        valuationDate: '2027-08-14'
-      })
+      expect(getPositionDetail).toHaveBeenCalledWith(
+        db,
+        POSITION_ID,
+        expect.objectContaining({ valuationDate: '2027-08-14' })
+      )
     })
 
     it('values the timeline at the Eastern day of the wall clock when no getCurrentDate is given', async () => {
@@ -1181,9 +1190,58 @@ describe('registerPositionsHandlers', () => {
 
       await handler?.(null, { positionId: POSITION_ID })
 
-      expect(getPositionDetail).toHaveBeenCalledWith(db, POSITION_ID, {
-        valuationDate: '2030-01-01'
+      expect(getPositionDetail).toHaveBeenCalledWith(
+        db,
+        POSITION_ID,
+        expect.objectContaining({ valuationDate: '2030-01-01' })
+      )
+    })
+  })
+
+  // [US-114] positions:get hands the service the clock's instant and the app's run state, so
+  // the IV context is aged by the same clock and reads absences the bench reads.
+  describe('positions:get IV context inputs (US-114)', () => {
+    const db = {} as never
+
+    beforeEach(() => {
+      getPositionDetail.mockReturnValue({ position: { id: POSITION_ID, ticker: 'XYZ' }, legs: [] })
+    })
+
+    it('passes the injected clock instant and run state to the detail read', async () => {
+      const now = new Date('2026-11-06T21:00:00Z')
+      const runState = createIvRunState()
+      const handler = await registerAndGetChannelHandler('positions:get', db, {
+        getCurrentDate: () => now,
+        runState
       })
+
+      await handler?.(null, { positionId: POSITION_ID })
+
+      expect(getPositionDetail).toHaveBeenCalledWith(db, POSITION_ID, {
+        valuationDate: '2026-11-06',
+        now,
+        runState
+      })
+    })
+
+    it('reads the clock once per request, so the valuation day is the Eastern day of now', async () => {
+      // A request straddling Eastern midnight: a second clock read would land on the 7th.
+      const beforeMidnight = new Date('2026-11-07T04:59:59Z')
+      const afterMidnight = new Date('2026-11-07T05:00:01Z')
+      const getCurrentDate = vi
+        .fn<() => Date>()
+        .mockReturnValueOnce(beforeMidnight)
+        .mockReturnValue(afterMidnight)
+      const handler = await registerAndGetChannelHandler('positions:get', db, { getCurrentDate })
+
+      await handler?.(null, { positionId: POSITION_ID })
+
+      expect(getCurrentDate).toHaveBeenCalledTimes(1)
+      expect(getPositionDetail).toHaveBeenCalledWith(
+        db,
+        POSITION_ID,
+        expect.objectContaining({ valuationDate: '2026-11-06', now: beforeMidnight })
+      )
     })
   })
 

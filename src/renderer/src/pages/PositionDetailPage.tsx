@@ -21,6 +21,7 @@ import { PositionDetailActions } from '../components/PositionDetailActions'
 import { Breadcrumb } from '../components/ui/Breadcrumb'
 import { ErrorAlert } from '../components/ui/ErrorAlert'
 import { LoadingState } from '../components/ui/LoadingState'
+import { useIvrSnapshotUpdates } from '../hooks/useIvrSnapshotUpdates'
 import { usePosition } from '../hooks/usePosition'
 import { useOptionSnapshots, type ActiveLegSummary } from '../hooks/useOptionSnapshots'
 import { useStockQuotes } from '../hooks/useStockQuotes'
@@ -65,6 +66,9 @@ function activeLegToSummary(detail: ReturnType<typeof usePosition>['data']): Act
 export function PositionDetailPage(): React.JSX.Element {
   const { id } = useParams<{ id: string }>()
   const { isLoading, isError, data } = usePosition(id)
+  // [US-114] A reading that lands refetches this detail, so an open roll sheet's IV context
+  // updates in place.
+  useIvrSnapshotUpdates()
 
   // A PMCC quotes each open leg (US-118); a wheel its one active leg.
   const legSummaries = useMemo(
@@ -357,6 +361,8 @@ export function PositionDetailPage(): React.JSX.Element {
           leaps={pmccOpenLegs.long}
           basisPerShare={leapsLedger.basisPerShare}
           effectiveShareCost={leapsLedger.effectiveShareCost}
+          ivr={data.ivr}
+          nextEarnings={data.nextEarnings}
           onClose={handleCloseRollPmccShort}
           onRecorded={handlePmccShortRollRecorded}
         />

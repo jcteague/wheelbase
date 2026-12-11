@@ -229,3 +229,53 @@ export async function positionDetail(
   if (!result.ok) throw new Error(`getPosition failed: ${JSON.stringify(result)}`)
   return result
 }
+
+// ── [US-114] The IV context section ──────────────────────────────────────────
+
+/** The Roll Short Call sheet's IV context block. */
+export const ivrContext = (page: Page): Locator =>
+  rollSheet(page).getByTestId('pmcc-roll-ivr-context')
+
+/** What the IV context block says: its data attributes, the cell, the face word (with its
+ *  class list, so a spec can check the tone), the status line and the sentence. */
+export type IvrContextFacts = {
+  state: string | null
+  status: string
+  tone: string | null
+  cell: string
+  cellTitle: string | null
+  cellClass: string
+  word: string
+  wordClass: string
+  sentence: string
+  text: string
+}
+
+export async function ivrContextFacts(page: Page): Promise<IvrContextFacts> {
+  return ivrContext(page).evaluate((block) => {
+    const [face, read] = Array.from(block.children)
+    const [, cellHolder, word] = Array.from(face.children)
+    const cell = cellHolder.firstElementChild
+    const [statusLine, sentence] = Array.from(read.children)
+    const text = (el: Element | null | undefined): string => (el?.textContent ?? '').trim()
+    return {
+      state: block.getAttribute('data-ivr-state'),
+      status: text(statusLine),
+      tone: block.getAttribute('data-tone'),
+      cell: text(cell),
+      cellTitle: cell?.getAttribute('title') ?? null,
+      cellClass: cell?.className ?? '',
+      word: text(word),
+      wordClass: word.className,
+      sentence: text(sentence),
+      text: `${text(face)} ${text(read)}`
+    }
+  })
+}
+
+/** The header of every `SectionCard` in the Roll Short Call sheet, in DOM order. */
+export async function rollSheetSections(page: Page): Promise<string[]> {
+  return rollSheet(page)
+    .locator('section > div:first-child')
+    .evaluateAll((headers) => headers.map((header) => (header.textContent ?? '').trim()))
+}

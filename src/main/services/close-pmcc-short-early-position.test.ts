@@ -8,7 +8,7 @@ import { logger } from '../logger'
 import type { ClosePmccShortPayload, LegRecord } from '../schemas'
 import { makeTestDb } from '../test-utils'
 import { closePmccShortEarlyPosition } from './close-pmcc-short-early-position'
-import { getPosition, getPositionDetail } from './get-position'
+import { getPmccTimeline, getPosition } from './get-position'
 import { appendPmccSnapshot } from './pmcc-ledger'
 import {
   pmccRowCounts,
@@ -271,7 +271,7 @@ describe('closePmccShortEarlyPosition — buy the short call back early (US-119)
 
     close(db, positionId)
 
-    const timeline = getPositionDetail(db, positionId, { valuationDate: TODAY }).pmccTimeline
+    const timeline = getPmccTimeline(db, positionId, TODAY)
     expect(timeline?.cycles.at(-1)).toMatchObject({
       number: 5,
       status: 'ENDED',

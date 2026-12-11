@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isoDate, makeTestDb } from '../test-utils'
-import type { CreatePmccPositionPayload, LegRecord } from '../schemas'
+import {
+  isoDate,
+  makeTestDb,
+  makeTradingCalendar,
+  seedRankedIv30Series,
+  seedTradingCalendar
+} from '../test-utils'
+import type { CreatePmccPositionPayload, LegRecord, PositionDetailResult } from '../schemas'
+import { createIvRunState, type IvRunState } from './iv-run-state'
 import { createPmccPosition, createPosition } from './positions'
 import { assignCspPosition } from './assign-csp-position'
 import { openCoveredCallPosition } from './open-covered-call-position'
-import { getPosition, getPositionDetail } from './get-position'
+import { getPosition, getPositionDetail, type PositionDetailOptions } from './get-position'
 import { loadPmccRollContext } from './pmcc-roll-record'
 import { logger } from '../logger'
 import { rollCspPosition } from './roll-csp-position'
@@ -567,6 +574,15 @@ function seedPmcc(db: Database.Database, pick: (F: PmccFixtures) => LegRecord[][
   return positionId
 }
 
+/** Detail options valued at 16:00 ET on `valuationDate`, with an empty run state. */
+function detailOptions(valuationDate: string): PositionDetailOptions {
+  return {
+    valuationDate,
+    now: new Date(`${valuationDate}T21:00:00Z`),
+    runState: createIvRunState()
+  }
+}
+
 // [US-115] The day the last short call was retired: the sell-short form's fill-date floor and the
 // engine's, from one derivation.
 describe('getPosition — PMCC short retired on (US-115)', () => {
@@ -627,7 +643,7 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
       F.LEAPS_ROLL
     ])
 
-    const detail = getPositionDetail(db, positionId, { valuationDate: '2026-12-15' })
+    const detail = getPositionDetail(db, positionId, detailOptions('2026-12-15'))
 
     expect(detail.pmccTimeline?.valuationDate).toBe('2026-12-15')
     expect(detail.pmccTimeline?.summary.basisPerShare).toBe('19.3000')
@@ -642,7 +658,7 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
       positionId
     )
 
-    const detail = getPositionDetail(db, positionId, { valuationDate: '2026-11-02' })
+    const detail = getPositionDetail(db, positionId, detailOptions('2026-11-02'))
 
     expect(detail.pmccTimeline?.closedDate).toBe('2026-10-20')
   })
@@ -658,7 +674,7 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
       fillDate: '2026-09-14'
     })
 
-    const detail = getPositionDetail(db, position.id, { valuationDate: '2026-09-21' })
+    const detail = getPositionDetail(db, position.id, detailOptions('2026-09-21'))
 
     expect(detail.position.strategyType).toBe('WHEEL')
     expect(detail.pmccTimeline).toBeNull()
@@ -667,7 +683,7 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
   it('rejects an unknown id as not found, the error positions:get has always returned', () => {
     const db = makeTestDb()
 
-    expect(() => getPositionDetail(db, randomUUID(), { valuationDate: '2026-09-21' })).toThrow(
+    expect(() => getPositionDetail(db, randomUUID(), detailOptions('2026-09-21'))).toThrow(
       expect.objectContaining({
         field: '__root__',
         code: 'not_found',
@@ -689,7 +705,7 @@ describe('getPositionDetail — PMCC timeline (US-109)', () => {
     expect(detail).not.toHaveProperty('pmccTimeline')
     expect(timelineLogs()).toBe(0)
     // Positive control: the read path does fold it, and logs that it did.
-    getPositionDetail(db, positionId, { valuationDate: '2026-10-01' })
+    getPositionDetail(db, positionId, detailOptions('2026-10-01'))
     expect(timelineLogs()).toBe(1)
   })
 })
@@ -779,5 +795,153 @@ describe('[US-126] getPosition — allSnapshots is trade date, then recording or
       '2027-07-16T15:00:00.000Z',
       '2027-07-16T09:00:00.000Z'
     ])
+  })
+})
+
+// [US-114] positions:get carries the underlying's IV rank pair and its stored next earnings
+// date, both read from the store only, as display-only context for the roll sheet.
+describe('getPositionDetail — IV context (US-114)', () => {
+  // 16:00 ET on Friday 2026-11-06; the previous session closed Thursday 2026-11-05.
+  const NOW = new Date('2026-11-06T21:00:00Z')
+  const PREVIOUS_SESSION = '2026-11-05'
+  const RANK = 62
+
+  function detailAt(
+    db: Database.Database,
+    positionId: string,
+    runState: IvRunState = createIvRunState()
+  ): PositionDetailResult {
+    return getPositionDetail(db, positionId, { valuationDate: '2026-11-06', now: NOW, runState })
+  }
+
+  function seedCalendarAndRank(db: Database.Database): void {
+    seedTradingCalendar(db, '2025-05-01', '2027-12-31')
+    seedRankedIv30Series(
+      db,
+      'XYZ',
+      makeTradingCalendar('2025-05-01', '2027-12-31'),
+      PREVIOUS_SESSION,
+      RANK
+    )
+  }
+
+  function seedEarningsRow(db: Database.Database, next: string | null, last: string | null): void {
+    db.prepare(
+      `INSERT INTO earnings_date (ticker, next_earnings, last_earnings, checked_through, checked_at, source)
+       VALUES ('XYZ', ?, ?, '2027-01-31', '2026-11-06T12:00:00.000Z', 'finnhub')`
+    ).run(next, last)
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("joins the previous session's 62 reading as fresh, 1 trading day old", () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedCalendarAndRank(db)
+
+    expect(detailAt(db, positionId).ivr).toEqual({
+      ivRank: expect.objectContaining({ value: '62', state: 'fresh', ageTradingDays: 1 }),
+      ivRankAbsence: null
+    })
+  })
+
+  it('says not_collected when no IV30 rows exist and no run is in flight', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedTradingCalendar(db, '2025-05-01', '2027-12-31')
+
+    expect(detailAt(db, positionId).ivr).toEqual({
+      ivRank: null,
+      ivRankAbsence: { reason: 'not_collected' }
+    })
+  })
+
+  it('reads the absence from the run state it is given', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedTradingCalendar(db, '2025-05-01', '2027-12-31')
+    const runState = createIvRunState()
+    runState.markPending('XYZ')
+
+    expect(detailAt(db, positionId, runState).ivr.ivRankAbsence).toEqual({ reason: 'pending' })
+  })
+
+  it('marks the reading predates_earnings when the stored last print follows its session', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedCalendarAndRank(db)
+    seedEarningsRow(db, null, '2026-11-06')
+
+    expect(detailAt(db, positionId).ivr.ivRank?.state).toBe('predates_earnings')
+  })
+
+  it('carries the stored next earnings date', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedEarningsRow(db, '2026-12-02', null)
+
+    expect(detailAt(db, positionId).nextEarnings).toBe('2026-12-02')
+  })
+
+  it('carries a null next earnings date when the store has never seen the ticker', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+
+    expect(detailAt(db, positionId).nextEarnings).toBeNull()
+  })
+
+  it('carries a null next earnings date when the stored print is already past', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedEarningsRow(db, '2026-11-05', null)
+
+    expect(detailAt(db, positionId).nextEarnings).toBeNull()
+  })
+
+  it('degrades to no reading and one calendar WARN when the calendar was never fetched', () => {
+    const db = makeTestDb()
+    const positionId = seedPmcc(db, (F) => [F.OPEN])
+    seedRankedIv30Series(
+      db,
+      'XYZ',
+      makeTradingCalendar('2025-05-01', '2027-12-31'),
+      PREVIOUS_SESSION,
+      RANK
+    )
+    const warnSpy = vi.spyOn(logger, 'warn')
+
+    const { ivr, nextEarnings, ...rest } = detailAt(db, positionId)
+
+    expect(ivr.ivRank).toBeNull()
+    expect(nextEarnings).toBeNull()
+    expect(rest).toEqual({
+      ...getDetail(db, positionId),
+      pmccTimeline: expect.objectContaining({ valuationDate: '2026-11-06' })
+    })
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      'Trading calendar has never been fetched; IVR freshness is unavailable'
+    )
+  })
+
+  it('carries the IV context on a wheel position too', () => {
+    const db = makeTestDb()
+    const { position } = createPosition(db, {
+      ticker: 'XYZ',
+      strike: 100,
+      expiration: '2026-11-20',
+      contracts: 1,
+      premiumPerContract: 2.5,
+      fillDate: '2026-11-02'
+    })
+    seedCalendarAndRank(db)
+    seedEarningsRow(db, '2026-12-02', null)
+
+    const detail = detailAt(db, position.id)
+
+    expect(detail.ivr.ivRank).toMatchObject({ value: '62', state: 'fresh' })
+    expect(detail.nextEarnings).toBe('2026-12-02')
   })
 })

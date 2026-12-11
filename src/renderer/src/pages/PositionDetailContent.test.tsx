@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PositionDetail } from '../api/positions'
 import { PositionDetailContent } from './PositionDetailContent'
+import { NO_IV_CONTEXT } from '../test-fixtures/ivr-pairs'
 
 vi.mock('../components/PositionAlertOverridesForm', () => ({
   PositionAlertOverridesForm: () => <div data-testid="position-alert-overrides-form" />
@@ -16,6 +17,7 @@ vi.mock('../components/CloseCspForm', () => ({
 }))
 
 const WHEEL_DETAIL: PositionDetail = {
+  ...NO_IV_CONTEXT,
   position: {
     id: 'pos-1',
     ticker: 'AAPL',

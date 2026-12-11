@@ -5,6 +5,7 @@ import type { OptionSnapshot } from '../../api/market-data'
 import { SHARES_VERDICT } from '../../lib/verdict'
 import { XYZ_TIMELINE } from './PmccLegTimeline.fixture'
 import { BACKGROUND_MODEL } from './PmccCockpit.fixture'
+import { NO_IV_CONTEXT } from '../../test-fixtures/ivr-pairs'
 
 function daysFromToday(n: number): string {
   const d = new Date()
@@ -42,6 +43,7 @@ const baseSnapshot: SnapshotDetail = {
 }
 
 const baseDetail: PositionDetail = {
+  ...NO_IV_CONTEXT,
   position: {
     id: 'pos-1',
     ticker: 'AAPL',

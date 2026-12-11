@@ -221,7 +221,11 @@ app.whenReady().then(() => {
     clock: fakeClock,
     onSettled: notifyIvrSnapshotUpdated
   })
-  registerPositionsHandlers(db, { ivrOnDemand, getCurrentDate: fakeClock?.now })
+  registerPositionsHandlers(db, {
+    ivrOnDemand,
+    getCurrentDate: fakeClock?.now,
+    runState: ivRunState
+  })
   registerWatchlistIpc({
     db,
     getProvider: () => marketDataFactory.create(),

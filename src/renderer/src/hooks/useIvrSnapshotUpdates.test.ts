@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screenerQueryKeys } from './screenerQueryKeys'
 import { useIvrSnapshotUpdates } from './useIvrSnapshotUpdates'
+import { usePosition } from './usePosition'
 import { usePmccScreenerResults } from './usePmccScreenerResults'
 import { watchlistQueryKeys } from './watchlistQueryKeys'
 
@@ -86,6 +87,31 @@ describe('useIvrSnapshotUpdates', () => {
     })
 
     await waitFor(() => expect(mockPmccResults).toHaveBeenCalledTimes(2))
+  })
+
+  // [US-114] The position detail carries the IV reading the roll sheet shows, so an open
+  // detail refetches when one lands.
+  it('refetches an open position detail when a reading lands', async () => {
+    const mockGetPosition = vi.fn<Window['api']['getPosition']>()
+    mockGetPosition.mockResolvedValue({ ok: false, errors: [] })
+    Object.assign(window, { api: { ...window.api, getPosition: mockGetPosition } })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    renderHook(
+      () => {
+        usePosition('p1')
+        useIvrSnapshotUpdates()
+      },
+      { wrapper: makeWrapper(queryClient) }
+    )
+    await waitFor(() => expect(mockGetPosition).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      onSnapshotUpdatedCallback?.({ ticker: 'XYZ' })
+    })
+
+    await waitFor(() => expect(mockGetPosition).toHaveBeenCalledTimes(2))
+    expect(mockGetPosition).toHaveBeenLastCalledWith('p1')
   })
 
   it('unsubscribes on unmount', () => {

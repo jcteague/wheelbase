@@ -16,7 +16,7 @@ export const TIER_TITLE: Record<IvrState, string> = {
  * rule in `core/ivr-freshness.ts`; the renderer cannot import across the process
  * boundary, so this is the renderer's single copy of it.
  */
-export function isUsableIvrState(state: IvrState): boolean {
+export function isUsableIvrState(state: IvrState): state is 'fresh' | 'aging' {
   return state === 'fresh' || state === 'aging'
 }
 

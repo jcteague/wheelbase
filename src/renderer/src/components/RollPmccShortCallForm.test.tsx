@@ -4,8 +4,10 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FormProvider } from 'react-hook-form'
 import { vi } from 'vitest'
+import type { IvRankPair } from '../api/ivr'
 import type { LegDetail } from '../api/positions'
 import { useRollPmccShortCallForm } from '../hooks/useRollPmccShortCallForm'
+import { ivrReading, NO_IVR } from '../test-fixtures/ivr-pairs'
 import { OPEN_LEAPS as LEAPS, OPEN_SHORT } from '../test-fixtures/pmcc-roll'
 import { RollPmccShortCallForm } from './RollPmccShortCallForm'
 
@@ -38,11 +40,15 @@ const onSubmit = vi.fn()
 function Harness({
   isPending = false,
   today = TODAY,
-  openShort = OPEN_SHORT
+  openShort = OPEN_SHORT,
+  ivr = ivrReading('62'),
+  nextEarnings = null
 }: {
   isPending?: boolean
   today?: string
   openShort?: LegDetail
+  ivr?: IvRankPair
+  nextEarnings?: string | null
 }): React.JSX.Element {
   const { methods, schema } = useRollPmccShortCallForm(
     { openShort, leapsExpiration: LEAPS.expiration },
@@ -58,6 +64,8 @@ function Harness({
         basisPerShare="21.2000"
         effectiveShareCost="101.2000"
         today={today}
+        ivr={ivr}
+        nextEarnings={nextEarnings}
         isPending={isPending}
         onSubmit={onSubmit}
         onClose={onClose}
@@ -384,5 +392,78 @@ describe('RollPmccShortCallForm — rejections', () => {
     expect(screen.queryByTestId('pmcc-roll-no-change')).not.toBeInTheDocument()
     expect(screen.queryByText(/stays open at/)).not.toBeInTheDocument()
     expect(screen.getByTestId('pmcc-coverage-ruler')).toHaveAttribute('data-blocked', 'false')
+  })
+})
+
+// [US-114] The IV context sits beside the inputs and never feeds them: the preview, label,
+// warning, rejection and confirm state are US-104's for every reading.
+describe('RollPmccShortCallForm — IV context (US-114)', () => {
+  it('places IV context between the current short call and the replacement', () => {
+    render(<Harness />)
+    const titles = Array.from(document.querySelectorAll('section')).map(
+      (card) => card.firstElementChild?.textContent
+    )
+
+    expect(titles.slice(0, 4)).toEqual([
+      'Coverage',
+      'Current short call',
+      'IV context',
+      'Replacement short call'
+    ])
+  })
+
+  it('re-judges the earnings qualifier as the replacement expiration is typed', async () => {
+    render(<Harness nextEarnings="2026-12-02" />)
+    const context = screen.getByRole('region', { name: 'IV context' })
+    expect(within(context).getByText('RICH')).toBeInTheDocument()
+
+    await userEvent.type(input('pmcc-roll-expiration'), '2026-12-02')
+
+    expect(within(context).getByText('RICH · EVENT-DRIVEN')).toBeInTheDocument()
+    expect(within(context).queryByText('RICH')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['62, fresh', ivrReading('62')],
+    ['22, fresh', ivrReading('22')],
+    ['62, stale (5 trading days)', ivrReading('62', 'stale', 5)],
+    ['none collected', NO_IVR]
+  ])("with a reading of %s the net, label and confirm are US-104's", async (_name, ivr) => {
+    render(<Harness ivr={ivr} />)
+    await fill(UP_OUT)
+
+    expect(screen.getByTestId('pmcc-roll-net')).toHaveTextContent(
+      'Net Debit: $0.60 per share ($60.00 total)'
+    )
+    expect(screen.getByTestId('pmcc-roll-label')).toHaveTextContent(
+      'Roll Up & Out: $108 to $112 strike, Nov to Dec expiration · 42 DTE'
+    )
+    await waitFor(() => expect(confirm()).toBeEnabled())
+  })
+
+  it('a thin reading still shows the effective-share-cost warning and leaves confirm enabled', async () => {
+    render(<Harness ivr={ivrReading('22')} />)
+    await fill(BELOW_EFF)
+
+    expect(
+      within(screen.getByRole('region', { name: 'IV context' })).getByText('THIN')
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('pmcc-roll-warning')).toHaveTextContent(
+      'Short strike $98.00 is below your effective share cost of $101.70 after this roll. If assigned, covering from the LEAPS realizes roughly $3.70 per share of loss.'
+    )
+    await waitFor(() => expect(confirm()).toBeEnabled())
+  })
+
+  it('a rich reading does not soften the LEAPS-expiration rejection', async () => {
+    render(<Harness ivr={ivrReading('62')} />)
+    await fill(OUTLASTS)
+
+    expect(
+      within(screen.getByRole('region', { name: 'IV context' })).getByText('RICH')
+    ).toBeInTheDocument()
+    expect(within(fieldOf('pmcc-roll-expiration')).getByRole('alert')).toHaveTextContent(
+      'Short call must expire before the LEAPS call.'
+    )
+    await waitFor(() => expect(confirm()).toBeDisabled())
   })
 })

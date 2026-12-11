@@ -20,6 +20,11 @@ import { readLegs } from './leg-rows'
 import { pmccEntryDebit } from './pmcc-opening-legs'
 import { lastShortRetiredOn, pmccLedgerFromLegs, pmccOpenLegs } from './pmcc-ledger'
 import { pmccTimelineFromLegs } from './pmcc-timeline'
+import type { PmccTimeline } from '../core/pmcc-timeline'
+import { readStoredLastEarnings, readStoredNextEarnings } from './earnings-dates'
+import { lookupOf, readIvRankLookup } from './iv-rank-lookup'
+import type { IvRunState } from './iv-run-state'
+import { readTradingCalendar } from './trading-calendar-store'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 
@@ -242,23 +247,94 @@ export function getPosition(db: Database.Database, positionId: string): GetPosit
   }
 }
 
+/** The PMCC timeline as of `valuationDate`; null for a wheel. */
+function timelineOf(
+  { position, legs }: GetPositionResult,
+  valuationDate: string
+): PmccTimeline | null {
+  return position.strategyType === 'PMCC'
+    ? pmccTimelineFromLegs(legs, { valuationDate, closedDate: position.closedDate })
+    : null
+}
+
+function getPositionOrThrow(db: Database.Database, positionId: string): GetPositionResult {
+  const detail = getPosition(db, positionId)
+  if (!detail) throw new ValidationError('__root__', 'not_found', 'Position not found')
+  return detail
+}
+
+/** One position's PMCC timeline as of `valuationDate` (null for a wheel), for the write
+ *  paths that net a cycle — they need the fold but not the IV context. Throws not_found
+ *  for an unknown id. */
+export function getPmccTimeline(
+  db: Database.Database,
+  positionId: string,
+  valuationDate: string
+): PmccTimeline | null {
+  return timelineOf(getPositionOrThrow(db, positionId), valuationDate)
+}
+
+export type PositionDetailOptions = {
+  /** The Eastern day of the injected clock: the timeline's valuation date. */
+  valuationDate: string
+  /** [US-114] The injected clock's instant: IVR age and the earnings store's "today". */
+  now: Date
+  /** [US-114] The app's shared run state, so an absence reads the same as on the bench. */
+  runState: IvRunState
+}
+
+type IvContext = Pick<PositionDetailResult, 'ivr' | 'nextEarnings'>
+
+/**
+ * [US-114] The underlying's IV rank pair and stored next print, from the store only. No
+ * outer catch: each read degrades to "unknown" and logs its own WARN.
+ */
+function readIvContext(
+  db: Database.Database,
+  { positionId, ticker }: { positionId: string; ticker: string },
+  { now, runState }: Omit<PositionDetailOptions, 'valuationDate'>
+): IvContext {
+  const ivr = lookupOf(
+    readIvRankLookup(db, [ticker], {
+      now,
+      calendar: readTradingCalendar(db, now),
+      lastEarnings: readStoredLastEarnings(db, [ticker], now),
+      runState
+    }),
+    ticker
+  )
+  logger.debug(
+    {
+      positionId,
+      ticker,
+      state: ivr.ivRank?.state ?? null,
+      absence: ivr.ivRankAbsence?.reason ?? null
+    },
+    'position_ivr_joined'
+  )
+
+  const nextEarnings = readStoredNextEarnings(db, [ticker], now).get(ticker) ?? null
+  logger.debug({ positionId, ticker, nextEarnings }, 'position_next_earnings_store_read')
+
+  return { ivr, nextEarnings }
+}
+
 /**
  * The positions:get read: the position plus, for a PMCC, its leg timeline as of
- * `valuationDate`. Only this read folds the timeline; the services that write share
- * `getPosition`. Throws not_found for an unknown id.
+ * `valuationDate`, and the underlying's IV context. Only this read folds the timeline and
+ * pays for IVR; the services that write share `getPosition`. Throws not_found for an
+ * unknown id.
  */
 export function getPositionDetail(
   db: Database.Database,
   positionId: string,
-  { valuationDate }: { valuationDate: string }
+  { valuationDate, now, runState }: PositionDetailOptions
 ): PositionDetailResult {
   logger.debug({ positionId, valuationDate }, 'get_position_detail_start')
-  const detail = getPosition(db, positionId)
-  if (!detail) throw new ValidationError('__root__', 'not_found', 'Position not found')
-  const { position, legs } = detail
-  const pmccTimeline =
-    position.strategyType === 'PMCC'
-      ? pmccTimelineFromLegs(legs, { valuationDate, closedDate: position.closedDate })
-      : null
-  return { ...detail, pmccTimeline }
+  const detail = getPositionOrThrow(db, positionId)
+  return {
+    ...detail,
+    pmccTimeline: timelineOf(detail, valuationDate),
+    ...readIvContext(db, { positionId, ticker: detail.position.ticker }, { now, runState })
+  }
 }

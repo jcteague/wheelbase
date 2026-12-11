@@ -8,7 +8,7 @@ import { logger } from '../logger'
 import type { LegRecord } from '../schemas'
 import { makeTestDb } from '../test-utils'
 import { expirePmccShortPosition } from './expire-pmcc-short-position'
-import { getPosition, getPositionDetail } from './get-position'
+import { getPmccTimeline, getPosition } from './get-position'
 import { appendPmccSnapshot } from './pmcc-ledger'
 import {
   pmccRowCounts,
@@ -223,7 +223,7 @@ describe('expirePmccShortPosition — record the short call expiring worthless (
 
     expire(db, positionId)
 
-    const timeline = getPositionDetail(db, positionId, { valuationDate: TODAY }).pmccTimeline
+    const timeline = getPmccTimeline(db, positionId, TODAY)
     expect(timeline?.cycles.at(-1)).toMatchObject({
       number: 8,
       status: 'ENDED',

@@ -1,8 +1,11 @@
 // [US-104] The Roll Short Call sheet's body, top to bottom as the mockup's `RollShortSheet`:
 // coverage, the open short and its LEAPS, the replacement fields, the net preview, the
 // below-effective-cost advisory, and the footer. Presentational: the sheet owns the form.
+// [US-114] The underlying's IV context sits between the open short and the replacement; it
+// reads the live replacement expiration and feeds nothing back into the form.
 import { parseISO } from 'date-fns'
 import { useFormContext, useWatch } from 'react-hook-form'
+import type { IvRankPair } from '../api/ivr'
 import type { LegDetail } from '../api/positions'
 import { computeDteFromInput, fmtMoney } from '../lib/format'
 import {
@@ -17,6 +20,7 @@ import type {
   RollPmccShortCallFormValues,
   RollPmccShortCallSchema
 } from '../schemas/roll-pmcc-short-call'
+import { IvrRollContext } from './pmcc/IvrRollContext'
 import { PmccCoverageRuler } from './PmccCoverageRuler'
 import { PmccRollNetPreview } from './PmccRollNetPreview'
 import { RollPmccShortCallFields } from './RollPmccShortCallFields'
@@ -36,6 +40,10 @@ type RollPmccShortCallFormProps = {
   effectiveShareCost: string
   /** Local calendar date (`yyyy-MM-dd`) the DTE figures are counted from. */
   today: string
+  /** [US-114] The underlying's IV rank, or why there is none. Display-only. */
+  ivr: IvRankPair
+  /** [US-114] The stored next earnings print, judged against the window being sold. */
+  nextEarnings: string | null
   isPending: boolean
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
   onClose: () => void
@@ -49,6 +57,8 @@ export function RollPmccShortCallForm({
   basisPerShare,
   effectiveShareCost,
   today,
+  ivr,
+  nextEarnings,
   isPending,
   onSubmit,
   onClose
@@ -145,6 +155,13 @@ export function RollPmccShortCallForm({
             </p>
           </div>
         </SectionCard>
+
+        <IvrRollContext
+          ivr={ivr}
+          nextEarnings={nextEarnings}
+          currentExpiration={openShort.expiration}
+          replacementExpiration={newExpiration}
+        />
 
         <RollPmccShortCallFields contracts={openShort.contracts} replacementDte={replacementDte} />
 

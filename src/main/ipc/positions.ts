@@ -49,6 +49,7 @@ import { sellPmccShortPosition } from '../services/sell-pmcc-short-position'
 import { etDateOf } from '../core/trading-calendar'
 import type { CreatePositionPayload } from '../schemas'
 import type { IvrOnDemand } from '../services/ivr-on-demand'
+import { createIvRunState, type IvRunState } from '../services/iv-run-state'
 
 function registerParsedPositionHandler<Payload extends { positionId: string }>(
   db: Database.Database,
@@ -69,11 +70,13 @@ export function registerPositionsHandlers(
   db: Database.Database,
   {
     ivrOnDemand,
-    getCurrentDate = () => new Date()
-  }: { ivrOnDemand?: IvrOnDemand; getCurrentDate?: () => Date } = {}
+    getCurrentDate = () => new Date(),
+    runState = createIvRunState()
+  }: { ivrOnDemand?: IvrOnDemand; getCurrentDate?: () => Date; runState?: IvRunState } = {}
 ): void {
-  // The Eastern day of the injected clock: what positions:get values the timeline at, and the
-  // `today` the PMCC services judge fill dates and expirations by (US-119 research.md ADR).
+  // The Eastern day of the injected clock: the `today` the PMCC services judge fill dates and
+  // expirations by (US-119 research.md ADR). positions:get derives the same day from its one
+  // clock read, so its valuation day and IVR instant agree.
   const easternToday = (): string => etDateOf(getCurrentDate())
 
   ipcMain.handle('positions:list', () => listPositions(db))
@@ -93,7 +96,9 @@ export function registerPositionsHandlers(
   ipcMain.handle('positions:get', (_, payload: unknown) =>
     handleIpcCall('positions_get_unhandled_error', () => {
       const { positionId } = GetPositionPayloadSchema.parse(payload)
-      return getPositionDetail(db, positionId, { valuationDate: easternToday() })
+      // One clock read, so the valuation day and the IVR instant cannot straddle midnight.
+      const now = getCurrentDate()
+      return getPositionDetail(db, positionId, { valuationDate: etDateOf(now), now, runState })
     })
   )
 

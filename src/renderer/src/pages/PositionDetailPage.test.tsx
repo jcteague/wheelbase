@@ -23,11 +23,16 @@ import {
   XYZ_LEDGER
 } from '../test-fixtures/pmcc-sell-short'
 import { PositionDetailPage } from './PositionDetailPage'
+import type { IvRankPair } from '../api/ivr'
+import { ivrReading, NO_IV_CONTEXT } from '../test-fixtures/ivr-pairs'
 
 vi.mock('../hooks/usePosition')
 vi.mock('../hooks/useOptionSnapshots')
 vi.mock('../hooks/useStockQuotes')
 vi.mock('../hooks/useSettings')
+// [US-114] The page subscribes to IV pushes; these tests render without a query client, so
+// the subscription is a no-op here (PositionDetailPage.ivr-refresh.test.tsx covers it).
+vi.mock('../hooks/useIvrSnapshotUpdates')
 
 // Mock CloseCspForm to avoid testing it in isolation here
 vi.mock('../components/CloseCspForm', () => ({
@@ -114,18 +119,24 @@ vi.mock('../components/RollCcSheet', () => ({
 }))
 
 // [US-104] Stand-in for the Roll Short Call sheet: a dialog of the same name whose buttons
-// report a recorded debit or credit roll, or close it.
+// report a recorded debit or credit roll, or close it. [US-114] It echoes the IV context the
+// page hands it, so a test can see what reached the sheet.
 vi.mock('../components/RollPmccShortCallSheet', async () => {
   const { UP_OUT_RESPONSE, OUT_CREDIT_RESPONSE } = await import('../test-fixtures/pmcc-roll')
   return {
     RollPmccShortCallSheet: ({
+      ivr,
+      nextEarnings,
       onClose,
       onRecorded
     }: {
+      ivr: IvRankPair
+      nextEarnings: string | null
       onClose: () => void
       onRecorded: (response: typeof UP_OUT_RESPONSE) => void
     }) => (
       <div role="dialog" aria-label="Roll Short Call">
+        <p>{`IVR ${ivr.ivRank?.value ?? 'n/a'} · next earnings ${nextEarnings ?? 'none'}`}</p>
         <button onClick={() => onRecorded(UP_OUT_RESPONSE)}>record debit roll</button>
         <button onClick={() => onRecorded(OUT_CREDIT_RESPONSE)}>record credit roll</button>
         <button onClick={onClose}>close roll sheet</button>
@@ -409,6 +420,7 @@ beforeEach(() => {
 })
 
 const CSP_OPEN_DETAIL = {
+  ...NO_IV_CONTEXT,
   position: {
     id: 'pos-123',
     ticker: 'AAPL',
@@ -1453,6 +1465,20 @@ const UP_OUT_BANNER =
   'Rolled — bought to close XYZ $108.00 CALL 2026-11-20 at $3.00, sold XYZ $112.00 CALL 2026-12-18 at $2.40. Short-call roll #1 debit · $0.60 per share ($60.00 total). Both legs share one roll chain.'
 
 describe('PositionDetailPage — Roll Short Call', () => {
+  // [US-114] The detail's IV context reaches the sheet as read.
+  it("hands the sheet the detail's IV reading and next earnings date", async () => {
+    const user = userEvent.setup()
+    renderPmcc({ ...PMCC_DETAIL, ivr: ivrReading('62'), nextEarnings: '2026-12-02' })
+
+    await user.click(screen.getByTestId('roll-pmcc-short-btn'))
+
+    expect(
+      within(screen.getByRole('dialog', { name: 'Roll Short Call' })).getByText(
+        'IVR 62 · next earnings 2026-12-02'
+      )
+    ).toBeInTheDocument()
+  })
+
   it('opens the Roll Short Call sheet and blurs the content', async () => {
     const user = userEvent.setup()
     renderPmcc()

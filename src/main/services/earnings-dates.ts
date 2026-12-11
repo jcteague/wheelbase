@@ -323,3 +323,21 @@ export function readStoredNextEarnings(
     )
   )
 }
+
+/**
+ * [US-114] The stored last known print per ticker — a synchronous read of the store that
+ * never fetches, for the position detail's IVR freshness. Each present ticker maps to
+ * `storedLastPrint` (the later of `last_earnings` and a `next_earnings` already before
+ * Eastern today); a ticker with no row is absent, which the freshness engine reads as
+ * "no known print". A read failure degrades to an empty map (logged by `readRows`).
+ */
+export function readStoredLastEarnings(
+  db: Database.Database,
+  tickers: readonly string[],
+  now: Date
+): Map<string, string | null> {
+  const rows = readRows(db, [...new Set(tickers)])
+  return new Map(
+    [...rows].map(([ticker, row]): [string, string | null] => [ticker, storedLastPrint(row, now)])
+  )
+}

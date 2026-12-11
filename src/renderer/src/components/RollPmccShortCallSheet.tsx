@@ -2,6 +2,7 @@
 // a rejected roll's server errors land.
 import { FormProvider } from 'react-hook-form'
 import type { PmccShortRollField } from '../../../main/core/pmcc-rules'
+import type { IvRankPair } from '../api/ivr'
 import type {
   LegDetail,
   RollPmccShortCallPayload,
@@ -23,6 +24,8 @@ type RollPmccShortCallSheetProps = {
   leaps: LegDetail
   basisPerShare: string
   effectiveShareCost: string
+  ivr: IvRankPair
+  nextEarnings: string | null
   today?: string
   onClose: () => void
   onRecorded: (response: RollPmccShortCallResponse) => void
@@ -52,6 +55,8 @@ export function RollPmccShortCallSheet({
   leaps,
   basisPerShare,
   effectiveShareCost,
+  ivr,
+  nextEarnings,
   today = newYorkToday(),
   onClose,
   onRecorded
@@ -79,6 +84,8 @@ export function RollPmccShortCallSheet({
           basisPerShare={basisPerShare}
           effectiveShareCost={effectiveShareCost}
           today={today}
+          ivr={ivr}
+          nextEarnings={nextEarnings}
           isPending={mutation.isPending}
           onSubmit={onSubmit}
           onClose={onClose}

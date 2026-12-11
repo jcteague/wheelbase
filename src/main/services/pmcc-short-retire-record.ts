@@ -20,7 +20,7 @@ import {
   type PmccShortRetireLeg,
   type PmccShortRetirementKind
 } from '../schemas'
-import { getPositionDetail } from './get-position'
+import { getPmccTimeline } from './get-position'
 import { insertLegRow } from './leg-rows'
 import {
   appendPmccSnapshot,
@@ -134,7 +134,7 @@ export function retiredCycleFor<O extends PmccRetireOutcome>(
   db: Database.Database,
   { openLegs, retirement: { outcome, leg }, today }: RetiredCycleInput<O>
 ): PmccRetiredCycle<O> | null {
-  const { pmccTimeline } = getPositionDetail(db, leg.positionId, { valuationDate: today })
+  const pmccTimeline = getPmccTimeline(db, leg.positionId, today)
   const cycle = pmccTimeline === null ? null : findOpenCycle(pmccTimeline, leg)
   if (cycle === null) return null
   return retireCycle({

@@ -1,12 +1,14 @@
 // [US-104] The Roll Short Call sheet: the portal dialog, the mutation, and where a rejected
 // roll's server errors land.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createPortal } from 'react-dom'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { apiError } from '../api/error'
 import type { ApiError, RollPmccShortCallResponse } from '../api/positions'
 import { useRollPmccShortCall } from '../hooks/useRollPmccShortCall'
+import type { IvRankPair } from '../api/ivr'
+import { ivrReading, NO_IVR } from '../test-fixtures/ivr-pairs'
 import { OPEN_LEAPS, OPEN_SHORT, PMCC_ID, UP_OUT_RESPONSE } from '../test-fixtures/pmcc-roll'
 import { RollPmccShortCallSheet } from './RollPmccShortCallSheet'
 
@@ -50,7 +52,10 @@ function mockHook(isPending = false): void {
 const onClose = vi.fn()
 const onRecorded = vi.fn()
 
-function renderSheet({ today = TODAY }: { today?: string | null } = {}): void {
+function renderSheet({
+  today = TODAY,
+  ivr = NO_IVR
+}: { today?: string | null; ivr?: IvRankPair } = {}): void {
   render(
     <RollPmccShortCallSheet
       positionId={PMCC_ID}
@@ -59,6 +64,8 @@ function renderSheet({ today = TODAY }: { today?: string | null } = {}): void {
       leaps={OPEN_LEAPS}
       basisPerShare="21.2000"
       effectiveShareCost="101.2000"
+      ivr={ivr}
+      nextEarnings={null}
       today={today ?? undefined}
       onClose={onClose}
       onRecorded={onRecorded}
@@ -344,5 +351,36 @@ describe('RollPmccShortCallSheet — server errors', () => {
     await screen.findByTestId('pmcc-roll-save-error')
     await userEvent.click(confirm())
     await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(2))
+  })
+})
+
+// [US-114] IV rank is context, never part of what a roll records.
+describe('RollPmccShortCallSheet — IV context (US-114)', () => {
+  async function payloadWith(ivr: IvRankPair): Promise<unknown> {
+    renderSheet({ ivr })
+    await fillUpOut()
+    await waitFor(() => expect(confirm()).toBeEnabled())
+    await userEvent.click(confirm())
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1))
+    return mockMutate.mock.calls[0][0]
+  }
+
+  it('records the same payload with a rich reading as with none', async () => {
+    const rich = await payloadWith(ivrReading('62'))
+    expect(screen.getByTestId('pmcc-roll-ivr-context')).toHaveAttribute('data-status', 'RICH')
+    cleanup()
+    mockMutate.mockReset()
+
+    const none = await payloadWith(NO_IVR)
+
+    expect(rich).toEqual(none)
+    expect(rich).toEqual({
+      positionId: PMCC_ID,
+      costToClosePerContract: 3,
+      newPremiumPerContract: 2.4,
+      newStrike: 112,
+      newExpiration: '2026-12-18',
+      fillDate: TODAY
+    })
   })
 })
