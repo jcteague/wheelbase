@@ -77,10 +77,12 @@ type SnapshotFixture = {
   openInterest: number | null
   volume: number | null
   greeks?: { delta: string; gamma: string; theta: string; vega: string }
+  /** [US-113] 4dp, e.g. '0.3400'; absent when the provider quotes no IV. */
+  impliedVolatility?: string
   timestamp: string
 }
 
-function snapshot(
+export function snapshot(
   bid: string,
   ask: string,
   mid: string,
@@ -99,7 +101,7 @@ function snapshot(
   }
 }
 
-type ChainOverrides = {
+export type ChainOverrides = {
   long?: Partial<SnapshotFixture>
   short?: Partial<SnapshotFixture>
 }
@@ -118,6 +120,27 @@ export function xyzChainFixtures(overrides: ChainOverrides = {}): Record<string,
     [occSymbol('ABC', shortExp, 'C', 110)]: snapshot('1.40', '1.60', '1.50', '0.3000', now),
     [occSymbol('XYZ', shortExp, 'P', 90)]: snapshot('1.40', '1.60', '1.50', '-0.3000', now)
   }
+}
+
+/** [US-113] Swaps the fake provider's option snapshots; the next chain poll (60 s) serves them. */
+export async function setChainFixtures(
+  app: ElectronApplication,
+  fixtures: Record<string, SnapshotFixture>
+): Promise<void> {
+  await app.evaluate(async (_electron, raw) => {
+    process.env.WHEELBASE_MOCK_OPTION_SNAPSHOTS = raw
+  }, JSON.stringify(fixtures))
+}
+
+/** [US-113] Fails every market-data call with `code` from the next request on; `null` restores. */
+export async function setMarketDataError(
+  app: ElectronApplication,
+  code: string | null
+): Promise<void> {
+  await app.evaluate(async (_electron, value) => {
+    if (value === null) delete process.env.FAKE_MARKET_DATA_ERROR
+    else process.env.FAKE_MARKET_DATA_ERROR = value
+  }, code)
 }
 
 /** A LEAPS-band chain holding only Δ 0.50 calls (outside 0.70–0.85), plus the short call. */
@@ -208,6 +231,19 @@ export const legSection = (page: Page, leg: 'long' | 'short'): Locator =>
     name: leg === 'long' ? 'Buy LEAPS call' : 'Sell short call',
     exact: true
   })
+
+/** [US-113] The IV term-structure block on `3 · Fills`. */
+export const ivBlock = (page: Page): Locator => sheet(page).getByTestId('pmcc-iv-term-structure')
+
+const ET_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+})
+
+/** [US-113] An instant as New York's `HH:mm ET`, formatted independently of the app. */
+export const etClock = (iso: string): string => `${ET_CLOCK.format(new Date(iso))} ET`
 
 /** The `Field` wrapping a control: its label, the control and its error line. */
 export const fieldOf = (page: Page, controlId: string): Locator =>
