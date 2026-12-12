@@ -1,185 +1,301 @@
-# Data Model: US-112 — IVR on the PMCC position card
+# Data Model: US-112 — IV rank on the PMCC position card
 
-No schema change, no migration. This story adds one field to an existing IPC projection and a
-pure renderer module. Fixture numbers at the bottom are the ones the Linear scenarios and the
-mockup use.
+No migration. No new table, column or index. Every change is a type, a read or a pure function.
 
-## 1. `PositionListItem` (amended) — `src/main/schemas.ts`
+## 1. `PositionListItemBase` (amended) — `src/main/schemas.ts`
 
 ```ts
-export interface PositionListItem {
-  // …every existing field unchanged…
-  /** [US-112] Freshness-assessed IV rank of the underlying, joined once per ticker.
-   *  `null` → never collected, unreadable, or the IVR read failed for this list call.
-   *  Carried on every item; only the PMCC card renders it until US-88. */
-  ivRank: AssessedIvRank | null
-}
-```
-
-`AssessedIvRank` is the existing type in `src/main/core/ivr-freshness.ts`:
-
-```ts
-{
-  value: string
-  observedAt: string
-  ageTradingDays: number
-  state: IvRankState
-}
-// US-121 amends this to { value: string | null; percentile; low; high; … } — the field passes
-// through unchanged; this story does not touch the shape.
-```
-
-Mirrors: `IpcPositionListItem.ivRank: IpcIvRank | null` in `src/preload/index.d.ts` (the `IpcIvRank`
-interface already exists at line ~405); `PositionListItem.ivRank: ScreenerIvRank | null` in
-`src/renderer/src/api/positions.ts` (the renderer's existing mirror type in `api/screener.ts`).
-
-## 2. `listPositions` options — `src/main/services/list-positions.ts`
-
-```ts
-export type ListPositionsOptions = { now?: Date } // default new Date(); tests pin it
-export function listPositions(db, options: ListPositionsOptions = {}): PositionListItem[]
-```
-
-Read path, in order, all synchronous:
-
-1. `LIST_QUERY` rows (unchanged).
-2. `tickers = [...new Set(rows.map(r => r.ticker))]`.
-3. `readIvrOrEmpty(db, tickers, now)`:
-   - `calendar = readTradingCalendar(db, now)`
-   - `lastEarnings = readLastEarningsFromStore(db, tickers)` (new, §3)
-   - `getAssessedIvrByUnderlying(db, tickers, { now, calendar, lastEarnings })`
-   - any throw → `logger.warn({ err, tickers }, 'positions_ivr_read_failed')` → `new Map()`
-4. Each item gets `ivRank: ivrByTicker.get(row.ticker.toUpperCase()) ?? null`.
-
-Sort order unchanged.
-
-## 3. `readLastEarningsFromStore` (new export) — `src/main/services/earnings-dates.ts`
-
-```ts
-/** Store-only projection of each ticker's last known print. Never fetches. A ticker with
- *  no row → `undefined` (unknown), which the freshness engine treats as "no known print". */
-export function readLastEarningsFromStore(
-  db: Database.Database,
-  tickers: string[]
-): Map<string, string | null | undefined>
-```
-
-Built from the existing private `readRows` and `storedLastPrint(row, now)` — the `now` argument
-is the same clock `listPositions` passes. Semantics identical to the `last` half of
-`getEarningsCalendar`'s stored fallback, minus the refresh.
-
-## 4. Renderer: `src/renderer/src/lib/ivr-context.ts` (new, pure)
-
-```ts
-export const IVR_LOW_MAX = 30 // value <  30 → 'low'
-export const IVR_HIGH_MIN = 60 // value >  60 → 'high'
-export type IvrZone = 'low' | 'mid' | 'high'
-export function ivrZone(value: string): IvrZone // Decimal compare; 30 and 60 are 'mid'
-
-export const ZONE_WORD: Record<IvrZone, string> = { low: 'thin', mid: 'fair', high: 'rich' }
-export const ZONE_TONE: Record<IvrZone, ContextTone> = {
-  low: 'gold',
-  mid: 'neutral',
-  high: 'green'
-}
-
-export type ContextTone = 'green' | 'gold' | 'neutral' | 'muted'
-
-export type IvrContextInput = {
-  ivRank: ScreenerIvRank | null
-  hasShortCall: boolean
-  leapsInRollWindow: boolean // US-108's ◆ (US-107's 60-day threshold)
-  earningsBeforeShortExpiry: boolean // US-108's ⚑ (US-56's predicate)
-  nextEarnings: string | null // for the event-driven sentence
-}
-
-export type ContextReading = { status: string; tone: ContextTone; text: string }
-
-type ContextRule = {
+export interface PositionListItemBase {
+  id: string
+  ticker: string
   status: string
-  tone: ContextTone
-  test: (i: IvrContextInput & { zone: IvrZone }) => boolean
-  text: (i: IvrContextInput & { zone: IvrZone }) => string
+  premiumCollected: string
+  effectiveCostBasis: string
+  profitTargetPercent: number | null
+  nextEarnings: string | null
+  /** [US-112] The underlying's IV rank, read from the store only. Every item carries it,
+   *  wheel and PMCC, open and closed; only the PMCC card renders it today (US-88 owns the
+   *  wheel's badge). Same field and type as `PositionDetailResult.ivr`. */
+  ivr: IvRankPair
 }
 ```
 
-### Unusable readings (shared by both registries, evaluated first)
+`IvRankPair` is type-imported from `./services/iv-rank-lookup`, as `PositionDetailResult` already
+does. `WheelListItem` and `PmccListItem` extend the base, so both gain it. The renderer's
+`PositionListItem` is imported from `main/schemas` (no hand mirror), and the preload's
+`IpcIvRankPair` already describes the shape, so no preload change is needed beyond the type
+flowing through.
 
-| `ivRank`                     | status              | tone  | text                                                      |
-| ---------------------------- | ------------------- | ----- | --------------------------------------------------------- |
-| `null`                       | `n/a`               | muted | `no IV rank collected`                                    |
-| `value === null` (US-121)    | `n/a`               | muted | `rank withheld — flat 52-week window`                     |
-| `state: 'stale'`             | `Stale`             | muted | `{age} old — collect a fresh reading before acting on it` |
-| `state: 'expired'`           | `Expired`           | muted | `last reading {age} ago — collection has been failing`    |
-| `state: 'predates_earnings'` | `Predates earnings` | muted | `observed before the last print — IV has re-priced since` |
+## 2. `readStoredIvRankPairs` (new) — `src/main/services/stored-iv-ranks.ts`
 
-`{age}` is `tradingDaysLabel(ageTradingDays)` from `lib/ivr-tooltip.ts`.
+```ts
+export type StoredIvRankReadOptions = {
+  now: Date
+  runState: IvRunState
+}
 
-### `SHORT_CALL_CONTEXT` (ordered; first match wins)
+/** Every ticker's IV rank pair from the store alone: one calendar read, one last-print
+ *  read, one lookup. Never fetches; every read underneath degrades with its own WARN. */
+export function readStoredIvRankPairs(
+  db: Database.Database,
+  tickers: readonly string[],
+  { now, runState }: StoredIvRankReadOptions
+): Map<string, IvRankPair>
+```
 
-| #   | status                | tone    | test                                  | text                                                                      |
-| --- | --------------------- | ------- | ------------------------------------- | ------------------------------------------------------------------------- |
-| 1   | `RICH · EVENT-DRIVEN` | gold    | zone high ∧ earningsBeforeShortExpiry | `IV re-prices after the {nextEarnings} print — don't anchor on it`        |
-| 2   | `RICH`                | green   | zone high ∧ hasShortCall              | `premium is rich — a roll up-and-out collects more than usual`            |
-| 3   | `RICH`                | green   | zone high                             | `premium is rich — sell the next short call into it`                      |
-| 4   | `THIN`                | gold    | zone low ∧ hasShortCall               | `premium is thin — the next cycle pays less; consider a longer DTE`       |
-| 5   | `THIN`                | gold    | zone low                              | `premium is thin — wait, or go longer DTE, before selling the next short` |
-| 6   | `FAIR`                | neutral | always                                | `premium is fair — run the usual cycle`                                   |
+Body, in order:
 
-### `LEAPS_CONTEXT` (ordered; first match wins)
+1. `const calendar = readTradingCalendar(db, now)`
+2. `const lastEarnings = readStoredLastEarnings(db, tickers, now)`
+3. `return readIvRankLookup(db, tickers, { now, calendar, lastEarnings, runState })`
 
-| #   | status                 | tone    | test                          | text                                                                 |
-| --- | ---------------------- | ------- | ----------------------------- | -------------------------------------------------------------------- |
-| 1   | `PRICEY · WINDOW OPEN` | gold    | zone high ∧ leapsInRollWindow | `the window beats IV — roll on DTE, not on price`                    |
-| 2   | `PRICEY TO ROLL`       | gold    | zone high                     | `IV inflates the LEAPS mark and any roll — some of this P&L is vega` |
-| 3   | `ROLL NOW`             | green   | zone low ∧ leapsInRollWindow  | `cheap time inside the 60-day window — a roll locks in low IV`       |
-| 4   | `CHEAP TO ROLL`        | green   | zone low                      | `extending the LEAPS is cheap while IV is low`                       |
-| 5   | `FAIR`                 | neutral | always                        | `no IV edge either way on the LEAPS`                                 |
+`readIvRankLookup` already upper-cases and de-duplicates, and `lookupOf(map, ticker)` gives the
+`not_collected` default for a ticker the map lacks. No `try/catch` (research ADR "No outer catch").
 
-Exported resolvers: `shortCallContext(input): ContextReading`, `leapsContext(input): ContextReading`,
-and `faceZoneLabel(input): { word: string; tone: ContextTone }` — the zone word for usable readings in
-**the short-call context's tone** (so an event-driven rich reading is gold on the face, not green),
-`TIER_TITLE[state]` muted otherwise, `n/a` muted for null.
+`getPositionDetail`'s private `readIvContext` becomes
+`lookupOf(readStoredIvRankPairs(db, [ticker], { now, runState }), ticker)` with its two DEBUG lines
+unchanged.
 
-## 5. Renderer components
+## 3. List reads (amended) — `src/main/services/list-positions.ts`
 
-- `IvrFaceCell` (`src/renderer/src/components/pmcc/IvrFaceCell.tsx`): eyebrow `IVR`, `IvrCell`
-  (reused as-is — numeral, ring, tooltip, `data-ivr-state`), sub-line from `faceZoneLabel`.
-  `data-testid="pmcc-ivr-face"`, `data-zone="low|mid|high|none"`. Renders `—` with no ring on a
-  closed card.
-- `IvrContextCells` (`src/renderer/src/components/pmcc/IvrContextCells.tsx`): two tier-2 cells in
-  US-108's cell primitive — `Short-call IV context` / `LEAPS IV context`, each
-  `data-testid="pmcc-ivr-context-short" | "pmcc-ivr-context-leaps"`, `data-status`, `data-tone`.
+```ts
+/** The clock and run state every list-row read takes. `today` is derived: etDateOf(now). */
+export type ListReadClock = { now: Date; runState: IvRunState }
 
-## 6. Validation rules from the acceptance criteria
+export function listPositions(db: Database.Database, clock: ListReadClock): PositionListItem[]
+export function readPmccListItem(
+  db: Database.Database,
+  positionId: string,
+  clock: ListReadClock
+): PmccListItem | null
+```
 
-- Zone edges: 29.9 → low, 30 → mid, 60 → mid, 60.1 → high (Decimal compare on the string).
-- Context sentences only for `fresh` / `aging` (via `isUsableIvrState`); every other state → `—`
-  row per the unusable table.
-- The event-driven qualifier fires only from the boolean the card already computed for ⚑; the
-  module never re-derives the earnings predicate.
-- A closed card shows no IVR and no context.
-- Wheel items carry `ivRank` and render nothing new.
+- `toListItems(db, rows, clock)` (private) reads, once per call: PMCC summaries (as today), next
+  earnings (`readStoredNextEarnings(db, tickers, etDateOf(now))`, as today) and
+  `readStoredIvRankPairs(db, tickers, clock)`, where `tickers` is the distinct tickers of `rows`.
+- `toListItemBase(row, { nextEarnings, ivr })` takes the two joined values as one object.
+- `ivr = lookupOf(pairs, row.ticker)`.
+- New DEBUG after the join: `list_positions_ivr_joined { tickers, readings, absences }`, where
+  `readings` counts pairs with `ivRank !== null` and `absences` counts the rest.
+- `readPmccListItem` previously took `ServiceToday`; it now takes `ListReadClock` and derives
+  `today`. Its 7 test calls change to spread `TEST_IVR_READ` (§ 5).
 
-## 7. Fixtures (Linear scenarios + mockup)
+## 4. `createPmccPosition` clock (amended) — `src/main/services/create-pmcc-position.ts`
 
-Background is US-108's: valuation 2026-11-06 ET, XYZ at $104.20, LEAPS $80 2027-09-17, short
-$108 2026-11-20 (14 DTE), no earnings known unless stated.
+```ts
+export type PmccCreateClock = ServiceToday & ListReadClock // { today, now, runState }
 
-| preset            | value | ageTradingDays | state             | extra                                | face sub          | short status           | LEAPS status         |
-| ----------------- | ----- | -------------- | ----------------- | ------------------------------------ | ----------------- | ---------------------- | -------------------- |
-| rich-fresh        | 62    | 1              | fresh             |                                      | rich              | RICH                   | PRICEY TO ROLL       |
-| fair-fresh        | 45    | 1              | fresh             |                                      | fair              | FAIR                   | FAIR                 |
-| thin-fresh        | 22    | 1              | fresh             |                                      | thin              | THIN                   | CHEAP TO ROLL        |
-| edge-30 / edge-60 | 30/60 | 1              | fresh             |                                      | fair              | FAIR                   | FAIR                 |
-| edge-29.9 / 60.1  |       | 1              | fresh             |                                      | thin/rich         | THIN / RICH            | CHEAP / PRICEY       |
-| rich-earnings     | 62    | 1              | fresh             | valuation 2026-11-16, earnings 11-18 | rich              | RICH · EVENT-DRIVEN    | PRICEY TO ROLL       |
-| thin-roll-window  | 22    | 1              | fresh             | valuation 2027-07-20, LEAPS 59d      | thin              | THIN                   | ROLL NOW             |
-| rich-roll-window  | 62    | 1              | fresh             | valuation 2027-07-20, LEAPS 59d      | rich              | RICH                   | PRICEY · WINDOW OPEN |
-| leaps-only-rich   | 62    | 1              | fresh             | no short call (US-108 leaps-only)    | rich              | RICH (next-short text) | PRICEY TO ROLL       |
-| aging             | 62    | 2              | aging             |                                      | rich              | RICH                   | PRICEY TO ROLL       |
-| stale             | 62    | 5              | stale             |                                      | Stale             | Stale · —              | Stale · —            |
-| expired           | 62    | 12             | expired           |                                      | Expired           | Expired · —            | Expired · —          |
-| predates-earnings | 62    | 1              | predates_earnings | last print after the observation     | Predates earnings | — · predates           | — · predates         |
-| none              | —     | —              | null              |                                      | n/a               | n/a                    | n/a                  |
-| closed            | 62    | 1              | fresh             | status CLOSED                        | —                 | (no tier 2)            | (no tier 2)          |
+export function createPmccPosition(
+  db: Database.Database,
+  payload: CreatePmccPositionPayload,
+  clock: PmccCreateClock,
+  ivrOnDemand?: IvrOnDemand
+): CreatePmccPositionResult
+```
+
+- `today` keeps its current uses (snapshot dates, validation). `now` and `runState` feed
+  `readPmccListItem(db, positionId, { now, runState })`.
+- Order after the transaction commits: `void ivrOnDemand?.collect(ticker)` **then**
+  `readPmccListItem(...)`, so a ticker with no reading has already been marked `pending`
+  (`collect` marks pending synchronously before its first `await`). Product call 2.
+
+## 5. Handler and test clock — `src/main/ipc/positions.ts`, `src/main/test-utils.ts`
+
+- `positions:list` → `listPositions(db, { now: getCurrentDate(), runState })`.
+- `positions:create-pmcc` → one `const now = getCurrentDate()` then
+  `{ today: etDateOf(now), now, runState }`.
+- `registerPositionsHandlers`'s deps already hold `runState` (US-114); `src/main/index.ts` already
+  passes the app's `ivRunState`. No change there.
+- `test-utils.ts` gains:
+
+```ts
+/** The IV read every list-row service takes in tests: the pinned instant and an empty run
+ *  state, so no ticker reads pending unless a test marks it. */
+export const TEST_IVR_READ: ListReadClock = { now: TEST_NOW, runState: createIvRunState() }
+```
+
+  A test that needs its own clock spreads it: `{ ...PMCC_TODAY, ...TEST_IVR_READ }`. A test that
+  asserts IVR builds its own `runState` and never mutates the shared one.
+
+## 6. Renderer registry (amended) — `src/renderer/src/lib/ivr-context.ts`
+
+### New exports
+
+```ts
+export type LeapsContextInput = {
+  ivr: IvRankPair
+  /** The LEAPS is inside the 60-day roll window: the predicate behind the ◆ action. */
+  leapsInRollWindow: boolean
+}
+
+export function leapsContext(input: LeapsContextInput): ContextReading
+
+/** The card face's one word: the zone in the short-call reading's tone, or the withheld
+ *  title in muted. */
+export type IvrFaceWord = { word: string; tone: ContextTone }
+export function ivrFaceWord(short: ContextReading): IvrFaceWord
+```
+
+`ivrFaceWord` maps `{ kind: 'read', zone, tone }` → `{ word: zone, tone }` and
+`{ kind: 'withheld', title }` → `{ word: title, tone: 'muted' }`.
+
+### Shared withheld resolution (private)
+
+`shortCallContext`'s first three checks move to `withheldReading(ivr): Withheld | AssessedRank`,
+called by both resolvers, evaluated in this order:
+
+| Case | title | status | text |
+| --- | --- | --- | --- |
+| absence (any reason) | `n/a` | `n/a` | `no IV rank collected` |
+| `stale` | `Stale` | `Stale · —` | `{N} trading days old — collect a fresh reading before acting on it` |
+| `expired` | `Expired` | `Expired · —` | `last reading {N} trading days ago — collection has been failing` |
+| `predates_earnings` | `Predates earnings` | `Predates earnings · —` | `observed before the last print — IV has re-priced since` |
+| usable, `value: null` (flat window) | `n/a` | `n/a` | `rank withheld — flat 52-week window` |
+
+The titles come from `TIER_TITLE`; the texts from the existing `UNUSABLE_TEXT`. Only a usable
+reading with a value reaches a registry.
+
+### `LEAPS_CONTEXT` (ordered; first match wins; `find` over the array; `LEAPS_FAIR_ROW` closes it)
+
+| # | status | tone | test | text |
+| --- | --- | --- | --- | --- |
+| 1 | `PRICEY · WINDOW OPEN` | gold | rich ∧ in window | `the window beats IV — roll on DTE, not on price` |
+| 2 | `PRICEY TO ROLL` | gold | rich | `IV inflates the LEAPS mark and any roll — some of this P&L is vega` |
+| 3 | `ROLL NOW` | green | thin ∧ in window | `cheap time inside the 60-day window — a roll locks in low IV` |
+| 4 | `CHEAP TO ROLL` | green | thin | `extending the LEAPS is cheap while IV is low` |
+| 5 | `FAIR` | neutral | always | `no IV edge either way on the LEAPS` |
+
+The row type is the short registry's `RegistryRow` made generic over its input
+(`RegistryRow<I>`), so both tables share one shape and one `resolve(rows, fair, input)`.
+
+### `SHORT_CALL_CONTEXT`
+
+Unchanged (six rows, US-114). Its inputs on the card come from § 7.
+
+## 7. Card display (amended) — `src/renderer/src/lib/pmcc-card-display.ts`
+
+```ts
+export type PmccIvrDisplay = {
+  pair: IvRankPair // passed to IvrCell as-is
+  face: IvrFaceWord
+  short: ContextReading
+  leaps: ContextReading
+}
+
+export type OpenPmccDisplay = {
+  // …existing fields…
+  ivr: PmccIvrDisplay
+}
+```
+
+`deriveOpen` builds it from values it already has:
+
+| Input | Source |
+| --- | --- |
+| `hasShortCall` | `shorts.length > 0` |
+| `earningsBeforeShortExpiry` | `shorts.length > 0 && earningsInsideWindow(item.nextEarnings, shorts[0].leg.expiration)` (`shorts` is sorted by DTE, so `shorts[0]` is the nearest; Product call 1) |
+| `leapsInRollWindow` | `isInLeapsRollWindow(leaps.leg.dte)`, imported from `main/core/alerts` as `pmcc-card.ts` does |
+| `nextEarnings` | `item.nextEarnings` |
+
+`short = shortCallContext({ ivr: item.ivr, hasShortCall, earningsBeforeShortExpiry, nextEarnings })`,
+`leaps = leapsContext({ ivr: item.ivr, leapsInRollWindow })`, `face = ivrFaceWord(short)`.
+
+`ClosedPmccDisplay` and `NeutralPmccDisplay` are unchanged and carry no `ivr`.
+
+## 8. Components
+
+### `src/renderer/src/components/pmcc/IvrFaceCell.tsx` (new)
+
+```ts
+type IvrFaceCellProps = { ivr: PmccIvrDisplay | null } // null → closed or neutral card
+```
+
+- Wrapper `data-testid="pmcc-ivr-face"`; `data-zone` is the zone for a read, `withheld` for a
+  withheld reading, `none` for `null`.
+- Open: eyebrow `IVR`, `<IvrCell ivr={ivr.pair} />` (numeral, ring, tooltip, `· 2d`, `exp`, `n/a`,
+  `…` all from `IvrCell`), then the word in `CONTEXT_TONE_CLASS[face.tone]`. The word is omitted
+  when it is `n/a`, since `IvrCell` already reads `n/a`.
+- `null`: eyebrow `IVR` and `—` in `text-wb-text-muted`, no `IvrCell`, no word.
+
+### `src/renderer/src/components/pmcc/IvrContextRow.tsx` (new)
+
+```ts
+type IvrContextRowProps = { short: ContextReading; leaps: ContextReading }
+```
+
+- A two-column row in `Tier2Panel`'s cell styling, `role="list"`, `aria-label="IV context"`.
+- Each cell: `data-testid="pmcc-ivr-context-short"` or `"pmcc-ivr-context-leaps"`, `data-status`,
+  `data-tone`; eyebrow `Short-call IV context` / `LEAPS IV context`; the status in bold in
+  `CONTEXT_TONE_CLASS[tone]`; the text in `text-wb-text-secondary`.
+
+### `PmccCard.tsx`, `DetailBar.tsx` (amended)
+
+- `CardHeader` children: `<Badge>PMCC</Badge>`, `<SignalTags …/>`, then
+  `<IvrFaceCell ivr={open?.ivr ?? null} />`.
+- The tier-2 region renders `<Tier2Panel cells={open.tier2} />` then
+  `<IvrContextRow short={open.ivr.short} leaps={open.ivr.leaps} />`.
+- `DetailBar` collapsed label: `Detail · breakeven · max if called · Δ · extrinsic · IV`.
+
+## 9. Client-built wheel row (amended) — `src/renderer/src/lib/position-list-items.ts`
+
+`toWheelListItem` adds `ivr: NOT_COLLECTED_PAIR`, a module constant
+`{ ivRank: null, ivRankAbsence: { reason: 'not_collected' } }`. The wheel card never reads it; the
+next list fetch replaces the row.
+
+## 10. Validation rules from the acceptance criteria
+
+- Zone edges: 29.9 → thin, 30 → fair, 60 → fair, 60.1 → rich (unchanged `ivrZone`; unit level). Stored ranks are whole numbers, so end to end the edges are 29 thin, 30 fair, 60 fair, 61 rich.
+- Advice only for `fresh` / `aging` with a non-null value; everything else uses the withheld table
+  for **both** cells.
+- The LEAPS cell's tone is the opposite of the short cell's for rich and thin readings, and both
+  are neutral at fair.
+- ◆ inclusive at 60 DTE and at 0 (`isInLeapsRollWindow`). 59 is inside; 61 is outside.
+- Event-driven: a print on the nearest short's expiration counts as inside. A LEAPS-only card has
+  no window, so it never reads event-driven.
+- The face word's tone is the short-call reading's tone (gold rich when event-driven).
+- Closed and neutral cards: `—` face, no Detail bar, no context row.
+- Wheel items carry `ivr`; the wheel card renders no IVR.
+- No figure outside the IVR cell and the context row changes with the reading.
+
+## 11. Fixtures (story Background; unit and component tests use these literals)
+
+Valuation 2026-11-06 ET (`today = '2026-11-06'` injected into `derivePmccCardDisplay`). XYZ PMCC:
+LEAPS $80.00 · 2027-09-17, short $108.00 · 2026-11-20, basis $21.20, XYZ $104.20. IVR 62, 1 trading
+day old, fresh. No earnings unless stated.
+
+| case | ivr | other input | face word / tone | short status / tone | LEAPS status / tone |
+| --- | --- | --- | --- | --- | --- |
+| rich | 62 fresh | — | rich / green | RICH / green | PRICEY TO ROLL / gold |
+| fair | 45 fresh | — | fair / neutral | FAIR / neutral | FAIR / neutral |
+| thin | 22 fresh | — | thin / gold | THIN / gold | CHEAP TO ROLL / green |
+| window thin | 22 fresh | today 2027-07-20, LEAPS 2027-09-17 (59 DTE) | thin / gold | THIN / gold | ROLL NOW / green |
+| window rich | 62 fresh | same | rich / green | RICH / green | PRICEY · WINDOW OPEN / gold |
+| window fair | 45 fresh | same | fair / neutral | FAIR / neutral | FAIR / neutral |
+| window edge | 22 fresh | LEAPS at 60 DTE / 61 DTE | — | — | ROLL NOW / CHEAP TO ROLL |
+| event | 62 fresh | today 2026-11-16, earnings 2026-11-18 | rich / gold | RICH · EVENT-DRIVEN / gold, "IV re-prices after the 2026-11-18 print — don't anchor on it" | PRICEY TO ROLL / gold |
+| earnings on expiry | 62 fresh | earnings 2026-11-20 | rich / gold | RICH · EVENT-DRIVEN | PRICEY TO ROLL |
+| earnings after expiry | 62 fresh | earnings 2026-11-21 | rich / green | RICH / green | PRICEY TO ROLL / gold |
+| LEAPS only rich | 62 fresh | no open short | rich / green | RICH, "premium is rich — sell the next short call into it" | PRICEY TO ROLL |
+| LEAPS only thin | 22 fresh | no open short | thin / gold | THIN, "premium is thin — wait, or go longer DTE, before selling the next short" | CHEAP TO ROLL |
+| LEAPS only, earnings | 62 fresh | no open short, earnings 2026-11-18 | rich / green | RICH (no window to qualify) | PRICEY TO ROLL |
+| aging | 62 aging 2d | — | rich / green | RICH / green | PRICEY TO ROLL / gold |
+| stale | 62 stale 5d | — | Stale / muted | Stale · —, "5 trading days old — collect a fresh reading before acting on it" | same |
+| expired | 62 expired 12d | — | Expired / muted | Expired · —, "last reading 12 trading days ago — collection has been failing" | same |
+| predates | 62 predates_earnings | — | Predates earnings / muted | Predates earnings · —, "observed before the last print — IV has re-priced since" | same |
+| flat window | value null, fresh | — | n/a / muted | n/a, "rank withheld — flat 52-week window" | same |
+| none | absence `not_collected` | — | n/a / muted | n/a, "no IV rank collected" | same |
+| pending | absence `pending` | — | n/a / muted (`IvrCell` shows `…`) | n/a, "no IV rank collected" | same |
+| closed | any | status CLOSED | `—`, no word | no row | no row |
+
+## Type Design
+
+| Type | File | Construct | What it buys |
+| --- | --- | --- | --- |
+| `PositionListItemBase.ivr: IvRankPair` | `src/main/schemas.ts` | Reuses the existing union (exactly one half non-null) as one required field | "Both null" cannot be represented, so the card never invents an absence; the list and detail share one shape. |
+| `StoredIvRankReadOptions`, `ListReadClock` | `src/main/services/stored-iv-ranks.ts`, `list-positions.ts` | Plain object types | Plain types, no advanced construct needed. `ListReadClock` has no `today`, so a caller cannot pass a day that disagrees with `now`. |
+| `PmccCreateClock` | `src/main/services/create-pmcc-position.ts` | Intersection `ServiceToday & ListReadClock` | The create path keeps `today` for its snapshot dates and gains the read clock without a second parameter. |
+| `LeapsContextInput` | `src/renderer/src/lib/ivr-context.ts` | Plain object type | Plain type; narrower than the short input, so the LEAPS read cannot depend on the short or the earnings date. |
+| `RegistryRow<I>` | `src/renderer/src/lib/ivr-context.ts` | Generic over the registry's input | One row shape and one resolver for both registries, each typed to its own input. |
+| `IvrFaceWord` | `src/renderer/src/lib/ivr-context.ts` | Plain object type with `tone: ContextTone` | Reuses the existing tone union, so `CONTEXT_TONE_CLASS` indexes it without a cast. |
+| `PmccIvrDisplay` / `OpenPmccDisplay.ivr` | `src/renderer/src/lib/pmcc-card-display.ts` | Field on the `open` variant of the existing `kind` union only | A closed or neutral card cannot carry a read, so "closed shows —" holds by type. |
+| `IvrFaceCellProps.ivr: PmccIvrDisplay \| null` | `src/renderer/src/components/pmcc/IvrFaceCell.tsx` | Nullable field | `null` is the closed and neutral face; the component cannot render a word without a reading. |

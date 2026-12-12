@@ -1,47 +1,64 @@
-# Quickstart: US-112 — IVR on the PMCC position card
+# Quickstart: US-112 — IV rank on the PMCC position card
 
-## Prerequisites
+No migration, no seed data, no new environment variable.
 
-- Node ABI for Vitest: `pnpm rebuild:node` (switch back with `pnpm rebuild:electron` before e2e).
-- No migration, no seed data, no new credential. IV rank rows come from the collector
-  (`ivr_snapshot` today; `iv30_reading` once US-121 lands) — unit tests seed them directly.
-- Areas 1–3 (main process) run today. Areas 4–6 (card) need US-108's `PmccPositionCard` on the
-  grid US-18 provides; until then their tests are written against the components this story adds
-  and mounted into the card when it exists.
-
-## Unit + integration
+## Unit and integration tests (Vitest, Node ABI)
 
 ```bash
-pnpm test -- src/main/services/earnings-dates.test.ts     # readLastEarningsFromStore
-pnpm test -- src/main/services/list-positions.test.ts     # ivRank join, degrade-to-null, now pinning
-pnpm test -- src/renderer/src/lib/ivr-context.test.ts     # zones, both registries, unusable states
-pnpm test -- src/renderer/src/components/pmcc              # IvrFaceCell, IvrContextCells
-pnpm test -- src/renderer/src/hooks/useIvrSnapshotUpdates.test.ts
-pnpm test                                                 # everything green before moving on
+pnpm rebuild:node
+pnpm test -- src/main/services/stored-iv-ranks.test.ts \
+             src/main/services/list-positions.test.ts \
+             src/main/services/list-positions.zones.test.ts \
+             src/main/services/get-position.test.ts \
+             src/main/services/create-pmcc-position.test.ts \
+             src/main/ipc/positions.test.ts \
+             src/renderer/src/lib/ivr-context.test.ts \
+             src/renderer/src/lib/pmcc-card-display.test.ts \
+             src/renderer/src/lib/position-list-items.test.ts \
+             src/renderer/src/components/pmcc/IvrFaceCell.test.tsx \
+             src/renderer/src/components/pmcc/IvrContextRow.test.tsx \
+             src/renderer/src/components/pmcc/IvrRollContext.test.tsx \
+             src/renderer/src/components/position-card/PmccCard.test.tsx \
+             src/renderer/src/pages/PositionsListPage.test.tsx
 ```
 
-## Lint / types / format
+Passing means every listed file is green and `pnpm test` is green overall (the `ivr` field
+touches every list-item fixture, so the full run is the real check).
 
-```bash
-pnpm lint && pnpm typecheck && pnpm format
-```
-
-## E2E (after US-108 lands)
+## E2E (Electron ABI)
 
 ```bash
 pnpm rebuild:electron
-pnpm test:e2e -- e2e/pmcc-card-ivr.spec.ts
+pnpm test:e2e -- e2e/pmcc-card-ivr-context.spec.ts e2e/pmcc-roll-ivr-context.spec.ts
 ```
 
-The spec boots the app with `WHEELBASE_FAKE_IVR`, programs readings through `_test:ivr-set-outcomes`
-/ `_test:ivr-set-now` (see `e2e/ivr-helpers.ts`; ages via `observedSessionsAgo` in
-`e2e/trading-day-fixtures.ts`), seeds the US-108 XYZ PMCC fixture, and reads
-`[data-testid="pmcc-ivr-face"]` and the two tier-2 cells. Under US-121 the seam becomes bar data;
-the spec's helper calls change, the assertions do not.
+Both specs launch through `buildIvrLaunchEnv` (`e2e/ivr-helpers.ts`) via the shared
+`e2e/pmcc-ivr-fixtures.ts`: a fake IV series (`seriesForRank(rank, { endingSessionsAgo })`,
+`flatSeries` for the flat window), the pinned clock (US-128) and, for the earnings scenarios,
+`WHEELBASE_MOCK_EARNINGS` plus one alert run to fill the store. XYZ PMCCs are seeded with
+`_test:pmcc-seed-position`. Regression guards that must stay green unmodified:
+`e2e/pmcc-position-card.spec.ts` (US-108), `e2e/pmcc-short-call-roll.spec.ts` (US-104) and the
+wheel card specs (US-18).
 
-## Passing criteria
+Then run the whole suite once before calling the build done (`pnpm test:e2e`), since the list
+payload changed for every card.
 
-- Every named e2e test in `plan.md` Area 7 passes against the packaged app.
-- `list-positions.test.ts` proves a wheel item is byte-for-byte unchanged apart from `ivRank`.
-- The IVR read failing (calendar throw) still returns the full list with `ivRank: null` and one
-  WARN line.
+After e2e, run `pnpm rebuild:node` before going back to `pnpm test`.
+
+## Manual check
+
+1. `pnpm dev`, with market-data credentials saved, and let IVR collect for a PMCC ticker
+   (Settings → collect now).
+2. On the dashboard, check the PMCC card header reads ticker, PMCC, glyphs, then `IVR`, the
+   numeral with its ring and the zone word, then the price.
+3. Click **Detail · breakeven · max if called · Δ · extrinsic · IV** and check the two IV context
+   cells sit on their own row after Entry net debit, with the LEAPS cell's tone opposite the
+   short-call cell's.
+4. Open the same position's **Roll Short Call →** sheet and check its IV context reads the same
+   status and sentence as the card's short-call cell.
+5. Check a wheel card shows no IVR.
+
+## Gates
+
+`pnpm test` → `pnpm lint` → `pnpm typecheck` → `pnpm format`. No `src/main/core/` file changes in
+this story, so no mutation run or property file is required.
