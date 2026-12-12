@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { IvRankPair } from '../api/ivr'
-import { ivrReading } from '../test-fixtures/ivr-pairs'
+import { ivrReading, NO_IVR } from '../test-fixtures/ivr-pairs'
 import {
   CONTEXT_TONE_CLASS,
   earningsInsideWindow,
   ivrZone,
+  leapsContext,
   shortCallContext,
   type ShortCallContextInput
 } from './ivr-context'
@@ -234,5 +235,118 @@ describe('CONTEXT_TONE_CLASS', () => {
       neutral: 'text-wb-text-secondary',
       muted: 'text-wb-text-muted'
     })
+  })
+})
+
+// [US-112] The LEAPS reads the same number the other way: rich IV is dear time to buy or roll.
+describe('leapsContext — usable readings', () => {
+  it.each([
+    {
+      value: '62',
+      leapsInRollWindow: false,
+      zone: 'rich',
+      status: 'PRICEY TO ROLL',
+      tone: 'gold',
+      text: 'IV inflates the LEAPS mark and any roll — some of this P&L is vega'
+    },
+    {
+      value: '62',
+      leapsInRollWindow: true,
+      zone: 'rich',
+      status: 'PRICEY · WINDOW OPEN',
+      tone: 'gold',
+      text: 'the window beats IV — roll on DTE, not on price'
+    },
+    {
+      value: '22',
+      leapsInRollWindow: false,
+      zone: 'thin',
+      status: 'CHEAP TO ROLL',
+      tone: 'green',
+      text: 'extending the LEAPS is cheap while IV is low'
+    },
+    {
+      value: '22',
+      leapsInRollWindow: true,
+      zone: 'thin',
+      status: 'ROLL NOW',
+      tone: 'green',
+      text: 'cheap time inside the 60-day window — a roll locks in low IV'
+    },
+    {
+      value: '45',
+      leapsInRollWindow: false,
+      zone: 'fair',
+      status: 'FAIR',
+      tone: 'neutral',
+      text: 'no IV edge either way on the LEAPS'
+    },
+    {
+      value: '45',
+      leapsInRollWindow: true,
+      zone: 'fair',
+      status: 'FAIR',
+      tone: 'neutral',
+      text: 'no IV edge either way on the LEAPS'
+    }
+  ] as const)(
+    'reads $value with the roll window $leapsInRollWindow as $status',
+    ({ value, leapsInRollWindow, zone, status, tone, text }) => {
+      expect(leapsContext({ ivr: ivrReading(value), leapsInRollWindow })).toEqual({
+        kind: 'read',
+        zone,
+        status,
+        tone,
+        text
+      })
+    }
+  )
+
+  it.each([
+    ['29.9', 'CHEAP TO ROLL'],
+    ['30', 'FAIR'],
+    ['60', 'FAIR'],
+    ['60.1', 'PRICEY TO ROLL']
+  ])('reads the zone edge %s as %s', (value, status) => {
+    expect(leapsContext({ ivr: ivrReading(value), leapsInRollWindow: false }).status).toBe(status)
+  })
+
+  it('reads an aging reading as usable — 62 at 2 trading days is PRICEY TO ROLL', () => {
+    expect(
+      leapsContext({ ivr: ivrReading('62', 'aging', AGING_DAYS), leapsInRollWindow: false })
+    ).toMatchObject({ kind: 'read', status: 'PRICEY TO ROLL', tone: 'gold' })
+  })
+})
+
+describe('leapsContext — readings that are withheld', () => {
+  it('withholds a stale reading exactly as the short-call cell does', () => {
+    expect(
+      leapsContext({ ivr: ivrReading('62', 'stale', STALE_DAYS), leapsInRollWindow: true })
+    ).toEqual({
+      kind: 'withheld',
+      title: 'Stale',
+      status: 'Stale · —',
+      tone: 'muted',
+      text: '5 trading days old — collect a fresh reading before acting on it'
+    })
+  })
+
+  it.each<[string, IvRankPair]>([
+    ['absent', NO_IVR],
+    ['stale', ivrReading('62', 'stale', STALE_DAYS)],
+    ['expired', ivrReading('62', 'expired', EXPIRED_DAYS)],
+    ['predates earnings', ivrReading('62', 'predates_earnings')],
+    ['flat window', ivrReading(null)]
+  ])('reads the %s reading the same in both cells', (_, ivr) => {
+    const leaps = leapsContext({ ivr, leapsInRollWindow: true })
+    expect(leaps.kind).toBe('withheld')
+    expect(leaps).toEqual(
+      shortCallContext({
+        ivr,
+        hasShortCall: true,
+        earningsBeforeShortExpiry: true,
+        nextEarnings: '2026-11-18'
+      })
+    )
   })
 })

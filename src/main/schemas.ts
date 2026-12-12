@@ -312,6 +312,10 @@ export interface PositionListItemBase {
   profitTargetPercent: number | null
   /** The stored next earnings date on or after today (ET); null when none is known. */
   nextEarnings: string | null
+  /** [US-112] The underlying's freshness-assessed IV rank, or why there is none, joined once per
+   *  ticker from the store. Carried on every item; only the PMCC card renders it until US-88.
+   *  Display-only. */
+  ivr: IvRankPair
 }
 
 export interface WheelListItem extends PositionListItemBase {

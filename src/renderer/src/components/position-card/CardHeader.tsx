@@ -14,6 +14,8 @@ type CardHeaderProps = {
   price: ReactNode
   /** Badges and flags that follow the ticker. */
   children?: ReactNode
+  /** [US-112] A right-aligned cell just before the price, e.g. the PMCC card's IV rank. */
+  context?: ReactNode
   /** Runs on a click on either link, e.g. to keep it from reaching the card. */
   onLinkClick?: (event: React.MouseEvent) => void
 }
@@ -23,6 +25,7 @@ export function CardHeader({
   ticker,
   price,
   children,
+  context,
   onLinkClick
 }: CardHeaderProps): React.JSX.Element {
   return (
@@ -32,6 +35,7 @@ export function CardHeader({
       </a>
       {children}
       <span className="ml-auto" />
+      {context}
       {price}
       <a
         href={href}

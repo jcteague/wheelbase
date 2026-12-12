@@ -21,7 +21,9 @@ export function DetailBar({
       onClick={toggle}
       className={`flex w-full items-center justify-between gap-[10px] border-t border-wb-border px-[13px] py-[7px] text-left font-wb-mono text-[9.5px] font-semibold uppercase tracking-[0.1em] transition-colors ${open ? 'text-wb-gold' : 'text-wb-text-muted hover:bg-wb-bg-elevated hover:text-wb-text-secondary'}`}
     >
-      <span>{open ? 'Hide detail' : 'Detail · breakeven · max if called · Δ · extrinsic'}</span>
+      <span>
+        {open ? 'Hide detail' : 'Detail · breakeven · max if called · Δ · extrinsic · IV'}
+      </span>
       <span
         aria-hidden="true"
         className={`inline-block text-[11px] transition-transform ${open ? 'rotate-180' : ''}`}

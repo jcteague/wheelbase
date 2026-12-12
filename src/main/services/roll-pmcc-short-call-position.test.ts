@@ -6,7 +6,7 @@ import type Database from 'better-sqlite3'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 import type { RollPmccShortCallPayload } from '../schemas'
-import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
+import { isoDate, makeTestDb, pmccClock, TEST_TODAY } from '../test-utils'
 import { getPosition } from './get-position'
 import { createPmccPosition, createPosition } from './positions'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
@@ -19,7 +19,7 @@ import { pmccFixtures, pmccOpenPayload, recordPmccLegEvent } from './test-fixtur
 
 /** OPEN → EXPIRE_1, and (unless `withShort` is false) → SHORT_2. Returns the position id. */
 function seedBackground(db: Database.Database, { withShort = true } = {}): string {
-  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
+  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), pmccClock())
   const F = pmccFixtures(position.id, isoDate)
   recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
   if (withShort) recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')

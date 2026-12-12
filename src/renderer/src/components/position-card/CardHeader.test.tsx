@@ -33,4 +33,28 @@ describe('CardHeader', () => {
       /^AAPLCSP Open\$182\.45Open ↗$/
     )
   })
+
+  // [US-112] The PMCC card's IVR cell sits after the spacer, just before the price.
+  it('places a context node after the badges and before the price', () => {
+    render(
+      <CardHeader
+        href="#/positions/pmcc-xyz"
+        ticker="XYZ"
+        price={<span>$104.20</span>}
+        context={<span>IVR 62</span>}
+      >
+        <span>PMCC</span>
+        <span>⚑</span>
+      </CardHeader>
+    )
+
+    const header = screen.getByRole('link', { name: 'XYZ' }).parentElement
+    expect(header).toHaveTextContent(/^XYZPMCC⚑IVR 62\$104\.20Open ↗$/)
+    expect(Array.from(header?.children ?? [], (el) => el.textContent).slice(0, 3)).toEqual([
+      'XYZ',
+      'PMCC',
+      '⚑'
+    ])
+    expect(screen.getByText('IVR 62').previousElementSibling).toHaveClass('ml-auto')
+  })
 })

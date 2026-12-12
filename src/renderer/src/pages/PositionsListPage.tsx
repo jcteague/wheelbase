@@ -13,6 +13,7 @@ import { useMarketStatusDisplay } from '../hooks/useMarketStatusDisplay'
 import { useOptionSnapshots } from '../hooks/useOptionSnapshots'
 import { usePositions } from '../hooks/usePositions'
 import { useAlertDefaults } from '../hooks/useSettings'
+import { useIvrSnapshotUpdates } from '../hooks/useIvrSnapshotUpdates'
 import { useStockQuotes } from '../hooks/useStockQuotes'
 import { AssignmentNotificationBanner } from '../components/AssignmentNotificationBanner'
 import { ManagementQueue } from '../components/ManagementQueue'
@@ -112,6 +113,8 @@ export function PositionsListPage(): React.JSX.Element {
   const closeSheet = (): void => navigate('/', { replace: true })
 
   const { data, isLoading, isError } = usePositions()
+  // [US-112] A reading that lands out of band refreshes the PMCC cards' IV rank in place.
+  useIvrSnapshotUpdates()
   const alertDefaultsQuery = useAlertDefaults()
 
   const activePositions = useMemo(() => data?.filter((p) => p.status === 'ACTIVE') ?? [], [data])

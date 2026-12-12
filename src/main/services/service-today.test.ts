@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Database from 'better-sqlite3'
 import { ValidationError } from '../core/lifecycle'
 import type { CreatePmccPositionPayload } from '../schemas'
-import { makeTestDb } from '../test-utils'
+import { makeTestDb, pmccClock } from '../test-utils'
 import { assignCspPosition } from './assign-csp-position'
 import { closeCoveredCallPosition } from './close-covered-call-position'
 import { closeCspPosition } from './close-csp-position'
@@ -333,13 +333,13 @@ describe('a fill date after the injected today is rejected; today itself is acce
   })
 
   it('createPmccPosition rejects legs filled 2027-07-18 when today is 2027-07-17', () => {
-    expect(() => createPmccPosition(db, pmccPayload('2027-07-18'), TODAY)).toThrow(
+    expect(() => createPmccPosition(db, pmccPayload('2027-07-18'), pmccClock(TODAY.today))).toThrow(
       expect.objectContaining({ code: 'cannot_be_future' })
     )
   })
 
   it('createPmccPosition accepts legs filled today', () => {
-    const { longLeg } = createPmccPosition(db, pmccPayload('2027-07-17'), TODAY)
+    const { longLeg } = createPmccPosition(db, pmccPayload('2027-07-17'), pmccClock(TODAY.today))
 
     expect(longLeg.fillDate).toBe('2027-07-17')
   })

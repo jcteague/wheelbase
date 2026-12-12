@@ -1113,7 +1113,8 @@ describe('registerPositionsHandlers', () => {
     const rows = [{ id: 'p1', ticker: 'AAPL' }]
     listPositions.mockReturnValue(rows)
 
-    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET })
+    const runState = createIvRunState()
+    registerPositionsHandlers(db, { getCurrentDate: LATE_NIGHT_ET, runState })
 
     const handler = getRegisteredHandler(
       vi.mocked(ipcMain.handle).mock.calls as Array<[string, (...args: unknown[]) => unknown]>,
@@ -1121,7 +1122,9 @@ describe('registerPositionsHandlers', () => {
     )
 
     expect(await handler?.()).toBe(rows)
-    expect(listPositions).toHaveBeenCalledWith(db, { now: LATE_NIGHT_ET() })
+    // [US-112] The list's IVR join reads the injected instant and the app's shared run state.
+    expect(listPositions).toHaveBeenCalledWith(db, { now: LATE_NIGHT_ET(), runState })
+    expect(vi.mocked(listPositions).mock.calls[0][1].runState).toBe(runState)
   })
 
   it('positions:get returns ok:true with the position when it exists', async () => {
@@ -1410,17 +1413,42 @@ describe('registerPositionsHandlers', () => {
       }
       createPmccPosition.mockReturnValue(result)
 
+      const runState = createIvRunState()
       const handler = await registerAndGetHandler(db, {
         ivrOnDemand,
-        getCurrentDate: LATE_NIGHT_ET
+        getCurrentDate: LATE_NIGHT_ET,
+        runState
       })
 
       expect(await handler?.(null, validPayload)).toEqual({ ok: true, ...result })
+      // [US-112] The created row's IVR join gets the same instant and the shared run state.
       expect(createPmccPosition).toHaveBeenCalledWith(
         db,
         validPayload,
-        LATE_NIGHT_TODAY,
+        { ...LATE_NIGHT_TODAY, now: LATE_NIGHT_ET(), runState },
         ivrOnDemand
+      )
+      expect(vi.mocked(createPmccPosition).mock.calls[0][2].runState).toBe(runState)
+    })
+
+    it('reads the clock once, so the entry day is the Eastern day of the IVR instant (US-112)', async () => {
+      // A request straddling Eastern midnight: a second clock read would land on the 7th.
+      const beforeMidnight = new Date('2026-11-07T04:59:59Z')
+      const getCurrentDate = vi
+        .fn<() => Date>()
+        .mockReturnValueOnce(beforeMidnight)
+        .mockReturnValue(new Date('2026-11-07T05:00:01Z'))
+      createPmccPosition.mockReturnValue({})
+      const handler = await registerAndGetHandler({} as never, { getCurrentDate })
+
+      await handler?.(null, validPayload)
+
+      expect(getCurrentDate).toHaveBeenCalledTimes(1)
+      expect(createPmccPosition).toHaveBeenCalledWith(
+        {},
+        validPayload,
+        expect.objectContaining({ today: '2026-11-06', now: beforeMidnight }),
+        undefined
       )
     })
 

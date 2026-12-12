@@ -5,7 +5,7 @@
 import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
-import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
+import { isoDate, makeTestDb, pmccClock, TEST_TODAY } from '../test-utils'
 import { createPmccPosition } from './positions'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
 import { rollPmccShortCallPosition } from './roll-pmcc-short-call-position'
@@ -29,7 +29,7 @@ function snapshotRows(db: Database.Database, positionId: string): SnapshotRow[] 
 
 /** Runs the AC's XYZ chain and returns the position id plus the snapshot count after each step. */
 function buildPmccChain(db: Database.Database): { positionId: string; counts: number[] } {
-  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
+  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), pmccClock())
   const F = pmccFixtures(position.id, isoDate)
   const count = (): number => snapshotRows(db, position.id).length
 
@@ -94,7 +94,7 @@ describe('PMCC cost-basis snapshot chain (US-103)', () => {
 
   it('records the short roll through rollPmccShortCallPosition as the fourth snapshot (US-104)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -125,7 +125,7 @@ describe('PMCC cost-basis snapshot chain (US-103)', () => {
 
   it('records the LEAPS roll through rollPmccLeapsPosition as the fifth snapshot (US-105)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')

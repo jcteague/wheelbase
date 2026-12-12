@@ -11,6 +11,7 @@ import type {
   WheelListItem
 } from '../api/positions'
 import { occSymbolForLeg } from '../../../shared/option-symbol'
+import { NO_IVR } from './ivr-pairs'
 
 export const AAPL: WheelListItem = {
   id: 'pos-aapl',
@@ -28,7 +29,8 @@ export const AAPL: WheelListItem = {
   premiumCollected: '350.0000',
   effectiveCostBasis: '176.5000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 export const MSFT: WheelListItem = {
@@ -117,7 +119,8 @@ export const XYZ: PmccListItem = {
   premiumCollected: '1595.0000',
   effectiveCostBasis: '655.0000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 export const AAPL_QUOTE: StockQuote = {
