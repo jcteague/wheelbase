@@ -9,7 +9,7 @@ import {
 } from '../../lib/iv-term-structure'
 import { CONTEXT_TONE_CLASS } from '../../lib/ivr-context'
 import { EYEBROW } from '../position-card/styles'
-import { SectionCard } from '../ui/SectionCard'
+import { PANEL, PANEL_HEADING } from '../ui/panel'
 
 type IvTermStructureBlockProps = TermStructureInput
 
@@ -35,13 +35,14 @@ export function IvTermStructureBlock({
   const figureClass = isRead ? 'text-wb-text-primary' : 'text-wb-text-muted'
 
   return (
-    <SectionCard header="IV term structure" aria-label="IV term structure">
+    <section aria-label="IV term structure" className={PANEL}>
+      <div className={PANEL_HEADING}>IV term structure</div>
       <div
         data-testid="pmcc-iv-term-structure"
         data-status={reading.status}
         data-tone={reading.tone}
         data-shape={isRead ? reading.shape : undefined}
-        className="flex flex-col gap-3 px-4 py-3"
+        className="flex flex-col gap-3"
       >
         <span className="font-wb-mono text-[0.68rem] text-wb-text-muted">
           short-call IV vs LEAPS IV, the contracts you selected
@@ -81,6 +82,6 @@ export function IvTermStructureBlock({
           </span>
         </div>
       </div>
-    </SectionCard>
+    </section>
   )
 }

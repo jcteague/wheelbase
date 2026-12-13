@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { TermLeg, TermQuoteState } from '../../lib/iv-term-structure'
+import { PmccCashFlows } from '../PmccCashFlows'
 import { IvTermStructureBlock } from './IvTermStructureBlock'
 
 // [US-113] OPT-21 Background: both quotes taken at 10:12 ET on 2026-09-14.
@@ -123,6 +124,16 @@ describe('IvTermStructureBlock', () => {
     expect(figureUnder(region, 'LEAPS IV')).toHaveClass('text-wb-text-muted')
     expect(within(region).getAllByText('quoted 10:12 ET')).toHaveLength(2)
     expect(within(region).getByText('IV not quoted for the short call')).toBeInTheDocument()
+  })
+
+  it('uses the Opening cash flows frame and heading, on the elevated background', () => {
+    const region = renderBlock(chain('0.3400'), chain('0.2800'))
+    render(<PmccCashFlows debit={null} />)
+    const cashFlowsHeading = screen.getByText('Opening cash flows')
+
+    expect(region).toHaveClass('bg-wb-bg-elevated')
+    expect(region.className).toBe(cashFlowsHeading.parentElement?.className)
+    expect(within(region).getByText('IV term structure').className).toBe(cashFlowsHeading.className)
   })
 
   it('holds no form control', () => {

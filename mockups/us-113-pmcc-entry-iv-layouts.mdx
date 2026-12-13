@@ -1,0 +1,503 @@
+---
+title: 'US-113: PMCC entry — where the IV term structure lives'
+story: 'Two layouts for the IV term-structure read in the three-step PMCC entry form (US-129): A, a header that stays above every step and fills in as the trader picks each call; B, the block on the Fills step only, as shipped on feat/us-113.'
+states: ['leaps', 'short', 'fills', 'front-rich', 'flat', 'front-thin', 'iv-missing', 'stale', 'quotes-unavailable']
+---
+
+import { useState } from 'react'
+import { SheetPanel, SheetHeader, SheetBody, SheetFooter } from '../src/renderer/src/components/ui/Sheet'
+import { SectionCard } from '../src/renderer/src/components/ui/SectionCard'
+import { Field } from '../src/renderer/src/components/ui/FormField'
+import { NumberInput } from '../src/renderer/src/components/ui/NumberInput'
+import { FormButton } from '../src/renderer/src/components/ui/FormButton'
+import { LinkButton } from '../src/renderer/src/components/ui/LinkButton'
+
+# US-113: PMCC entry — where the IV term structure lives
+
+_Both sheets below share one entry. Click through the steps in either one and the other follows, so the two layouts can be compared at the same step._
+
+**A · Header across every step.** A compact IV strip sits under the strategy toggle, above Ticker and the step tabs, and stays visible on all three steps. It fills in as the trader picks:
+
+- **1 · LEAPS** shows the LEAPS IV as soon as a row is pointed at or picked. The short-call slot says it comes in step 2.
+- **2 · Short call** previews the full read for whichever short-call row the trader points at or tabs to, marked PREVIEW. This is the decision the read is about: the same LEAPS reads FRONT RICH against an Oct 16 call and FRONT THIN against an Oct 23 call.
+- **3 · Fills** shows the settled read for the two picks.
+
+In A, the story's "Select both calls to compare their IV" empty state appears again, on steps 1 and 2.
+
+**B · Block on Fills only (shipped).** The steps look exactly as US-129 shipped them. The `IV term structure` block appears on Fills, between the fees line and Opening cash flows. Both calls are already picked by then, so the read can confirm the picks but cannot inform them.
+
+## States
+
+- **leaps**: step 1. A shows the LEAPS IV for the row under the pointer; B shows nothing.
+- **short**: step 2. A previews the full read per short-call row; B shows nothing.
+- **fills**: step 3. A keeps its header; B shows the block in the body.
+- **front-rich**: $80 Sep 17 '27 LEAPS at 28.0% plus the $110 Oct 16 '26 short at 34.0% gives +6.0 pts, ratio 1.21, BACKWARDATION · FRONT RICH in green. These are OPT-21's example figures.
+- **flat**: the same LEAPS plus the $110 Oct 23 '26 short at 26.5% gives −1.5 pts, ratio 0.95, FLAT · FLAT.
+- **front-thin**: the same LEAPS plus the $115 Oct 23 '26 short at 25.0% gives −3.0 pts, ratio 0.89, CONTANGO · FRONT THIN in gold.
+- **iv-missing**: the $120 Oct 16 '26 short has no quoted IV, so the read is n/a with "IV not quoted for the short call".
+- **stale**: quotes taken at 09:58 ET. Figures are muted and the read is withheld as Stale · —.
+- **quotes-unavailable**: the market-data request failed. Figures read —, the read is withheld as Quotes unavailable · —, and the ladders are empty.
+
+Fixture: valuation 2026-09-14, XYZ at $100.00, one contract per leg, quotes taken at 10:12 ET. Every IV, spread, ratio and read is derived in this file from the chain below, using US-113's rules: the ratio is short IV ÷ LEAPS IV, unrounded; it is FRONT RICH above 1.10 and FRONT THIN below 0.90, with both edges flat.
+
+---
+
+export const TODAY = '2026-09-14'
+
+export const LEAPS_CHAIN = [
+  { id: 'L-270917-75', exp: '2027-09-17', strike: 75, delta: 0.85, bid: 28.6, ask: 29.2, iv: 0.31 },
+  { id: 'L-270917-80', exp: '2027-09-17', strike: 80, delta: 0.8, bid: 24.8, ask: 25.2, iv: 0.28 },
+  { id: 'L-270917-85', exp: '2027-09-17', strike: 85, delta: 0.74, bid: 21.1, ask: 21.6, iv: 0.265 },
+  { id: 'L-280121-80', exp: '2028-01-21', strike: 80, delta: 0.79, bid: 26.9, ask: 27.5, iv: 0.3 },
+  { id: 'L-280121-85', exp: '2028-01-21', strike: 85, delta: 0.73, bid: 23.4, ask: 24.0, iv: 0.29 }
+]
+
+export const SHORT_CHAIN = [
+  { id: 'S-261016-105', exp: '2026-10-16', strike: 105, delta: 0.35, bid: 2.95, ask: 3.1, iv: 0.36 },
+  { id: 'S-261016-110', exp: '2026-10-16', strike: 110, delta: 0.3, bid: 1.95, ask: 2.05, iv: 0.34 },
+  { id: 'S-261016-115', exp: '2026-10-16', strike: 115, delta: 0.27, bid: 1.2, ask: 1.3, iv: 0.33 },
+  { id: 'S-261016-120', exp: '2026-10-16', strike: 120, delta: 0.25, bid: 0.7, ask: 0.8, iv: null },
+  { id: 'S-261023-105', exp: '2026-10-23', strike: 105, delta: 0.35, bid: 3.2, ask: 3.35, iv: 0.3 },
+  { id: 'S-261023-110', exp: '2026-10-23', strike: 110, delta: 0.3, bid: 2.15, ask: 2.25, iv: 0.265 },
+  { id: 'S-261023-115', exp: '2026-10-23', strike: 115, delta: 0.27, bid: 1.35, ask: 1.45, iv: 0.25 }
+]
+
+export const QUOTE_STATES = [
+  { key: 'live', label: 'Live quotes' },
+  { key: 'stale', label: 'Stale quotes' },
+  { key: 'unavailable', label: 'Quotes unavailable' }
+]
+
+export const JUMPS = [
+  { key: 'start', label: 'Start over', long: null, short: null, step: 'leaps' },
+  { key: 'front-rich', label: 'FRONT RICH', long: 'L-270917-80', short: 'S-261016-110', step: 'fills' },
+  { key: 'flat', label: 'FLAT', long: 'L-270917-80', short: 'S-261023-110', step: 'fills' },
+  { key: 'front-thin', label: 'FRONT THIN', long: 'L-270917-80', short: 'S-261023-115', step: 'fills' },
+  { key: 'iv-missing', label: 'IV missing', long: 'L-270917-80', short: 'S-261016-120', step: 'fills' }
+]
+
+export const STEPS = [
+  { key: 'leaps', name: '1 · LEAPS' },
+  { key: 'short', name: '2 · Short call' },
+  { key: 'fills', name: '3 · Fills' }
+]
+
+export const LEG = {
+  long: { action: 'BUY TO OPEN', side: 'BUY', heading: 'LEAPS call', caption: '180+ DTE · Δ 0.70–0.85', fillLabel: 'Bought at / share', chain: LEAPS_CHAIN },
+  short: { action: 'SELL TO OPEN', side: 'SELL', heading: 'Short call', caption: '20–45 DTE · Δ 0.25–0.35', fillLabel: 'Sold at / share', chain: SHORT_CHAIN }
+}
+
+export const TONE_CLASS = {
+  green: 'text-wb-green',
+  gold: 'text-wb-gold',
+  neutral: 'text-wb-text-secondary',
+  muted: 'text-wb-text-muted'
+}
+
+export const EYEBROW = 'font-wb-mono text-[9px] font-semibold uppercase tracking-[0.11em] text-wb-text-muted'
+
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export const shortExp = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${d} '${String(y).slice(2)}`
+}
+
+export const dte = (iso) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${TODAY}T00:00:00Z`)) / 86400000)
+
+export const mid = (q) => (q.bid + q.ask) / 2
+
+export const money = (n) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+export const pickLabel = (q) => (q ? `${shortExp(q.exp)} $${q.strike}` : null)
+
+export const findQuote = (leg, id) => LEG[leg].chain.find((q) => q.id === id) ?? null
+
+export const quotedAt = (state) => (state === 'stale' ? '09:58 ET' : '10:12 ET')
+
+export const legIvText = (q, state) => (!q || state === 'unavailable' || q.iv == null ? '—' : `${(q.iv * 100).toFixed(1)}%`)
+
+export function formatSpread(points) {
+  const rounded = Math.round(points * 10) / 10
+  const sign = rounded > 0 ? '+' : rounded < 0 ? '−' : ''
+  return `${sign}${Math.abs(rounded).toFixed(1)} ${Math.abs(rounded) === 1 ? 'pt' : 'pts'}`
+}
+
+export function readIv(longQ, shortQ, state) {
+  // Mirrors lib/iv-term-structure.ts on feat/us-113: withheld states first, then the registry.
+  if (!longQ || !shortQ) return { kind: 'empty', label: '', tone: 'muted', text: 'Select both calls to compare their IV' }
+  const withheld = (label, text) => ({ kind: 'withheld', label, tone: 'muted', text })
+  if (state === 'unavailable') return withheld('Quotes unavailable · —', 'no live quote to read IV from')
+  if (state === 'stale') return withheld('Stale · —', 'a quote is stale — verify against a live quote before reading it')
+  if (shortQ.iv == null && longQ.iv == null) return withheld('n/a', 'IV not quoted for either call')
+  if (shortQ.iv == null) return withheld('n/a', 'IV not quoted for the short call')
+  if (longQ.iv == null) return withheld('n/a', 'IV not quoted for the LEAPS')
+  const ratio = shortQ.iv / longQ.iv
+  const base = { kind: 'read', spread: formatSpread((shortQ.iv - longQ.iv) * 100), ratio: ratio.toFixed(2) }
+  if (ratio > 1.1)
+    return { ...base, label: 'BACKWARDATION · FRONT RICH', tone: 'green', text: "the short call is quoted at richer IV than the LEAPS — you are selling vol dearer than you are buying it, the diagonal's edge" }
+  if (ratio < 0.9)
+    return { ...base, label: 'CONTANGO · FRONT THIN', tone: 'gold', text: 'the LEAPS is quoted at richer IV than the short call — you are buying vol dearer than you are selling it, and the LEAPS mark can bleed it' }
+  return { ...base, label: 'FLAT · FLAT', tone: 'neutral', text: 'no IV edge between the legs — the entry stands on strike, DTE and debit-to-width' }
+}
+
+export function Figure({ caption, value, muted, note }) {
+  return (
+    <div className="flex flex-col gap-[3px]">
+      <span className={EYEBROW}>{caption}</span>
+      <span className={`font-wb-mono text-sm font-bold ${muted ? 'text-wb-text-muted' : 'text-wb-text-primary'}`}>{value}</span>
+      {note ? <span className="font-wb-mono text-[0.62rem] text-wb-text-muted">{note}</span> : null}
+    </div>
+  )
+}
+
+export function IvHeaderStrip({ longQ, shortQ, preview, state, step }) {
+  // Variant A. The hovered or focused ladder row stands in for its leg's pick while previewing.
+  const long = preview?.leg === 'long' ? preview.q : longQ
+  const short = preview?.leg === 'short' ? preview.q : shortQ
+  const reading = readIv(long, short, state)
+  const isRead = reading.kind === 'read'
+  const muted = state !== 'live'
+  const note = (q, slot) => (q ? (state === 'unavailable' ? null : `quoted ${quotedAt(state)}`) : slot)
+  const emptyText = long && !short && step === 'short' ? 'Point at a short call to preview its read' : reading.text
+  return (
+    <div
+      aria-label="IV term structure"
+      className={`border-b px-6 py-3 transition-colors ${preview ? 'border-dashed border-wb-gold/50 bg-wb-gold-dim/40' : 'border-wb-border bg-wb-bg-elevated'}`}
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <span className={EYEBROW}>IV term structure</span>
+        {preview ? (
+          <span className="rounded border border-wb-gold/40 px-1.5 py-px font-wb-mono text-[9px] font-semibold tracking-[0.1em] text-wb-gold">
+            PREVIEW · {pickLabel(preview.q)}
+          </span>
+        ) : (
+          <span className="font-wb-mono text-[9px] text-wb-text-muted">short-call IV vs LEAPS IV</span>
+        )}
+      </div>
+      <div className="grid grid-cols-4 gap-3">
+        <Figure caption="Short call" value={legIvText(short, state)} muted={muted || !short} note={note(short, 'step 2')} />
+        <Figure caption="LEAPS" value={legIvText(long, state)} muted={muted || !long} note={note(long, 'step 1')} />
+        <Figure caption="Spread" value={isRead ? reading.spread : '—'} muted={!isRead} />
+        <Figure caption="Ratio" value={isRead ? reading.ratio : '—'} muted={!isRead} />
+      </div>
+      <div className="mt-2 flex flex-col gap-0.5 border-t border-wb-border-subtle pt-2">
+        {reading.kind === 'empty' ? (
+          <span className="font-wb-mono text-[11px] text-wb-text-muted">{emptyText}</span>
+        ) : (
+          <>
+            <span className={`font-wb-mono text-xs font-bold tracking-[0.06em] ${TONE_CLASS[reading.tone]}`}>{reading.label}</span>
+            <span className={`line-clamp-2 text-[11px] leading-snug ${isRead ? 'text-wb-text-secondary' : 'text-wb-text-muted'}`}>{reading.text}</span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function IvTermStructureBlock({ longQ, shortQ, state }) {
+  // Variant B: components/pmcc/IvTermStructureBlock.tsx as shipped on feat/us-113.
+  const reading = readIv(longQ, shortQ, state)
+  const isRead = reading.kind === 'read'
+  const quoted = state === 'unavailable' ? null : `quoted ${quotedAt(state)}`
+  return (
+    <SectionCard header="IV term structure" aria-label="IV term structure">
+      <div className="flex flex-col gap-3 px-4 py-3">
+        <span className="font-wb-mono text-[0.68rem] text-wb-text-muted">short-call IV vs LEAPS IV, the contracts you selected</span>
+        <div className="grid grid-cols-2 gap-3">
+          <Figure caption="Short-call IV" value={legIvText(shortQ, state)} muted={!isRead} note={quoted} />
+          <Figure caption="LEAPS IV" value={legIvText(longQ, state)} muted={!isRead} note={quoted} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Figure caption="Spread" value={isRead ? reading.spread : '—'} muted={!isRead} />
+          <Figure caption="Ratio" value={isRead ? reading.ratio : '—'} muted={!isRead} />
+        </div>
+        <div className="flex flex-col gap-1 border-t border-wb-border-subtle pt-3">
+          <span className={`font-wb-mono text-xs font-bold tracking-[0.06em] ${TONE_CLASS[reading.tone]}`}>{reading.label}</span>
+          <span className={`text-[11px] leading-relaxed ${isRead ? 'text-wb-text-secondary' : 'text-wb-text-muted'}`}>{reading.text}</span>
+        </div>
+      </div>
+    </SectionCard>
+  )
+}
+
+export function StepTabs({ step, picks, onStep }) {
+  const reachable = { leaps: true, short: Boolean(picks.long), fills: Boolean(picks.long && picks.short) }
+  const pickFor = { leaps: pickLabel(picks.long), short: pickLabel(picks.short), fills: null }
+  return (
+    <nav aria-label="Steps" className="grid grid-cols-3 gap-2 font-wb-mono">
+      {STEPS.map((s) => (
+        <button
+          key={s.key}
+          type="button"
+          aria-current={s.key === step ? 'step' : undefined}
+          disabled={!reachable[s.key]}
+          onClick={() => onStep(s.key)}
+          className={`flex cursor-pointer flex-col items-start rounded-md border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${s.key === step ? 'border-wb-gold text-wb-gold' : 'border-wb-border text-wb-text-secondary'}`}
+        >
+          <span className="text-xs font-semibold">{s.name}</span>
+          {pickFor[s.key] ? <span className="text-[10px] text-wb-text-primary">{pickFor[s.key]}</span> : null}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+export function LegPick({ leg, selectedId, state, onPick, onPreview }) {
+  const copy = LEG[leg]
+  const chain = state === 'unavailable' ? [] : copy.chain
+  const expirations = [...new Set(chain.map((q) => q.exp))]
+  const selected = chain.find((q) => q.id === selectedId)
+  const [chosen, setChosen] = useState(selected?.exp ?? expirations[0])
+  const rows = chain.filter((q) => q.exp === chosen)
+  const notice = state === 'unavailable' ? 'Quotes unavailable. Enter your filled trade manually.' : state === 'stale' ? 'Quote is stale. Verify against your actual fill.' : null
+  const grid = 'grid grid-cols-[1fr_0.7fr_1.6fr_0.9fr] gap-2'
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-wb-gold-dim px-2 py-1 font-wb-mono text-xs font-bold tracking-wide text-wb-gold">{copy.action}</span>
+          <span className="font-wb-mono text-sm font-semibold text-wb-text-primary">{copy.heading}</span>
+        </div>
+        <span className="font-wb-mono text-[10px] text-wb-text-secondary">{copy.caption}</span>
+      </div>
+      {notice ? <div role="status" className="rounded border border-wb-border bg-wb-gold-dim p-3 font-wb-mono text-xs text-wb-gold">{notice}</div> : null}
+      {expirations.length > 0 ? (
+        <div role="group" aria-label={`${copy.heading} expiration`} className="flex flex-wrap gap-2 font-wb-mono">
+          {expirations.map((exp) => (
+            <button
+              key={exp}
+              type="button"
+              aria-pressed={exp === chosen}
+              onClick={() => setChosen(exp)}
+              className={`flex cursor-pointer flex-col items-start rounded-md border bg-wb-bg-elevated px-3 py-1.5 ${exp === chosen ? 'border-wb-gold text-wb-gold' : 'border-wb-border text-wb-text-primary'}`}
+            >
+              <span className="text-xs font-semibold">{shortExp(exp)}</span>
+              <span className="text-[10px] text-wb-text-secondary">{dte(exp)} DTE</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {rows.length > 0 ? (
+        <div className="flex flex-col gap-1 font-wb-mono text-xs">
+          <div className={`${grid} px-3 text-[10px] uppercase tracking-wider text-wb-text-muted`}>
+            <span>Strike</span>
+            <span>Δ</span>
+            <span>Bid × Ask</span>
+            <span>Mid</span>
+          </div>
+          <div role="group" aria-label={`${copy.heading} strikes`} className="flex flex-col gap-1" onMouseLeave={() => onPreview(null)}>
+            {rows.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                aria-pressed={q.id === selectedId}
+                onMouseEnter={() => onPreview({ leg, q })}
+                onFocus={() => onPreview({ leg, q })}
+                onBlur={() => onPreview(null)}
+                onClick={() => onPick(leg, q.id)}
+                className={`${grid} cursor-pointer rounded-md border px-3 py-2 text-left ${q.id === selectedId ? 'border-wb-gold bg-wb-gold-dim text-wb-gold' : 'border-wb-border bg-wb-bg-elevated text-wb-text-primary hover:bg-wb-bg-hover'}`}
+              >
+                <span className="font-semibold">${q.strike.toFixed(2)}</span>
+                <span>{q.delta.toFixed(2)}</span>
+                <span>{q.bid.toFixed(2)} × {q.ask.toFixed(2)}</span>
+                <span>{mid(q).toFixed(2)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <LinkButton>Not listed? Enter strike and expiration</LinkButton>
+    </div>
+  )
+}
+
+export function LegFill({ leg, q, state }) {
+  const copy = LEG[leg]
+  const id = `${leg}-fill-${q?.id ?? 'none'}`
+  return (
+    <div role="group" aria-label={copy.heading} className="flex flex-col gap-3">
+      <div className="flex items-baseline gap-2 font-wb-mono text-xs">
+        <span className="rounded bg-wb-gold-dim px-2 py-0.5 font-bold tracking-wide text-wb-gold">{copy.side}</span>
+        <span className="font-semibold text-wb-text-primary">{q ? `${pickLabel(q)} call` : '—'}</span>
+        {q && state !== 'unavailable' ? <span className="text-wb-text-secondary">mid {mid(q).toFixed(2)} · Δ {q.delta.toFixed(2)}</span> : null}
+      </div>
+      <Field label={copy.fillLabel} htmlFor={id}>
+        <NumberInput key={id} id={id} inputMode="decimal" defaultValue={q ? mid(q).toFixed(2) : ''} placeholder="0.00" />
+      </Field>
+    </div>
+  )
+}
+
+export function CashFlows({ longQ, shortQ }) {
+  const leapsCost = longQ ? mid(longQ) * 100 : null
+  const credit = shortQ ? mid(shortQ) * 100 : null
+  const width = longQ && shortQ ? shortQ.strike - longQ.strike : null
+  const ratio = width ? ((mid(longQ) - mid(shortQ)) / width) * 100 : null
+  const rows = [
+    ['LEAPS purchase cost', leapsCost == null ? '—' : money(leapsCost)],
+    ['Short-call credit', credit == null ? '—' : money(credit)],
+    ['Fees', money(0)]
+  ]
+  return (
+    <div className="rounded-lg border border-wb-border p-4 font-wb-mono text-xs">
+      <div className="mb-3 font-semibold uppercase tracking-widest text-wb-text-secondary">Opening cash flows</div>
+      <div className="flex flex-col gap-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between">
+            <span className="text-wb-text-secondary">{label}</span>
+            <span>{value}</span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-col text-wb-text-secondary">
+        <span>Strike width / share: {width == null ? '—' : money(width)}</span>
+        <span>Debit / strike width, before fees: {ratio == null ? '—' : `${ratio.toFixed(2)}%`}</span>
+      </div>
+      <p className="mt-2 text-wb-text-muted">Opening credit is not yet realized profit.</p>
+    </div>
+  )
+}
+
+export function EntrySheet({ variant, entry, state, onStep, onPick }) {
+  const [preview, setPreview] = useState(null)
+  const longQ = findQuote('long', entry.long)
+  const shortQ = findQuote('short', entry.short)
+  const picks = { long: longQ, short: shortQ }
+  const pickLeg = entry.step === 'leaps' ? 'long' : entry.step === 'short' ? 'short' : null
+  const debit = longQ && shortQ ? (mid(longQ) - mid(shortQ)) * 100 : null
+  const goBack = () => onStep(entry.step === 'fills' ? 'short' : 'leaps')
+  return (
+    <SheetPanel width={460}>
+      <div role="dialog" aria-label="New position" className="flex h-full min-h-0 flex-col">
+        <SheetHeader eyebrow="OPEN WHEEL" title="New position" subtitle="Record a completed trade" onClose={() => {}} />
+        <div className="border-b border-wb-border px-6 py-4">
+          <div role="group" aria-label="Position strategy" className="grid grid-cols-2 gap-1 rounded-lg border border-wb-border bg-wb-bg-elevated p-1">
+            <FormButton label="Standard" variant="secondary" />
+            <FormButton label="PMCC" variant="primary" />
+          </div>
+        </div>
+        {variant === 'A' ? <IvHeaderStrip longQ={longQ} shortQ={shortQ} preview={preview} state={state} step={entry.step} /> : null}
+        <SheetBody>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Ticker" htmlFor={`${variant}-ticker`}>
+              <NumberInput id={`${variant}-ticker`} defaultValue="XYZ" />
+            </Field>
+            <Field label="Contracts per leg" htmlFor={`${variant}-contracts`}>
+              <NumberInput id={`${variant}-contracts`} inputMode="numeric" defaultValue="1" />
+            </Field>
+          </div>
+          <StepTabs step={entry.step} picks={picks} onStep={onStep} />
+          {pickLeg ? (
+            <LegPick
+              key={`${variant}-${pickLeg}`}
+              leg={pickLeg}
+              selectedId={entry[pickLeg]}
+              state={state}
+              onPick={(leg, id) => {
+                setPreview(null)
+                onPick(leg, id)
+              }}
+              onPreview={variant === 'A' ? setPreview : () => {}}
+            />
+          ) : (
+            <>
+              <LegFill leg="long" q={longQ} state={state} />
+              <LegFill leg="short" q={shortQ} state={state} />
+              <div className="flex items-center justify-between font-wb-mono text-xs text-wb-text-secondary">
+                <span>Filled today · $0.00 fees</span>
+                <LinkButton>Edit</LinkButton>
+              </div>
+              {variant === 'B' ? <IvTermStructureBlock longQ={longQ} shortQ={shortQ} state={state} /> : null}
+              <CashFlows longQ={longQ} shortQ={shortQ} />
+              <details className="font-wb-mono text-xs text-wb-text-secondary">
+                <summary className="cursor-pointer">Advanced · Thesis and notes</summary>
+              </details>
+            </>
+          )}
+        </SheetBody>
+        <SheetFooter>
+          {pickLeg ? (
+            <div className="grid w-full grid-cols-2 gap-3">
+              {entry.step === 'leaps' ? <FormButton label="Cancel" variant="secondary" /> : <FormButton label="Back" variant="secondary" onClick={goBack} />}
+              <FormButton label="Next" disabled={!entry[pickLeg]} onClick={() => onStep(entry.step === 'leaps' ? 'short' : 'fills')} />
+            </div>
+          ) : (
+            <div className="flex w-full flex-col gap-3">
+              <div className="flex justify-between font-wb-mono text-sm">
+                <span className="text-wb-text-secondary">Initial net debit</span>
+                <strong className="text-wb-gold">{debit == null ? '—' : money(debit)}</strong>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormButton label="Back" variant="secondary" onClick={goBack} />
+                <FormButton label="Record PMCC" />
+              </div>
+              <span className="font-wb-mono text-[10px] text-wb-text-secondary">Uses your actual fills. No order is placed.</span>
+            </div>
+          )}
+        </SheetFooter>
+      </div>
+    </SheetPanel>
+  )
+}
+
+export function Chip({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`cursor-pointer rounded border px-2.5 py-1 font-wb-mono text-[0.7rem] ${active ? 'border-wb-gold bg-wb-gold-dim text-wb-gold' : 'border-wb-border bg-transparent text-wb-text-secondary'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function Mockup() {
+  const [entry, setEntry] = useState({ long: null, short: null, step: 'leaps' })
+  const [state, setState] = useState('live')
+  const [jump, setJump] = useState('start')
+  const onPick = (leg, id) => setEntry((e) => ({ ...e, [leg]: id, step: leg === 'long' ? 'short' : 'fills' }))
+  const onStep = (step) => setEntry((e) => ({ ...e, step }))
+  const go = (j) => {
+    setJump(j.key)
+    setEntry({ long: j.long, short: j.short, step: j.step })
+  }
+  const columns = [
+    { variant: 'A', title: 'A · Header across every step', note: 'Fills in as each call is picked; previews the read for the short-call row under the pointer.' },
+    { variant: 'B', title: 'B · Block on Fills only (shipped)', note: 'Steps 1 and 2 unchanged; the block appears after both picks, above the cash flows.' }
+  ]
+  return (
+    <div className="flex flex-col gap-4 font-wb-mono text-wb-text-primary">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="w-[120px] text-[0.62rem] uppercase tracking-[0.12em] text-wb-text-muted">Jump to</span>
+          {JUMPS.map((j) => (
+            <Chip key={j.key} active={jump === j.key} onClick={() => go(j)}>{j.label}</Chip>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="w-[120px] text-[0.62rem] uppercase tracking-[0.12em] text-wb-text-muted">Quotes</span>
+          {QUOTE_STATES.map((s) => (
+            <Chip key={s.key} active={state === s.key} onClick={() => setState(s.key)}>{s.label}</Chip>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-6">
+        {columns.map((c) => (
+          <div key={c.variant} className="flex w-[460px] flex-col gap-2">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-sm font-semibold text-wb-gold">{c.title}</span>
+              <span className="text-[0.68rem] text-wb-text-muted">{c.note}</span>
+            </div>
+            <div className="relative h-[960px] overflow-hidden rounded-lg border border-wb-border bg-wb-bg-base">
+              <EntrySheet key={`${c.variant}-${state}`} variant={c.variant} entry={entry} state={state} onStep={onStep} onPick={onPick} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+<Mockup />

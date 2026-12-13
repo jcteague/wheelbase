@@ -25,7 +25,9 @@ The story predates the three-step form. The block sits on `3 · Fills` between t
 line and **Opening cash flows**. Fills is reachable only once both legs are set, so the story's
 "Select both calls to compare their IV" state cannot occur and is not built. Its two scenarios are
 re-expressed: no figure or read appears before both calls are selected, and a ticker change
-clears both picks and leaves no read from the old ticker (`plans/us-113/research.md`).
+clears both picks and leaves no read from the old ticker (`plans/us-113/research.md`). The
+placement was confirmed on 2026-12-13 (`mockups/us-113-pmcc-entry-iv-layouts.mdx`, layout B), and
+OPT-21 was updated to match.
 
 ## Key files
 
@@ -33,7 +35,7 @@ clears both picks and leaves no read from the old ticker (`plans/us-113/research
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/renderer/src/lib/iv-term-structure.ts`                 | Pure read: `readTermStructure`, `termLegOf`, `termQuoteState`, `legIvText`, `legQuotedText`, `quoteTimeEt` (decimal.js HALF_UP, `Intl` America/New_York) |
 | `src/renderer/src/lib/pmcc-entry.ts`                        | `chainNoticeFor`: the one notice rule the picker and the block share                                                                                     |
-| `src/renderer/src/components/pmcc/IvTermStructureBlock.tsx` | Presentational block (`SectionCard`, `CONTEXT_TONE_CLASS`)                                                                                               |
+| `src/renderer/src/components/pmcc/IvTermStructureBlock.tsx` | Presentational block (`PANEL` / `PANEL_HEADING` from `ui/panel.ts`, shared with `PmccCashFlows`; `CONTEXT_TONE_CLASS`)                                   |
 | `src/renderer/src/components/PmccEntryForm.tsx`             | Mounts the block on Fills from the held leg quotes                                                                                                       |
 | `src/renderer/src/components/ExpirationStrikePicker.tsx`    | Now calls `chainNoticeFor`, with no behaviour change                                                                                                     |
 | `e2e/pmcc-iv-term-structure.spec.ts`                        | One test per OPT-21 scenario and Examples row                                                                                                            |

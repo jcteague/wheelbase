@@ -62,8 +62,6 @@ const FLAT_ROW = {
 
 /** One row's fields, kept together: a read cannot pair one row's shape with another's tone. */
 type ReadRow = (typeof TERM_STRUCTURE_READS)[number]['read'] | typeof FLAT_ROW
-export type TermShape = ReadRow['shape']
-export type TermStatus = ReadRow['status']
 
 export type TermStructureReading =
   | ({ kind: 'read'; spread: string; ratio: string } & ReadRow)

@@ -94,9 +94,15 @@ on `3 · Fills`, in this order: LEAPS `PmccLegFill` → short `PmccLegFill` → 
 **IV term structure** → `__pair__` alert → `PmccCashFlows` → Advanced. When the read is withheld,
 figures are muted, a leg with no usable IV shows `—`, and Spread and Ratio show `—`.
 
+The block and **Opening cash flows** share one frame, `PANEL` and `PANEL_HEADING` in
+`components/ui/panel.ts`: a bordered panel on the elevated background (`bg-wb-bg-elevated`), so
+both stand out from the sheet, with the same uppercase heading. In both, figures are primary text
+and labels secondary or muted, except a withheld read's figures, which stay muted.
+
 ## Architecture decisions
 
-- **The block lives on Fills only.** Both of the story's anchors ("after the Sell short call
+- **The block lives on Fills only** (confirmed 2026-12-13 against a header across all three steps;
+  see `mockups/us-113-pmcc-entry-iv-layouts.mdx`, layout B). Both of the story's anchors ("after the Sell short call
   section", "before the entry summary") still exist on Fills. Picking a contract moves the trader
   on to the next step, so on a pick step the block would always be empty or stale. Showing it on
   step 2 as well, below every step, or in the footer were all rejected.
@@ -132,8 +138,8 @@ None. No IPC channel, Zod schema, table or migration changed. The block reads
 
 ## Open questions
 
-1. The Fills placement and the dropped empty state need product-owner confirmation. The Linear
-   story and the epic mockup still describe the single-screen form.
+1. The Fills placement and the dropped empty state are confirmed, and OPT-21 now describes the
+   stepped form. The Epic 09 mockup still shows the single-screen form.
 2. The both-manual copy (`n/a` · "…either call's IV") was added by the plan.
 3. Quote age is measured on the wall clock, not `appNow()` (a US-128 follow-up).
 4. The 0.90 / 1.10 band and the sub-label's skew caveat need trader validation.
