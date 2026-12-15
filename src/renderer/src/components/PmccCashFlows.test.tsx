@@ -15,6 +15,11 @@ function row(label: string): string | null {
   return screen.getByText(label).parentElement?.textContent ?? null
 }
 
+/** A `Label: figure` line, read whole: the figure sits in its own span. */
+function line(label: string): string | null {
+  return screen.getByText(new RegExp(`^${label}:`)).textContent
+}
+
 describe('PmccCashFlows', () => {
   it('shows the fixture cash flows', () => {
     render(<PmccCashFlows debit={debit('0.00')} />)
@@ -22,15 +27,19 @@ describe('PmccCashFlows', () => {
     expect(row('LEAPS purchase cost')).toBe('LEAPS purchase cost$2,500.00')
     expect(row('Short-call credit')).toBe('Short-call credit$200.00')
     expect(row('Fees')).toBe('Fees$0.00')
-    expect(screen.getByText('Strike width / share: $30.00')).toBeInTheDocument()
-    expect(screen.getByText('Debit / strike width, before fees: 76.67%')).toBeInTheDocument()
+    expect(line('Strike width / share')).toBe('Strike width / share: $30.00')
+    expect(line('Debit / strike width, before fees')).toBe(
+      'Debit / strike width, before fees: 76.67%'
+    )
     expect(screen.getByText('Opening credit is not yet realized profit.')).toBeInTheDocument()
   })
 
   it('adds both legs’ fees while the ratio stays fee-free', () => {
     render(<PmccCashFlows debit={debit('1.00')} />)
     expect(row('Fees')).toBe('Fees$2.00')
-    expect(screen.getByText('Debit / strike width, before fees: 76.67%')).toBeInTheDocument()
+    expect(line('Debit / strike width, before fees')).toBe(
+      'Debit / strike width, before fees: 76.67%'
+    )
   })
 
   it('dashes every figure while the preview is unavailable', () => {
@@ -38,8 +47,8 @@ describe('PmccCashFlows', () => {
     expect(row('LEAPS purchase cost')).toBe('LEAPS purchase cost—')
     expect(row('Short-call credit')).toBe('Short-call credit—')
     expect(row('Fees')).toBe('Fees—')
-    expect(screen.getByText('Strike width / share: —')).toBeInTheDocument()
-    expect(screen.getByText('Debit / strike width, before fees: —')).toBeInTheDocument()
+    expect(line('Strike width / share')).toBe('Strike width / share: —')
+    expect(line('Debit / strike width, before fees')).toBe('Debit / strike width, before fees: —')
   })
 
   it('dashes the ratio when the strike width is not positive', () => {
@@ -49,7 +58,22 @@ describe('PmccCashFlows', () => {
       short: { strike: '80.00', fillPrice: '2.00', fees: '0' }
     })
     render(<PmccCashFlows debit={inverted} />)
-    expect(screen.getByText('Debit / strike width, before fees: —')).toBeInTheDocument()
+    expect(line('Debit / strike width, before fees')).toBe('Debit / strike width, before fees: —')
+  })
+
+  it('shows every figure in primary text, apart from its secondary label', () => {
+    render(<PmccCashFlows debit={debit('0.00')} />)
+    expect(screen.getByText('LEAPS purchase cost')).toHaveClass('text-wb-text-secondary')
+    expect(screen.getByText('$2,500.00')).toHaveClass('text-wb-text-primary')
+    expect(screen.getByText('$200.00')).toHaveClass('text-wb-text-primary')
+    expect(screen.getByText('$0.00')).toHaveClass('text-wb-text-primary')
+    expect(screen.getByText('$30.00')).toHaveClass('text-wb-text-primary')
+    expect(screen.getByText('76.67%')).toHaveClass('text-wb-text-primary')
+  })
+
+  it('sits on the elevated background so it stands out from the sheet', () => {
+    const { container } = render(<PmccCashFlows debit={debit('0.00')} />)
+    expect(container.firstElementChild).toHaveClass('bg-wb-bg-elevated')
   })
 
   it('never presents the credit as profit, a maximum profit or a breakeven', () => {

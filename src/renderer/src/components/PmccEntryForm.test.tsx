@@ -4,9 +4,10 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { OptionChainQuote } from '../api/market-data'
 import { useCallChain, type UseCallChainResult } from '../hooks/useCallChain'
 import { filterCallChain, LEAPS_PRESET, SHORT_PRESET } from '../lib/pmcc-entry'
-import { STEPS_CHAIN, STEPS_TODAY } from '../test-fixtures/pmcc-entry-steps'
+import { JAN_110, SEP_90, STEPS_CHAIN, STEPS_TODAY } from '../test-fixtures/pmcc-entry-steps'
 import type { SharedFieldsHandle } from './new-position-shared'
 import { PmccEntryForm } from './PmccEntryForm'
 
@@ -87,15 +88,14 @@ const EXPECTED_PAYLOAD = {
 const mockUseCallChain = vi.mocked(useCallChain)
 
 /** The hook's own filter over the § 6 chain, so each leg's ladder is its band's rows. */
-function chainFor({
-  ticker,
-  preset,
-  selectedContractId
-}: Parameters<typeof useCallChain>[0]): UseCallChainResult {
+function chainFor(
+  { ticker, preset, selectedContractId }: Parameters<typeof useCallChain>[0],
+  quotes: OptionChainQuote[] = STEPS_CHAIN
+): UseCallChainResult {
   if (ticker === '') return { status: 'idle', contracts: [], error: null }
   return {
     status: 'success',
-    contracts: filterCallChain(STEPS_CHAIN, preset, {
+    contracts: filterCallChain(quotes, preset, {
       underlying: ticker,
       keepContractId: selectedContractId
     }),
@@ -172,7 +172,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-05T14:45:00Z'))
   mocks.mutate.mockReset()
   mocks.isPending = false
-  mockUseCallChain.mockImplementation(chainFor)
+  mockUseCallChain.mockImplementation((args) => chainFor(args))
 })
 
 afterEach(() => {
@@ -825,5 +825,133 @@ describe('PmccEntryForm — shared fields handle', () => {
     act(() => sharedRef.current?.setShared({ ticker: 'XYZ', contracts: '1' }))
     expect(currentTab()).toBe(tabs()[2])
     expect(input('#long-fill')).toHaveValue('21.30')
+  })
+})
+
+describe('PmccEntryForm — IV term structure (US-113)', () => {
+  type QuoteOverride = Partial<OptionChainQuote>
+
+  /** The § 6 chain with per-contract overrides; `shortStatus` replaces the short leg's request. */
+  function quoteChain({
+    long = {},
+    short = {},
+    shortStatus = 'success'
+  }: {
+    long?: QuoteOverride
+    short?: QuoteOverride
+    shortStatus?: 'success' | 'error'
+  }): void {
+    // Built once, so a re-render sees the same quote objects (the held-quote hook keys on them).
+    const quotes = STEPS_CHAIN.map((q) =>
+      q.contractId === SEP_90.contractId
+        ? { ...q, ...long }
+        : q.contractId === JAN_110.contractId
+          ? { ...q, ...short }
+          : q
+    )
+    const failed: UseCallChainResult = {
+      status: 'error',
+      contracts: [],
+      error: { status: 503, body: null }
+    }
+    mockUseCallChain.mockImplementation((args) =>
+      args.preset === SHORT_PRESET && shortStatus === 'error' ? failed : chainFor(args, quotes)
+    )
+  }
+
+  const ivBlock = (): HTMLElement => screen.getByRole('region', { name: 'IV term structure' })
+  const FRONT_RICH = {
+    long: { impliedVolatility: '0.2800' },
+    short: { impliedVolatility: '0.3400' }
+  }
+
+  it('reads BACKWARDATION · FRONT RICH on Fills, between the fees line and the cash flows', async () => {
+    quoteChain(FRONT_RICH)
+    renderForm()
+    await pickBoth()
+
+    const block = ivBlock()
+    expect(within(block).getByText('BACKWARDATION · FRONT RICH')).toBeInTheDocument()
+    expect(within(block).getAllByText('quoted 09:42 ET')).toHaveLength(2)
+    const fees = screen.getByText('Filled today · $0.00 fees')
+    const cashFlows = screen.getByText('Opening cash flows')
+    expect(fees.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(block.compareDocumentPosition(cashFlows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows no block on the LEAPS or short-call steps', async () => {
+    quoteChain(FRONT_RICH)
+    renderForm()
+    expect(screen.getByRole('group', { name: 'LEAPS call strikes' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'IV term structure' })).not.toBeInTheDocument()
+
+    await pickLeaps()
+    expect(screen.getByRole('group', { name: 'Short call strikes' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'IV term structure' })).not.toBeInTheDocument()
+  })
+
+  it('reads n/a for a short call entered by hand', async () => {
+    quoteChain(FRONT_RICH)
+    renderForm()
+    await pickLeaps()
+    await userEvent.click(button(MANUAL_LINK))
+    await type('#short-strike', '110')
+    await type('#short-expiration', '2027-01-15')
+    await userEvent.click(button('Next'))
+
+    expect(
+      within(ivBlock()).getByText("manual entry — no quote to read the short call's IV")
+    ).toBeInTheDocument()
+    expect(within(ivBlock()).getByText('n/a')).toBeInTheDocument()
+  })
+
+  it("reads Stale · — when the short call's quote is 6 minutes old, as its picker would", async () => {
+    quoteChain({ ...FRONT_RICH, short: { ...FRONT_RICH.short, timestamp: '2026-12-05T14:39:00Z' } })
+    renderForm()
+    await pickBoth()
+
+    expect(within(ivBlock()).getByText('Stale · —')).toBeInTheDocument()
+    expect(within(ivBlock()).queryByText(/BACKWARDATION/)).not.toBeInTheDocument()
+  })
+
+  it('reads Quotes unavailable · — once the short chain fails, keeping the held 34.0% muted', async () => {
+    quoteChain(FRONT_RICH)
+    renderForm()
+    await pickBoth()
+
+    quoteChain({ ...FRONT_RICH, shortStatus: 'error' })
+    await type('#long-fill', '25.00')
+
+    const block = ivBlock()
+    expect(within(block).getByText('Quotes unavailable · —')).toBeInTheDocument()
+    expect(within(block).getByText('34.0%')).toHaveClass('text-wb-text-muted')
+  })
+
+  it('a refreshed quote re-reads FLAT · FLAT and leaves the typed fills alone', async () => {
+    quoteChain(FRONT_RICH)
+    renderForm()
+    await pickBoth()
+    await type('#long-fill', '25.00')
+
+    quoteChain({ ...FRONT_RICH, short: { impliedVolatility: '0.2900' } })
+    await type('#short-fill', '2.00')
+
+    const block = ivBlock()
+    expect(within(block).getByText('FLAT · FLAT')).toBeInTheDocument()
+    expect(within(block).getByText('+1.0 pt')).toBeInTheDocument()
+    expect(within(block).getByText('1.04')).toBeInTheDocument()
+    expect(input('#long-fill')).toHaveValue('25.00')
+    expect(input('#short-fill')).toHaveValue('2.00')
+  })
+
+  it('records the same payload whatever the read: CONTANGO · FRONT THIN sends the example entry', async () => {
+    quoteChain({ long: { impliedVolatility: '0.3400' }, short: { impliedVolatility: '0.2800' } })
+    renderForm()
+    await pickBoth()
+    expect(within(ivBlock()).getByText('CONTANGO · FRONT THIN')).toBeInTheDocument()
+
+    await record()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0]).toEqual(EXPECTED_PAYLOAD)
   })
 })
