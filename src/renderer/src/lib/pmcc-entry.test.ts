@@ -1,10 +1,19 @@
 import { parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import type { OptionChainQuote } from '../api/market-data'
-import { JUN_90, SEP_85, SEP_90, SEP_95, STEPS_TODAY } from '../test-fixtures/pmcc-entry-steps'
+import {
+  JAN_110,
+  JAN_112_50,
+  JUN_90,
+  SEP_85,
+  SEP_90,
+  SEP_95,
+  STEPS_TODAY
+} from '../test-fixtures/pmcc-entry-steps'
 import {
   LEAPS_PRESET,
   SHORT_PRESET,
+  chainNoticeFor,
   chainNoticeMessage,
   chainWindow,
   defaultExpiration,
@@ -196,6 +205,30 @@ describe('deriveChainNotice', () => {
     expect(
       deriveChainNotice({ status: 'pending', contracts: [stale], selected: stale, now: NOW })
     ).toBe('loading')
+  })
+})
+
+describe('chainNoticeFor', () => {
+  const now = new Date('2026-12-05T14:45:00Z')
+  const staleJan110 = { ...JAN_110, timestamp: '2026-12-05T14:39:00Z' }
+  const contracts = [staleJan110, JAN_112_50]
+
+  it('is stale when the selected contract quote is 6 minutes old', () => {
+    expect(chainNoticeFor({ status: 'success', contracts }, JAN_110.contractId, now)).toBe('stale')
+  })
+
+  it('is null when no contract is selected, however old the listed quotes are', () => {
+    expect(chainNoticeFor({ status: 'success', contracts }, undefined, now)).toBeNull()
+  })
+
+  it('is null when the selected contract is not in the chain', () => {
+    expect(chainNoticeFor({ status: 'success', contracts }, 'XYZ270115C00999000', now)).toBeNull()
+  })
+
+  it('is unavailable on error even with the stale selection still listed', () => {
+    expect(chainNoticeFor({ status: 'error', contracts }, JAN_110.contractId, now)).toBe(
+      'unavailable'
+    )
   })
 })
 
