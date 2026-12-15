@@ -35,6 +35,7 @@ import {
 } from './pmcc-net-pnl'
 import { pmccTier2Cells, type Tier2Cell } from './pmcc-card-tier2'
 import { pmccCoverageLabel } from './pmcc-coverage'
+import { leapsContext, shortCallContext, type ContextReading } from './ivr-context'
 
 export type {
   DashedLeg,
@@ -46,6 +47,9 @@ export type {
 } from './pmcc-card-legs'
 export type { Tier2Cell } from './pmcc-card-tier2'
 export type { ValuedPmccPnl } from './pmcc-net-pnl'
+
+/** [US-112] The underlying's IV rank read for each leg: the short call sold, the LEAPS bought. */
+export type PmccIvrContext = { short: ContextReading; leaps: ContextReading }
 
 export type PmccBasis = { total: string; sub: string; paidFor: boolean }
 
@@ -93,6 +97,7 @@ export type OpenPmccDisplay = {
   credits: PmccCredits
   signals: PmccSignals
   tier2: Tier2Cell[]
+  ivrContext: PmccIvrContext
 }
 
 /** One card state per variant: a closed or neutral card cannot carry signals or tier 2. */
@@ -162,6 +167,27 @@ function derivePnl(
   return { amount, tone, percentLine, wide }
 }
 
+/** The two IV readings, from the ⚑ and ◆ this card's signals already raised, so the qualifier
+ *  and the glyph can never disagree. */
+function deriveIvrContext(
+  item: PmccListItem,
+  hasShortCall: boolean,
+  { actions, awareness }: PmccSignals
+): PmccIvrContext {
+  return {
+    short: shortCallContext({
+      ivr: item.ivr,
+      hasShortCall,
+      earningsBeforeShortExpiry: awareness.some((tag) => tag.glyph === '⚑'),
+      nextEarnings: item.nextEarnings
+    }),
+    leaps: leapsContext({
+      ivr: item.ivr,
+      leapsInRollWindow: actions.some((action) => action.statusWord === 'ROLL WINDOW')
+    })
+  }
+}
+
 function deriveOpen(
   item: PmccListItem,
   snapshots: OptionSnapshotsBySymbol | undefined,
@@ -200,7 +226,8 @@ function deriveOpen(
     basis: deriveBasis(pmcc),
     credits: deriveCredits(pmcc),
     signals,
-    tier2: pmccTier2Cells({ pmcc, leaps, nearestShort: shorts[0], price, today })
+    tier2: pmccTier2Cells({ pmcc, leaps, nearestShort: shorts[0], price, today }),
+    ivrContext: deriveIvrContext(item, shortLegs.length > 0, signals)
   }
 }
 

@@ -9,20 +9,20 @@
 // alert evaluation. The app runs on the IVR fake clock, an hour after BASE_DAY's close.
 import { afterEach, describe, expect, it } from 'vitest'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
-import type { ElectronApplication, Page } from 'playwright'
-import { CLOSED_SESSION, cleanupDb, getPage, launchElectron, tmpDb } from './assignment-helpers'
+import type { Page } from 'playwright'
 import { runAlertEvaluation } from './alert-helpers'
 import { E2E_TODAY, e2eDate } from './dates'
-import { buildEarningsFixtures, type EarningsFixture } from './earnings-fixtures'
 import { reachCcOpenState, selectDate } from './helpers'
+import { collectIvrNow, seriesForRank, setIvSeries, type FakeIvSeries } from './ivr-helpers'
+import { cardIvrContext, openTier2, tagFacts, xyzCard } from './pmcc-card-readers'
 import {
-  buildIvrLaunchEnv,
-  collectIvrNow,
-  seriesForRank,
-  setIvSeries,
-  type FakeIvSeries
-} from './ivr-helpers'
-import { tagFacts, xyzCard } from './pmcc-card-readers'
+  calendarWarnings,
+  disposeIvrHarness,
+  launchIvrHarness,
+  seedBackgroundPmcc,
+  type IvrHarness,
+  type IvrLaunchOptions
+} from './pmcc-ivr-helpers'
 import { cell } from './pmcc-ledger-helpers'
 import {
   type RollDraft,
@@ -38,7 +38,7 @@ import {
   summaryValue,
   testIdText
 } from './pmcc-roll-helpers'
-import { drawerButton, openDetail, seedPmcc } from './pmcc-timeline-helpers'
+import { drawerButton, openDetail } from './pmcc-timeline-helpers'
 import { viewDashboard } from './position-card-helpers'
 import { BASE_DAY, daysAfterBaseDay, sessionsBefore } from './trading-day-fixtures'
 
@@ -94,105 +94,22 @@ const xyzAt = (rank: number, age: number = AGE.fresh): Record<string, FakeIvSeri
 
 // ── Harness ──────────────────────────────────────────────────────────────────
 
-type Harness = { app: ElectronApplication; page: Page; dbPath: string; logs: string[] }
-let harness: Harness | undefined
+afterEach(disposeIvrHarness)
 
-async function dispose(): Promise<void> {
-  if (!harness) return
-  await harness.app.close()
-  cleanupDb(harness.dbPath)
-  harness = undefined
-}
+type LaunchOpts = IvrLaunchOptions
 
-afterEach(dispose)
+/** The running launch, for the scenario that counts its WARN lines. */
+let harness: IvrHarness | undefined
 
-type LaunchOpts = {
-  ivSeries?: Record<string, FakeIvSeries>
-  earnings?: Record<string, EarningsFixture>
-  withoutBrokerCredentials?: boolean
-}
-
-async function launch({
-  ivSeries = {},
-  earnings = {},
-  withoutBrokerCredentials
-}: LaunchOpts = {}): Promise<Harness> {
-  await dispose()
-  const dbPath = tmpDb('wb-e2e-pmcc-roll-ivr')
-  // The session is closed so no interval job (alert evaluation, assignment detection) runs
-  // between the explicit steps below.
-  const env = buildIvrLaunchEnv(dbPath, {
-    marketStatus: CLOSED_SESSION,
-    ivSeries,
-    withoutBrokerCredentials
-  })
-  // An empty map is a calendar that was read and holds nothing for XYZ.
-  env.WHEELBASE_MOCK_EARNINGS = JSON.stringify(buildEarningsFixtures(earnings, day))
-  // Vitest's own flag would silence pino in the child process; AC-12 reads its WARN lines.
-  delete env.VITEST
-  const app = await launchElectron(env)
-  const logs: string[] = []
-  app.process().stdout?.on('data', (chunk: Buffer) => logs.push(...chunk.toString().split('\n')))
-  harness = { app, page: await getPage(app), dbPath, logs }
+/** Launches on the shared PMCC IV-rank harness (closing any earlier launch in the test). */
+async function launch(opts: LaunchOpts = {}): Promise<IvrHarness> {
+  harness = await launchIvrHarness('pmcc-roll-ivr', opts)
   return harness
-}
-
-type SeedPayload = Parameters<typeof window.api.testPmccSeedPosition>[0]
-type SeedLeg = SeedPayload['legs'][number]
-
-function leg(
-  legRole: SeedLeg['legRole'],
-  action: SeedLeg['action'],
-  strike: string,
-  expiration: string,
-  premiumPerContract: string,
-  fillDate: string
-): SeedLeg {
-  return {
-    legRole,
-    action,
-    strike,
-    expiration,
-    premiumPerContract,
-    fillDate,
-    rollChainId: null,
-    contracts: 1
-  }
 }
 
 /** Seeds the Background with the open $108 short expiring `shortExpiry` days out. */
 async function seedXyz(page: Page, shortExpiry: number = OFFSET.shortExpiry): Promise<string> {
-  return seedPmcc(page, {
-    ticker: 'XYZ',
-    closedDate: null,
-    legs: [
-      leg(
-        'LEAPS_OPEN',
-        'BUY',
-        '80.0000',
-        day(OFFSET.leapsExpiry),
-        '25.0000',
-        day(OFFSET.leapsFill)
-      ),
-      leg(
-        'SHORT_CALL_OPEN',
-        'SELL',
-        '110.0000',
-        day(OFFSET.firstShortExpiry),
-        '2.0000',
-        day(OFFSET.leapsFill)
-      ),
-      leg(
-        'SHORT_CALL_EXPIRED',
-        'EXPIRE',
-        '110.0000',
-        day(OFFSET.firstShortExpiry),
-        '0.0000',
-        day(OFFSET.firstShortExpiry)
-      ),
-      leg('SHORT_CALL_OPEN', 'SELL', '108.0000', day(shortExpiry), '1.8000', day(OFFSET.shortFill))
-    ]
-  })
+  return seedBackgroundPmcc(page, { shortExpiry })
 }
 
 type BackgroundOpts = LaunchOpts & {
@@ -265,12 +182,6 @@ async function confirmPlainRoll(page: Page, id: string): Promise<void> {
 const RICH_ROLL = 'premium is rich — a roll up-and-out collects more than usual'
 const eventDriven = (print: string): string =>
   `IV re-prices after the ${print} print — don't anchor on it`
-
-const CALENDAR_WARN = 'Trading calendar has never been fetched; IVR freshness is unavailable'
-
-function calendarWarnings(h: Harness): number {
-  return h.logs.filter((line) => line.includes(`"msg":"${CALENDAR_WARN}"`)).length
-}
 
 // ── Scenarios ────────────────────────────────────────────────────────────────
 
@@ -345,26 +256,21 @@ describe('US-114 — IVR context inside the PMCC short-call roll sheet', () => {
     MULTI_LAUNCH_TIMEOUT
   )
 
-  // Enabled by US-112, which ships the PMCC card's IV context row (`pmcc-ivr-context-short`).
-  // Until it lands the card has nothing to compare; the shared registry's unit tests
-  // (ivr-context.test.ts) and the sheet-vs-registry parity test (IvrRollContext.test.tsx)
-  // cover the scenario.
-  it.skip('the card and the sheet say the same thing', async () => {
+  // [US-112] The card's tier-2 IV row and the sheet read the same registry.
+  it('the card and the sheet say the same thing', async () => {
     const { page, id } = await background({ ivSeries: xyzAt(RANK.thin) })
     await viewDashboard(page)
-    const row = xyzCard(page).getByTestId('pmcc-ivr-context-short')
-    const card = {
-      status: await row.getAttribute('data-status'),
-      tone: await row.getAttribute('data-tone'),
-      text: ((await row.textContent()) ?? '').trim()
-    }
+    await openTier2(xyzCard(page))
+    const card = await cardIvrContext(xyzCard(page), 'short')
+    // Positive control: a thin reading with the short open.
+    expect(card).toMatchObject({ status: 'THIN', tone: 'gold' })
 
     await openDetail(page, id)
     await openRollShortSheet(page)
     const sheet = await ivrContextFacts(page)
     expect(card.status).toBe(sheet.status)
     expect(card.tone).toBe(sheet.tone)
-    expect(card.text).toContain(sheet.sentence)
+    expect(card.sentence).toBe(sheet.sentence)
   })
 
   it("before a replacement expiration is entered, the qualifier follows the current short call's window", async () => {
@@ -606,7 +512,7 @@ describe('US-114 — IVR context inside the PMCC short-call roll sheet', () => {
   it('a failed IV-rank read leaves the detail page and the sheet intact', async () => {
     // No broker, nothing collected: the trading calendar has never been fetched.
     const { page, id } = await background({ withoutBrokerCredentials: true, collect: false })
-    const h = harness as Harness
+    const h = harness as IvrHarness
     await openDetail(page, id)
 
     expect(await drawerButton(page, 'Leg timeline').isVisible()).toBe(true)

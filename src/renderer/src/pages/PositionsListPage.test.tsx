@@ -16,6 +16,7 @@ import type { WheelCardProps } from '../components/position-card/WheelCard'
 import { AAPL, AAPL_QUOTE as STORY_AAPL_QUOTE, MSFT, NVDA, XYZ } from '../test-fixtures/wheel-cards'
 import { occSymbolForLeg } from '../../../shared/option-symbol'
 import { PositionsListPage } from './PositionsListPage'
+import { NO_IVR } from '../test-fixtures/ivr-pairs'
 
 vi.mock('../hooks/usePositions')
 vi.mock('../hooks/useStockQuotes')
@@ -24,6 +25,8 @@ vi.mock('../hooks/useOptionSnapshots')
 vi.mock('../hooks/useSettings')
 vi.mock('../hooks/useManagementQueue')
 vi.mock('../hooks/useDismissAlert')
+// [US-112] The IV-rank push is exercised against the real hook in PositionsListPage.ivr-refresh.
+vi.mock('../hooks/useIvrSnapshotUpdates')
 
 // [US-101] `/` and `/new` are the same page: the location only decides whether the
 // New position sheet is open. `pageMounts` counts mounts of a child the page always
@@ -203,7 +206,8 @@ const ITEM_1: PositionListItem = {
   premiumCollected: '250.0000',
   effectiveCostBasis: '177.5000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 const ITEM_2: PositionListItem = {
@@ -222,7 +226,8 @@ const ITEM_2: PositionListItem = {
   premiumCollected: '300.0000',
   effectiveCostBasis: '397.0000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 const CLOSED_ITEM: PositionListItem = {
@@ -241,7 +246,8 @@ const CLOSED_ITEM: PositionListItem = {
   premiumCollected: '250.0000',
   effectiveCostBasis: '177.5000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 const TSLA_ITEM: PositionListItem = {
@@ -260,7 +266,8 @@ const TSLA_ITEM: PositionListItem = {
   premiumCollected: '100.0000',
   effectiveCostBasis: '198.0000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 const HOLDING_ITEM: PositionListItem = {
@@ -279,7 +286,8 @@ const HOLDING_ITEM: PositionListItem = {
   premiumCollected: '500.0000',
   effectiveCostBasis: '450.0000',
   profitTargetPercent: null,
-  nextEarnings: null
+  nextEarnings: null,
+  ivr: NO_IVR
 }
 
 function makeOptionSnapshot(mid: string): OptionSnapshot {

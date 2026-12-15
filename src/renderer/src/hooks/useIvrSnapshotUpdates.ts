@@ -12,6 +12,9 @@ import { watchlistQueryKeys } from './watchlistQueryKeys'
  *
  * [US-114] Positions too: the detail carries the reading the Roll Short Call sheet shows,
  * and the detail page mounts this hook so an open sheet refreshes in place.
+ *
+ * [US-112] Every surface that renders IV rank mounts it, the dashboard included: list items
+ * carry the reading the PMCC card shows.
  */
 export function useIvrSnapshotUpdates(): void {
   const queryClient = useQueryClient()

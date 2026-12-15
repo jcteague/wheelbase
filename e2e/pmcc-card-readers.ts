@@ -135,3 +135,64 @@ export async function stripFacts(card: Locator): Promise<{
     edge: await card.getAttribute('data-edge')
   }
 }
+
+// ── [US-112] IV rank ─────────────────────────────────────────────────────────
+
+/** The card face's IV-rank cell. */
+export function ivrFaceCell(card: Locator): Locator {
+  return card.getByTestId('pmcc-ivr-face')
+}
+
+/** The face cell as plain facts: its zone, the IvrCell's numeral, ring and title, and the
+ *  one-word sub-line with its class. A closed card's cell has no numeral and no word. */
+export async function ivrFace(card: Locator): Promise<{
+  zone: string | null
+  state: string | null
+  cell: string
+  cellTitle: string | null
+  cellClass: string
+  ring: string | null
+  word: string | null
+  wordClass: string | null
+  text: string
+}> {
+  return ivrFaceCell(card).evaluate((face) => {
+    const [, cellHolder, word] = Array.from(face.children)
+    const cell = cellHolder?.firstElementChild ?? cellHolder
+    const ring = face.querySelector('[data-testid="freshness-ring"]')
+    return {
+      zone: face.getAttribute('data-zone'),
+      state: cell?.getAttribute('data-ivr-state') ?? null,
+      cell: (cell?.textContent ?? '').trim(),
+      cellTitle: cell?.getAttribute('title') ?? null,
+      cellClass: cell?.className ?? '',
+      ring: ring?.getAttribute('data-state') ?? null,
+      word: word === undefined ? null : (word.textContent ?? '').trim(),
+      wordClass: word === undefined ? null : word.className,
+      text: (face.textContent ?? '').trim()
+    }
+  })
+}
+
+/** One tier-2 IV-context cell (open tier 2 first): status, tone, sentence and the status's class. */
+export async function cardIvrContext(
+  card: Locator,
+  side: 'short' | 'leaps'
+): Promise<{ status: string | null; tone: string | null; sentence: string; statusClass: string }> {
+  return card.getByTestId(`pmcc-ivr-context-${side}`).evaluate((cell) => {
+    const [, status, sentence] = Array.from(cell.children)
+    return {
+      status: cell.getAttribute('data-status'),
+      tone: cell.getAttribute('data-tone'),
+      sentence: (sentence?.textContent ?? '').trim(),
+      statusClass: status?.className ?? ''
+    }
+  })
+}
+
+/** Opens the card's tier 2 (the Detail bar) unless it is already open. */
+export async function openTier2(card: Locator): Promise<void> {
+  const bar = detailBar(card)
+  if ((await bar.getAttribute('aria-expanded')) !== 'true') await bar.click()
+  await card.getByTestId('pmcc-ivr-context-short').waitFor()
+}

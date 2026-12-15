@@ -11,7 +11,7 @@ import type { CreatePmccPositionPayload, CreatePmccPositionResult, LegRecord } f
 import type { IvrOnDemand } from './ivr-on-demand'
 import { money4 } from '../../shared/decimal-text'
 import { insertLegRow } from './leg-rows'
-import { readPmccListItem } from './list-positions'
+import { readPmccListItem, type ListIvrRead } from './list-positions'
 import { appendPmccSnapshot } from './pmcc-ledger'
 import { insertPosition } from './position-rows'
 
@@ -83,7 +83,7 @@ export function insertPmccLeg<R extends PmccLegRole>(
 export function createPmccPosition(
   db: Database.Database,
   payload: CreatePmccPositionPayload,
-  { today }: ServiceToday,
+  { today, ...read }: ServiceToday & ListIvrRead,
   ivrOnDemand?: IvrOnDemand
 ): CreatePmccPositionResult {
   const { ticker } = payload
@@ -148,8 +148,9 @@ export function createPmccPosition(
   })()
   logger.debug({ positionId }, 'create_pmcc_position_tx_committed')
 
-  // The list row is built by the list's own code, so the renderer can insert it as-is.
-  const listItem = readPmccListItem(db, positionId, { today })
+  // The list row is built by the list's own code, with the same IV-rank read (US-112), so the
+  // renderer can insert it as-is.
+  const listItem = readPmccListItem(db, positionId, read)
 
   logger.info(
     { positionId, ticker, phase, initialNetDebit: openingDebit.initialNetDebit },

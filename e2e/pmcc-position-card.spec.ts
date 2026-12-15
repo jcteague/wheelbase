@@ -595,7 +595,7 @@ describe('US-108: PMCC position card', () => {
     await waitForMark(leapsBlock(card), '$26.10')
     const bar = detailBar(card)
 
-    const closedName = 'Detail · breakeven · max if called · Δ · extrinsic'
+    const closedName = 'Detail · breakeven · max if called · Δ · extrinsic · IV'
     expect(await card.getByRole('button', { name: closedName }).count()).toBe(1)
     expect(await bar.getAttribute('aria-expanded')).toBe('false')
     expect(await tier2Cells(card).count()).toBe(0)

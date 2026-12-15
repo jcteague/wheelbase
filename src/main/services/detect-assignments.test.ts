@@ -4,7 +4,7 @@ import type { BrokerActivity, BrokerProvider } from '../integrations/broker-prov
 import { BrokerError } from '../integrations/broker-provider'
 import { buildOccSymbol } from '../core/option-symbol'
 import { logger } from '../logger'
-import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
+import { isoDate, makeTestDb, pmccClock, TEST_TODAY } from '../test-utils'
 import { createPmccPosition, createPosition } from './positions'
 import { detectAssignments } from './detect-assignments'
 
@@ -77,7 +77,7 @@ describe('detectAssignments', () => {
           long: { ...leg, strike: 80, expiration: isoDate(368), fillPrice: 25 },
           short: { ...leg, strike: 110, expiration: isoDate(32), fillPrice: 2 }
         },
-        { today: TEST_TODAY }
+        pmccClock()
       )
       const shortSymbol = buildOccSymbol({
         ticker: 'XYZ',

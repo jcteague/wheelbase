@@ -5,6 +5,7 @@ import {
   TEST_TODAY,
   makeTestDb,
   makeTradingCalendar,
+  pmccClock,
   seedRankedIv30Series,
   seedTradingCalendar
 } from '../test-utils'
@@ -431,19 +432,19 @@ function makePmccPayload(contracts = 1, fees = 0): CreatePmccPositionPayload {
 describe('getPosition — PMCC initial net debit (US-101)', () => {
   it('returns the initial net debit recomputed from both opening legs', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     expect(getPosition(db, position.id)!.initialNetDebit).toBe('2300.0000')
   })
 
   it('computes the debit from the leg fills, not the rounded basis (3 contracts, $0.01 fees → 6900.0200)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(3, 0.01), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(3, 0.01), pmccClock())
     expect(getPosition(db, position.id)!.initialNetDebit).toBe('6900.0200')
   })
 
   it('returns null when a PMCC opening leg is missing', () => {
     const db = makeTestDb()
-    const { position, shortLeg } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position, shortLeg } = createPmccPosition(db, makePmccPayload(), pmccClock())
     db.prepare('DELETE FROM legs WHERE id = ?').run(shortLeg.id)
     expect(getPosition(db, position.id)!.initialNetDebit).toBeNull()
   })
@@ -479,7 +480,7 @@ function getDetail(
 describe('getPosition — PMCC ledger (US-103)', () => {
   it('returns the entry ledger right after createPmccPosition', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
 
     expect(getDetail(db, position.id).pmccLedger).toEqual({
       basisPerShare: '23.0000',
@@ -495,7 +496,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns the running ledger after an expiration, a new short, a short roll and a LEAPS roll', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -513,7 +514,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('keeps initialNetDebit at the entry debit after a later short opens', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
     recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')
@@ -544,7 +545,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns pmccLedger null for a PMCC whose legs were deleted', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     db.prepare('DELETE FROM legs WHERE position_id = ?').run(position.id)
 
     expect(getDetail(db, position.id).pmccLedger).toBeNull()
@@ -552,7 +553,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 
   it('returns the SHORT_CALL_EXPIRED leg with action EXPIRE in legs (no role filtering)', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
 
@@ -573,7 +574,7 @@ describe('getPosition — PMCC ledger (US-103)', () => {
 describe('getPosition — PMCC open legs (US-104)', () => {
   it('returns the LEAPS_OPEN and SHORT_CALL_OPEN right after createPmccPosition', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
 
     const openLegs = getDetail(db, position.id).pmccOpenLegs
 
@@ -583,7 +584,7 @@ describe('getPosition — PMCC open legs (US-104)', () => {
 
   it("returns the short roll's ROLL_TO as the open short after a short roll", () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePmccPayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePmccPayload(), pmccClock())
     const F = pmccFixtures(position.id, isoDate)
     recordPmccLegEvent(db, position.id, F.SHORT_ROLL, 'PMCC_SHORT_ROLL')
 

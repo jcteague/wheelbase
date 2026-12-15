@@ -7,7 +7,7 @@ import { format, parseISO } from 'date-fns'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 import type { RollPmccLeapsPayload } from '../schemas'
-import { isoDate, makeTestDb, TEST_TODAY } from '../test-utils'
+import { isoDate, makeTestDb, pmccClock, TEST_TODAY } from '../test-utils'
 import { getPosition } from './get-position'
 import { createPmccPosition, createPosition } from './positions'
 import { rollPmccLeapsPosition } from './roll-pmcc-leaps-position'
@@ -20,7 +20,7 @@ import { pmccFixtures, pmccOpenPayload, recordPmccLegEvent } from './test-fixtur
 
 /** OPEN → EXPIRE_1 → SHORT_2 → SHORT_ROLL (→ EXPIRE_2 when `withShort` is false). */
 function seedBackground(db: Database.Database, { withShort = true } = {}): string {
-  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), { today: TEST_TODAY })
+  const { position } = createPmccPosition(db, pmccOpenPayload(isoDate), pmccClock())
   const F = pmccFixtures(position.id, isoDate)
   recordPmccLegEvent(db, position.id, F.EXPIRE_1, 'PMCC_SHORT_EXPIRED')
   recordPmccLegEvent(db, position.id, F.SHORT_2, 'PMCC_SHORT_OPEN')

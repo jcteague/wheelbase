@@ -20,6 +20,7 @@ import {
   pmccSnapshots,
   xyzQuote
 } from '../test-fixtures/wheel-cards'
+import { ivrReading } from '../test-fixtures/ivr-pairs'
 import {
   derivePmccCardDisplay,
   type ClosedPmccDisplay,
@@ -1158,5 +1159,92 @@ describe('derivePmccCardDisplay — a PMCC phase this card does not know', () =>
   it('cannot carry signals or tier 2 by type', () => {
     expectTypeOf<NeutralPmccDisplay>().not.toHaveProperty('signals')
     expectTypeOf<NeutralPmccDisplay>().not.toHaveProperty('tier2')
+  })
+})
+
+// [US-112] The card reads the underlying's IV rank twice — for the short call and for the
+// LEAPS — from the ⚑ and ◆ its own signals already raised.
+describe('derivePmccCardDisplay — IV context (US-112)', () => {
+  const RICH = ivrReading('62')
+  const THIN = ivrReading('22')
+
+  it('reads 62 as RICH for the open short call and PRICEY TO ROLL for the LEAPS', () => {
+    const display = openDisplay({ ...XYZ_BACKGROUND, ivr: RICH }, BG_SNAPSHOTS)
+    expect(display.ivrContext).toEqual({
+      short: {
+        kind: 'read',
+        zone: 'rich',
+        status: 'RICH',
+        tone: 'green',
+        text: 'premium is rich — a roll up-and-out collects more than usual'
+      },
+      leaps: {
+        kind: 'read',
+        zone: 'rich',
+        status: 'PRICEY TO ROLL',
+        tone: 'gold',
+        text: 'IV inflates the LEAPS mark and any roll — some of this P&L is vega'
+      }
+    })
+  })
+
+  it('qualifies a rich reading as event-driven when the card raises ⚑', () => {
+    const item = withLegs({ ...XYZ_BACKGROUND, nextEarnings: '2026-11-18', ivr: RICH }, [
+      { ...XYZ_LEAPS_LEG, dte: 305 },
+      { ...XYZ_SHORT_LEG, dte: 4 }
+    ])
+    const display = openDisplay(item, BG_SNAPSHOTS, '104.20', { ...OPEN, today: '2026-11-16' })
+
+    expect(display.signals.awareness.map((tag) => tag.glyph)).toEqual(['⚑'])
+    expect(display.ivrContext.short).toMatchObject({
+      status: 'RICH · EVENT-DRIVEN',
+      tone: 'gold',
+      text: "IV re-prices after the 2026-11-18 print — don't anchor on it"
+    })
+    expect(display.ivrContext.leaps.status).toBe('PRICEY TO ROLL')
+  })
+
+  it('reads plain RICH when the print falls after the short call expires (no ⚑)', () => {
+    const item = withLegs({ ...XYZ_BACKGROUND, nextEarnings: '2026-11-21', ivr: RICH }, [
+      { ...XYZ_LEAPS_LEG, dte: 305 },
+      { ...XYZ_SHORT_LEG, dte: 4 }
+    ])
+    const display = openDisplay(item, BG_SNAPSHOTS, '104.20', { ...OPEN, today: '2026-11-16' })
+
+    expect(display.signals.awareness).toEqual([])
+    expect(display.ivrContext.short).toMatchObject({ status: 'RICH', tone: 'green' })
+  })
+
+  it('reads thin IV inside the ◆ roll window as ROLL NOW', () => {
+    const item = withLegs({ ...XYZ_BACKGROUND, ivr: THIN }, [{ ...XYZ_LEAPS_LEG, dte: 59 }])
+    const display = openDisplay(item, { 'xyz-leaps': XYZ_LEAPS_SNAPSHOT })
+
+    expect(display.signals.actions.map((a) => a.statusWord)).toContain('ROLL WINDOW')
+    expect(display.ivrContext.leaps).toMatchObject({ status: 'ROLL NOW', tone: 'green' })
+  })
+
+  it('reads thin IV one day outside the roll window as CHEAP TO ROLL', () => {
+    const item = withLegs({ ...XYZ_BACKGROUND, ivr: THIN }, [{ ...XYZ_LEAPS_LEG, dte: 61 }])
+    const display = openDisplay(item, { 'xyz-leaps': XYZ_LEAPS_SNAPSHOT })
+
+    expect(display.signals.actions.map((a) => a.statusWord)).not.toContain('ROLL WINDOW')
+    expect(display.ivrContext.leaps).toMatchObject({ status: 'CHEAP TO ROLL', tone: 'green' })
+  })
+
+  it('speaks to the next sale when only the LEAPS is open', () => {
+    const display = openDisplay(
+      { ...XYZ_LEAPS_ONLY, ivr: RICH },
+      { 'xyz-leaps': XYZ_LEAPS_SNAPSHOT }
+    )
+    expect(display.ivrContext.short.text).toBe('premium is rich — sell the next short call into it')
+  })
+
+  it('carries no IV context on a closed card', () => {
+    const display = derivePmccCardDisplay({ ...XYZ_BACKGROUND, ivr: RICH }, undefined, undefined, {
+      closed: true,
+      today: TODAY
+    })
+    expect(display.kind).toBe('closed')
+    expect('ivrContext' in display).toBe(false)
   })
 })

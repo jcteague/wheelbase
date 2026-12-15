@@ -10,6 +10,8 @@ import { CardFooterCell } from './CardFooterCell'
 import { CardHeader } from './CardHeader'
 import { CardShell } from './CardShell'
 import { DetailBar } from './DetailBar'
+import { IvrContextRow } from './IvrContextRow'
+import { IvrFaceCell } from './IvrFaceCell'
 import { PmccDashedLegBlock, PmccOpenLegBlock } from './PmccLegBlock'
 import { PnlFigure } from './PnlFigure'
 import { PriceBlock } from './PriceBlock'
@@ -69,6 +71,7 @@ export function PmccCard({
         href={href}
         ticker={item.ticker}
         onLinkClick={stopPropagation}
+        context={<IvrFaceCell ivr={item.ivr} reading={open?.ivrContext.short ?? null} />}
         price={
           <PriceBlock
             price={display.price}
@@ -126,7 +129,12 @@ export function PmccCard({
       {open && (
         <>
           <DetailBar open={tier2Open} onToggle={() => setTier2Requested((wasOpen) => !wasOpen)} />
-          {tier2Open && <Tier2Panel cells={open.tier2} />}
+          {tier2Open && (
+            <>
+              <Tier2Panel cells={open.tier2} />
+              <IvrContextRow context={open.ivrContext} />
+            </>
+          )}
         </>
       )}
     </CardShell>
