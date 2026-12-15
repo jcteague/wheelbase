@@ -30,7 +30,9 @@ export function toWheelListItem(
     instrumentType: isOptionInstrument(leg.instrumentType) ? leg.instrumentType : null,
     contracts: leg.contracts,
     entryPremiumPerContract: leg.premiumPerContract,
-    nextEarnings: null
+    nextEarnings: null,
+    // [US-112] The wheel card renders no IV rank, and the next list fetch carries the real pair.
+    ivr: { ivRank: null, ivRankAbsence: { reason: 'not_collected' } }
   }
 }
 

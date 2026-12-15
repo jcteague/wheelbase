@@ -5,9 +5,9 @@
 import { useState } from 'react'
 import type { UseCallChainResult } from '../hooks/useCallChain'
 import {
+  chainNoticeFor,
   chainNoticeMessage,
   defaultExpiration,
-  deriveChainNotice,
   expirationChipLabel,
   groupChainByExpiration,
   ladderCells,
@@ -46,14 +46,7 @@ export function ExpirationStrikePicker({
     ? chosen
     : defaultExpiration(groups, selectedContractId)
   const ladder = groups.find((g) => g.expiration === expiration)
-  const notice = chainNoticeMessage(
-    deriveChainNotice({
-      status: chain.status,
-      contracts: chain.contracts,
-      selected: chain.contracts.find((q) => q.contractId === selectedContractId),
-      now: new Date()
-    })
-  )
+  const notice = chainNoticeMessage(chainNoticeFor(chain, selectedContractId, new Date()))
 
   return (
     <div className="flex flex-col gap-3">

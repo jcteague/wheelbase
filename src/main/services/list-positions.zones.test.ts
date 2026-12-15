@@ -2,7 +2,7 @@
 // injected `now`, so the dashboard card reads the same at any hour on any computer.
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { makeTestDb, TEST_TODAY } from '../test-utils'
+import { listRead, makeTestDb, TEST_TODAY } from '../test-utils'
 import { appendPmccSnapshot } from './pmcc-ledger'
 import { insertPosition } from './position-rows'
 import { createPosition, listPositions } from './positions'
@@ -79,7 +79,7 @@ describe(`listPositions DTE under TZ=${process.env.TZ}`, () => {
       { today: TEST_TODAY }
     )
 
-    const [item] = listPositions(db, { now })
+    const [item] = listPositions(db, listRead(now))
 
     expect(item.dte).toBe(dte)
   })
@@ -91,7 +91,7 @@ describe(`listPositions DTE under TZ=${process.env.TZ}`, () => {
     const db = makeTestDb()
     seedPmcc(db)
 
-    const [item] = listPositions(db, { now })
+    const [item] = listPositions(db, listRead(now))
 
     expect(item.pmcc?.legs.map((leg) => [leg.side, leg.dte])).toEqual([
       ['LONG', leapsDte],

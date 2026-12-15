@@ -3,6 +3,8 @@
 // [US-129] In three steps — `1 · LEAPS`, `2 · Short call`, `3 · Fills` — inside the one form:
 // the step only decides what renders. Fields on other steps unmount but keep their values, and
 // the resolver still judges the whole entry on Record PMCC.
+// [US-113] Fills shows the read-only IV term structure of the two picked contracts, between the
+// fees line and the cash flows; it never touches validation or the payload.
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import {
@@ -26,7 +28,8 @@ import { marketToday } from '../lib/app-clock'
 import { applyIpcFieldErrors } from '../lib/ipc-field-errors'
 import { parseInputDecimal, parsePositiveInputDecimal } from '../lib/decimal-input'
 import { fmtMoneyGrouped } from '../lib/format'
-import { LEAPS_PRESET, SHORT_PRESET } from '../lib/pmcc-entry'
+import { termLegOf, termQuoteState, type TermQuoteState } from '../lib/iv-term-structure'
+import { chainNoticeFor, LEAPS_PRESET, SHORT_PRESET } from '../lib/pmcc-entry'
 import {
   legIsSet,
   pickLabel,
@@ -46,6 +49,7 @@ import {
   type PmccEntryFormValues
 } from '../schemas/pmcc-entry'
 import { FillDetails } from './FillDetails'
+import { IvTermStructureBlock } from './pmcc/IvTermStructureBlock'
 import type { PmccRecorded, SharedFieldsHandle } from './new-position-shared'
 import { PmccCashFlows } from './PmccCashFlows'
 import { PmccLegFill, PmccLegPick } from './PmccLegSection'
@@ -257,6 +261,16 @@ export function PmccEntryForm({
     if (stale.length > 0) void trigger(stale)
   }, [longStrike, longExpiration, shortStrike, shortExpiration, getFieldState, trigger])
 
+  // [US-113] The pickers' own notice rule on the picker's wall clock, so the IV block withholds
+  // its read exactly when a picker would show its notice.
+  const fillsQuoteState = (): TermQuoteState => {
+    const now = new Date()
+    return termQuoteState([
+      chainNoticeFor(longChain.chain, longContractId, now),
+      chainNoticeFor(shortChain.chain, shortContractId, now)
+    ])
+  }
+
   const reachable = reachableSteps(legs)
   const picks = { leaps: pickLabel(legs.long), short: pickLabel(legs.short) }
   const errorPaths = ERROR_PATHS.filter((path) => get(errors, path))
@@ -386,6 +400,11 @@ export function PmccEntryForm({
                 inlineDetails={false}
               />
               <FillDetails today={today} />
+              <IvTermStructureBlock
+                short={termLegOf(shortContractId, shortChain.quote)}
+                leaps={termLegOf(longContractId, longChain.quote)}
+                quoteState={fillsQuoteState()}
+              />
               {pairError ? <ErrorAlert message={pairError} /> : null}
               <PmccCashFlows debit={debit} />
               <details className="font-wb-mono text-xs text-wb-text-secondary">

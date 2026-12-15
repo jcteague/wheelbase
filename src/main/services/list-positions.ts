@@ -5,7 +5,6 @@ import Database from 'better-sqlite3'
 import { money4 } from '../../shared/decimal-text'
 import { computeDte } from '../core/dte'
 import { etDateOf } from '../core/trading-calendar'
-import type { ServiceToday } from '../dates'
 import { sortPositionsByDte } from '../core/position-order'
 import { isOptionInstrument } from '../core/types'
 import type { InstrumentType, StrategyPhase, WheelStatus } from '../core/types'
@@ -21,7 +20,15 @@ import type {
 import { activeLegSubquery } from './active-leg-sql'
 import { latestSnapshotSubquery } from './snapshot-order-sql'
 import { readStoredNextEarnings } from './earnings-dates'
+import { lookupOf, type IvRankPair } from './iv-rank-lookup'
 import { readPmccSummaries } from './list-positions-pmcc'
+import { readStoredIvRanks, type StoredIvRankRead } from './stored-iv-ranks'
+
+/** [US-112] The clock and run state the list's IV-rank join reads. */
+export type ListIvrRead = StoredIvRankRead
+
+/** What the list joins onto every row by its underlying. */
+type TickerContext = { nextEarnings: string | null; ivr: IvRankPair }
 
 // ---------------------------------------------------------------------------
 // Internal DB row type
@@ -72,7 +79,10 @@ const LIST_QUERY = `
   )
 `
 
-function toListItemBase(row: PositionRow, nextEarnings: string | null): PositionListItemBase {
+function toListItemBase(
+  row: PositionRow,
+  { nextEarnings, ivr }: TickerContext
+): PositionListItemBase {
   return {
     id: row.id,
     ticker: row.ticker,
@@ -80,17 +90,14 @@ function toListItemBase(row: PositionRow, nextEarnings: string | null): Position
     premiumCollected: money4(row.total_premium_collected ?? '0'),
     effectiveCostBasis: money4(row.basis_per_share ?? '0'),
     profitTargetPercent: row.profit_target_percent,
-    nextEarnings
+    nextEarnings,
+    ivr
   }
 }
 
-function toWheelItem(
-  row: WheelPositionRow,
-  nextEarnings: string | null,
-  today: string
-): WheelListItem {
+function toWheelItem(row: WheelPositionRow, context: TickerContext, today: string): WheelListItem {
   return {
-    ...toListItemBase(row, nextEarnings),
+    ...toListItemBase(row, context),
     strategyType: 'WHEEL',
     phase: row.phase,
     pmcc: null,
@@ -106,10 +113,10 @@ function toWheelItem(
 function toPmccItem(
   row: PmccPositionRow,
   summary: PmccListSummary,
-  nextEarnings: string | null
+  context: TickerContext
 ): PmccListItem {
   return {
-    ...toListItemBase(row, nextEarnings),
+    ...toListItemBase(row, context),
     strategyType: 'PMCC',
     phase: toPmccListPhase(row.phase),
     pmcc: summary,
@@ -126,45 +133,54 @@ function toPmccItem(
 // listPositions
 // ---------------------------------------------------------------------------
 
-/** The list rows for `rows`, unordered, with DTE counted from the market day `today`; a PMCC
- *  whose summary is incomplete is omitted. */
+/** The list rows for `rows`, unordered, with DTE counted from the Eastern day of `read.now`;
+ *  a PMCC whose summary is incomplete is omitted. */
 function toListItems(
   db: Database.Database,
   rows: PositionRow[],
-  today: string
+  read: ListIvrRead
 ): PositionListItem[] {
+  const today = etDateOf(read.now)
+  const tickers = rows.map((row) => row.ticker)
   const pmccSummaries = readPmccSummaries(
     db,
     rows.filter((row): row is PmccPositionRow => row.strategy_type === 'PMCC'),
     today
   )
-  const earnings = readStoredNextEarnings(
-    db,
-    rows.map((row) => row.ticker),
-    today
-  )
+  const earnings = readStoredNextEarnings(db, tickers, today)
   logger.debug({ count: earnings.size }, 'list_positions_earnings_joined')
+  const ivRanks = readStoredIvRanks(db, tickers, read)
+  logger.debug(
+    {
+      tickers: ivRanks.size,
+      withReading: [...ivRanks.values()].filter((pair) => pair.ivRank !== null).length
+    },
+    'list_positions_ivr_joined'
+  )
 
   return rows.flatMap((row): PositionListItem[] => {
-    const nextEarnings = earnings.get(row.ticker) ?? null
-    if (row.strategy_type !== 'PMCC') return [toWheelItem(row, nextEarnings, today)]
+    const context: TickerContext = {
+      nextEarnings: earnings.get(row.ticker) ?? null,
+      ivr: lookupOf(ivRanks, row.ticker)
+    }
+    if (row.strategy_type !== 'PMCC') return [toWheelItem(row, context, today)]
     const summary = pmccSummaries.get(row.id)
-    if (summary) return [toPmccItem(row, summary, nextEarnings)]
+    if (summary) return [toPmccItem(row, summary, context)]
     logger.warn({ positionId: row.id }, 'pmcc_list_summary_incomplete')
     return []
   })
 }
 
-/** Every position as a list row; DTE counts from the Eastern day of `now` (the injected clock). */
-export function listPositions(db: Database.Database, { now }: { now: Date }): PositionListItem[] {
-  const today = etDateOf(now)
-  logger.debug({ today }, 'list_positions_query_start')
+/** Every position as a list row; DTE counts from the Eastern day of `read.now` (the injected
+ *  clock), and every row carries its underlying's IV rank as of that instant (US-112). */
+export function listPositions(db: Database.Database, read: ListIvrRead): PositionListItem[] {
+  logger.debug({ today: etDateOf(read.now) }, 'list_positions_query_start')
 
   const rows = db.prepare<[], PositionRow>(LIST_QUERY).all()
 
   logger.debug({ count: rows.length }, 'list_positions_query_complete')
 
-  const ordered = sortPositionsByDte(toListItems(db, rows, today))
+  const ordered = sortPositionsByDte(toListItems(db, rows, read))
 
   logger.info({ count: ordered.length }, 'positions_listed')
   return ordered
@@ -174,10 +190,10 @@ export function listPositions(db: Database.Database, { now }: { now: Date }): Po
 export function readPmccListItem(
   db: Database.Database,
   positionId: string,
-  { today }: ServiceToday
+  read: ListIvrRead
 ): PmccListItem | null {
   const rows = db.prepare<[string], PositionRow>(`${LIST_QUERY} WHERE p.id = ?`).all(positionId)
-  const [item = null] = toListItems(db, rows, today)
+  const [item = null] = toListItems(db, rows, read)
   const pmcc = item?.strategyType === 'PMCC' ? item : null
   logger.debug({ positionId, found: pmcc !== null }, 'pmcc_list_item_read')
   return pmcc

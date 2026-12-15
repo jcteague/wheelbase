@@ -5,6 +5,7 @@ import { usePositions } from '../hooks/usePositions'
 import { useMarketStatus } from '../hooks/useMarketStatus'
 import { useSettingsStatus } from '../hooks/useSettings'
 import { CalendarPage } from './CalendarPage'
+import { NO_IVR } from '../test-fixtures/ivr-pairs'
 
 vi.mock('../hooks/usePositions')
 vi.mock('../hooks/useMarketStatus')
@@ -37,6 +38,7 @@ function makePosition(overrides: Partial<WheelListItem> = {}): WheelListItem {
     effectiveCostBasis: '177.90',
     profitTargetPercent: null,
     nextEarnings: null,
+    ivr: NO_IVR,
     ...overrides
   }
 }

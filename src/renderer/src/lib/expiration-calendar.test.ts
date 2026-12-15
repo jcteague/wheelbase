@@ -2,6 +2,7 @@ import { parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import type { WheelListItem } from '../api/positions'
 import { XYZ_BACKGROUND } from '../test-fixtures/wheel-cards'
+import { NO_IVR } from '../test-fixtures/ivr-pairs'
 import {
   AGENDA_HORIZON_DAYS,
   BUSY_WEEK_THRESHOLD,
@@ -32,6 +33,7 @@ function makePosition(overrides: Partial<WheelListItem> = {}): WheelListItem {
     effectiveCostBasis: '177.50',
     profitTargetPercent: null,
     nextEarnings: null,
+    ivr: NO_IVR,
     ...overrides
   }
 }

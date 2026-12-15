@@ -568,7 +568,7 @@ A test seam, not a production contract: bound to `_test:pmcc-record-leg-event`, 
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-114 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-114,us-112 -->
 
 ## Result interfaces
 
@@ -636,6 +636,8 @@ interface PositionListItem {
 - **`LegRecord.fees: string`** — total fees for the leg in dollars, 4 dp (`legs.fees`, migration 017). Wheel services never write fees, so every wheel leg literal carries `fees: '0.0000'`; PMCC legs carry the entered fees. See the [per-leg fees ADR](../architecture/02-adrs/per-leg-fees-on-legs-table.md).
 - **`PositionListItem` is now a discriminated union** `WheelListItem | PmccListItem` on `strategyType`. `PositionListItemBase` (exported) holds the shared fields — `id`, `ticker`, `phase`, `status`, `premiumCollected`, `effectiveCostBasis`, `profitTargetPercent`. `WheelListItem` adds `strategyType: 'WHEEL'`, `pmcc: null` and the nullable active-leg fields (`strike`, `expiration`, `dte`, `instrumentType`, `contracts`, `entryPremiumPerContract`). `PmccListItem` adds `strategyType: 'PMCC'`, `pmcc: PmccListSummary` and types those six fields as literal `null`. `PmccLegSummary` is `{ strike, expiration, dte, contracts }`; `PmccListSummary` was introduced with an `initialNetDebit` field, which us-103 replaced with the running basis (see below). Contract detail is on [`positions:list`](./ipc-handlers.md#positionslist); see the [list-item union ADR](../architecture/02-adrs/pmcc-list-item-discriminated-union.md).
 - **`CostBasisSnapshotRecord.triggerEvent`** gains `'PMCC_OPEN'` (see [`TriggerEvent`](#triggerevent--pmcctriggerevent)).
+
+**us-112 change — IV rank on the list item.** `PositionListItemBase` gains `ivr: IvRankPair` (the existing discriminated pair from `src/main/services/iv-rank-lookup.ts`: exactly one of `ivRank` or `ivRankAbsence`), the same field `GetPositionResult` carries. It is on every item, wheel and PMCC; preload and the renderer adapter import the type, so no hand mirror changed. Display-only. Contract detail on [`positions:list`](./ipc-handlers.md#positionslist). Driven by [us-112 — IVR on the PMCC position card](../features/us-112-pmcc-card-ivr.md).
 
 **us-103 changes — the PMCC ledger.** Derived money lives in the main process; the renderer only formats. `PmccLedgerResult` is the pure engine's return type (`calculatePmccLedger` in `src/main/core/costbasis.ts`) — per-share and total basis, LEAPS cost, short-call credits, effective share cost, and premium recovered, as 4-dp strings (the last two nullable). See [cost basis](../domain/cost-basis.md) for the formula.
 
@@ -992,6 +994,7 @@ Returned inside `{ ok: true, ... }` by `positions:create-pmcc`. Every record is 
 - `shortLeg`: `LegRecord & { legRole: 'SHORT_CALL_OPEN'; action: 'SELL'; instrumentType: 'CALL'; fillPrice: string }`
 - `costBasisSnapshot`: `CostBasisSnapshotRecord & { triggerEvent: 'PMCC_OPEN'; finalPnl: null }`
 - `openingDebit`: `PmccOpeningDebitResult` from `calculatePmccOpeningDebit` in `src/main/core/costbasis.ts` — `leapsCost`, `shortCredit`, `fees`, `initialNetDebit`, `netDebitBeforeFees`, `basisPerShare`, `strikeWidthPerShare`, `debitToWidthPercent` (4-dp strings; the ratio is `null` when the strike width is ≤ 0).
+- `listItem`: `PmccListItem | null` — the created position's list row, inserted into the cached list without a refetch. **(us-112)** It carries the same `ivr: IvRankPair` a `positions:list` refetch returns.
 
 The preload mirrors it as `IpcCreatePmccPositionResult` (and the payload as `IpcCreatePmccPositionPayload`) in `src/preload/index.d.ts` with the same narrowing. Driven by [us-101 — Open a PMCC position](../features/us-101-open-pmcc-position.md).
 
@@ -1055,7 +1058,7 @@ interface IpcStreamErrorEvent {
 
 <!-- /generated -->
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-127,us-114,us-128 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-9,us-10,us-11,us-12,us-13,us-14,us-15,us-32,us-33,us-35,us-37,us-44,us-57-58,us-121,us-101,us-103,us-104,us-105,us-115,us-119,us-120,us-111,us-127,us-114,us-128,us-112 -->
 
 ## Driven by
 
@@ -1090,6 +1093,7 @@ interface IpcStreamErrorEvent {
 - [us-127 — Covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md) — `RollCcPayloadSchema.fillDate` tightened to `IsoDateSchema`; renderer `rollCcSchema(ctx)`, `RollCcSchemaContext`, `RollCcFormValues`, `rollCcFillDateIssue`
 - [us-114 — IV rank context in the PMCC Roll Short Call sheet](../features/us-114-pmcc-roll-ivr-context.md) — `PositionDetailResult.ivr` (`IvRankPair`) and `PositionDetailResult.nextEarnings`
 - [us-128 — One clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md) — no schema change; services take the Eastern `today` from their handler (`ServiceToday`), and `registerParsedPositionHandler` no longer takes `db`
+- [us-112 — IVR on the PMCC position card](../features/us-112-pmcc-card-ivr.md) — `PositionListItemBase.ivr: IvRankPair`; `CreatePmccPositionResult.listItem` carries it
 <!-- /generated -->
 
 <!-- generated:from us-35 -->

@@ -85,7 +85,7 @@ export function registerPositionsHandlers(
     )
   }
 
-  ipcMain.handle('positions:list', () => listPositions(db, { now: getCurrentDate() }))
+  ipcMain.handle('positions:list', () => listPositions(db, { now: getCurrentDate(), runState }))
 
   ipcMain.handle('positions:create', (_, payload: CreatePositionPayload) =>
     handleIpcCall('positions_create_unhandled_error', () =>
@@ -94,14 +94,16 @@ export function registerPositionsHandlers(
   )
 
   ipcMain.handle('positions:create-pmcc', (_, payload: unknown) =>
-    handleIpcCall('positions_create_pmcc_unhandled_error', () =>
-      createPmccPosition(
+    handleIpcCall('positions_create_pmcc_unhandled_error', () => {
+      // One clock read, so the entry day and the created row's IVR instant agree (US-112).
+      const now = getCurrentDate()
+      return createPmccPosition(
         db,
         CreatePmccPositionPayloadSchema.parse(payload),
-        { today: easternToday() },
+        { today: etDateOf(now), now, runState },
         ivrOnDemand
       )
-    )
+    })
   )
 
   ipcMain.handle('positions:get', (_, payload: unknown) =>

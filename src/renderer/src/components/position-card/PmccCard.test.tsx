@@ -23,6 +23,7 @@ import {
   pmccSnapshots,
   xyzQuote
 } from '../../test-fixtures/wheel-cards'
+import { ivrReading } from '../../test-fixtures/ivr-pairs'
 import { PmccCard, type PmccCardProps } from './PmccCard'
 
 type SnapshotsByLegId = Record<string, OptionSnapshot>
@@ -814,5 +815,57 @@ describe('PmccCard — closed by selling the LEAPS', () => {
 
     expect(footerCell('Cost basis')).toHaveTextContent('$2,120.00')
     expect(screen.queryByText('Cost basis at close')).not.toBeInTheDocument()
+  })
+})
+
+// [US-112] The underlying's IV rank on the face, and its two readings in tier 2.
+describe('PmccCard — IV rank (US-112)', () => {
+  const RICH_ITEM: PmccListItem = { ...XYZ_BACKGROUND, ivr: ivrReading('62') }
+  const DETAIL_BAR_NAME = 'Detail · breakeven · max if called · Δ · extrinsic · IV'
+
+  function face(): HTMLElement {
+    return screen.getByRole('group', { name: 'IV rank' })
+  }
+
+  it('puts the IVR cell in the header after the tags, immediately before the price block', () => {
+    renderCard(RICH_ITEM)
+
+    const header = screen.getByRole('link', { name: 'XYZ' }).parentElement
+    expect(header).toContainElement(face())
+    expect(face().nextElementSibling).toBe(price())
+    expect(face()).toHaveAttribute('data-zone', 'rich')
+    expect(within(face()).getByText('rich')).toHaveClass('text-wb-green')
+  })
+
+  it('names the IV row on the Detail bar and opens it after the seven tier-2 cells', async () => {
+    renderCard(RICH_ITEM)
+
+    const bar = screen.getByRole('button', { name: DETAIL_BAR_NAME })
+    await userEvent.click(bar)
+
+    expect(tier2Cells()).toHaveLength(7)
+    const detail = screen.getByRole('list', { name: 'Position detail' })
+    const ivRow = screen.getByRole('list', { name: 'IV context' })
+    expect(detail.nextElementSibling).toBe(ivRow)
+    expect(
+      within(ivRow)
+        .getAllByRole('listitem')
+        .map((c) => c.dataset.status)
+    ).toEqual(['RICH', 'PRICEY TO ROLL'])
+  })
+
+  it('shows no IV row until tier 2 is open', () => {
+    renderCard(RICH_ITEM)
+
+    expect(face()).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'IV context' })).not.toBeInTheDocument()
+  })
+
+  it('reads a dash on a closed card, which has no Detail bar', () => {
+    renderCard({ ...RICH_ITEM, status: 'CLOSED' })
+
+    expect(face()).toHaveTextContent(/^IVR—$/)
+    expect(within(face()).queryByTestId('ivr-cell')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: DETAIL_BAR })).not.toBeInTheDocument()
   })
 })

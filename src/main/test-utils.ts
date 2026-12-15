@@ -7,6 +7,9 @@ import { etInstantAt, type TradingCalendar } from './core/trading-calendar'
 import { IV30_ENGINE_VERSION } from './core/iv30'
 import { RANK_WINDOW_SESSIONS } from './core/iv-metrics'
 import { addWatchlistEntry } from './services/watchlist'
+import { createIvRunState } from './services/iv-run-state'
+import type { ListIvrRead } from './services/list-positions'
+import type { ServiceToday } from './dates'
 
 export const MIGRATIONS_DIR = path.join(process.cwd(), 'migrations')
 
@@ -22,6 +25,18 @@ export const TEST_TODAY = '2027-07-14'
 
 /** Noon Eastern on TEST_TODAY: the instant for services that take `now`. */
 export const TEST_NOW = new Date('2027-07-14T16:00:00.000Z')
+
+/** [US-112] The list's IV-rank read context at `now`, with a fresh (empty) run state. */
+export function listRead(now: Date = TEST_NOW): ListIvrRead {
+  return { now, runState: createIvRunState() }
+}
+
+/** [US-112] createPmccPosition's clock for the market day `today`: the day itself, plus the
+ *  list's read context at 16:00 UTC on it (late morning Eastern in either offset), so the
+ *  created row's DTE counts from `today`. Plain construction, safe at module level. */
+export function pmccClock(today: string = TEST_TODAY): ServiceToday & ListIvrRead {
+  return { today, ...listRead(new Date(`${today}T16:00:00.000Z`)) }
+}
 
 /** A day `offsetDays` from `day` (YYYY-MM-DD), as YYYY-MM-DD. */
 export function isoDateFrom(day: string, offsetDays: number): string {

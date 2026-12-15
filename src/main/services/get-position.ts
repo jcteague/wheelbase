@@ -21,11 +21,11 @@ import { pmccEntryDebit } from './pmcc-opening-legs'
 import { lastShortRetiredOn, pmccLedgerFromLegs, pmccOpenLegs } from './pmcc-ledger'
 import { pmccTimelineFromLegs } from './pmcc-timeline'
 import type { PmccTimeline } from '../core/pmcc-timeline'
-import { readStoredLastEarnings, readStoredNextEarnings } from './earnings-dates'
-import { lookupOf, readIvRankLookup } from './iv-rank-lookup'
+import { readStoredNextEarnings } from './earnings-dates'
+import { lookupOf } from './iv-rank-lookup'
 import type { IvRunState } from './iv-run-state'
 import { etDateOf } from '../core/trading-calendar'
-import { readTradingCalendar } from './trading-calendar-store'
+import { readStoredIvRanks } from './stored-iv-ranks'
 import { ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 
@@ -295,15 +295,7 @@ function readIvContext(
   { positionId, ticker }: { positionId: string; ticker: string },
   { now, runState }: Omit<PositionDetailOptions, 'valuationDate'>
 ): IvContext {
-  const ivr = lookupOf(
-    readIvRankLookup(db, [ticker], {
-      now,
-      calendar: readTradingCalendar(db, now),
-      lastEarnings: readStoredLastEarnings(db, [ticker], now),
-      runState
-    }),
-    ticker
-  )
+  const ivr = lookupOf(readStoredIvRanks(db, [ticker], { now, runState }), ticker)
   logger.debug(
     {
       positionId,

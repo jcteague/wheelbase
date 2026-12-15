@@ -50,7 +50,8 @@ describe('toWheelListItem', () => {
       instrumentType: 'PUT',
       contracts: 2,
       entryPremiumPerContract: '3.2500',
-      nextEarnings: null
+      nextEarnings: null,
+      ivr: { ivRank: null, ivRankAbsence: { reason: 'not_collected' } }
     })
   })
 

@@ -140,6 +140,17 @@ export function deriveChainNotice({
   return null
 }
 
+/** [US-113] A leg's one notice: `deriveChainNotice` with the leg's selected quote found in its
+ *  chain. The picker and the IV term-structure block both call this, so they cannot disagree. */
+export function chainNoticeFor(
+  chain: Pick<ChainNoticeInput, 'status' | 'contracts'>,
+  contractId: string | undefined,
+  now: Date
+): ChainNotice {
+  const selected = contractId ? chain.contracts.find((q) => q.contractId === contractId) : undefined
+  return deriveChainNotice({ status: chain.status, contracts: chain.contracts, selected, now })
+}
+
 const isoDay = (date: Date): string => format(date, 'yyyy-MM-dd')
 
 /** The preset's expiration window; with `bounds`, it ends no later than the day before the

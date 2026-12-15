@@ -4,7 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openPmcc, ValidationError } from '../core/lifecycle'
 import { logger } from '../logger'
 import type { CreatePmccPositionPayload } from '../schemas'
-import { isoDate, makeTestDb, TEST_TODAY, TEST_NOW } from '../test-utils'
+import {
+  isoDate,
+  listRead,
+  makeTestDb,
+  makeTradingCalendar,
+  pmccClock,
+  seedRankedIv30Series,
+  seedTradingCalendar,
+  TEST_NOW
+} from '../test-utils'
 import { createPmccPosition, getPosition, listPositions } from './positions'
 import { saveAlertDefaults } from './alert-defaults'
 import type { IvrOnDemand } from './ivr-on-demand'
@@ -69,7 +78,7 @@ afterEach(() => {
 describe('createPmccPosition', () => {
   it('returns the PMCC position, both legs, the opening snapshot and the opening debit', () => {
     const db = makeTestDb()
-    const result = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
+    const result = createPmccPosition(db, makePayload(), pmccClock())
 
     expect(result.position).toMatchObject({
       ticker: 'XYZ',
@@ -117,9 +126,7 @@ describe('createPmccPosition', () => {
 
   it('persists one position, two legs (LEAPS first) and one snapshot', () => {
     const db = makeTestDb()
-    const { position, longLeg, shortLeg } = createPmccPosition(db, makePayload(), {
-      today: TEST_TODAY
-    })
+    const { position, longLeg, shortLeg } = createPmccPosition(db, makePayload(), pmccClock())
 
     expect(countRows(db, 'positions')).toBe(1)
     expect(countRows(db, 'legs')).toBe(2)
@@ -173,9 +180,11 @@ describe('createPmccPosition', () => {
 
   it('carries per-leg fees into the legs, the snapshot and the opening debit', () => {
     const db = makeTestDb()
-    const result = createPmccPosition(db, makePayload({ long: { fees: 1 }, short: { fees: 1 } }), {
-      today: TEST_TODAY
-    })
+    const result = createPmccPosition(
+      db,
+      makePayload({ long: { fees: 1 }, short: { fees: 1 } }),
+      pmccClock()
+    )
 
     expect(result.longLeg.fees).toBe('1.0000')
     expect(result.shortLeg.fees).toBe('1.0000')
@@ -193,7 +202,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     let caught: unknown
     try {
-      createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY })
+      createPmccPosition(db, INVALID_PAYLOAD, pmccClock())
     } catch (err) {
       caught = err
     }
@@ -212,7 +221,7 @@ describe('createPmccPosition', () => {
       throw new Error('boom')
     })
 
-    expect(() => createPmccPosition(db, makePayload(), { today: TEST_TODAY })).toThrow('boom')
+    expect(() => createPmccPosition(db, makePayload(), pmccClock())).toThrow('boom')
 
     expect(infoSpy).not.toHaveBeenCalledWith(expect.anything(), 'pmcc_entry_rejected')
     expect(countRows(db, 'positions')).toBe(0)
@@ -224,7 +233,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     db.exec('DROP TABLE cost_basis_snapshots')
 
-    expect(() => createPmccPosition(db, makePayload(), { today: TEST_TODAY })).toThrow()
+    expect(() => createPmccPosition(db, makePayload(), pmccClock())).toThrow()
 
     expect(countRows(db, 'positions')).toBe(0)
     expect(countRows(db, 'legs')).toBe(0)
@@ -237,7 +246,7 @@ describe('createPmccPosition', () => {
       expect(countRows(db, 'positions')).toBe(1)
     })
 
-    createPmccPosition(db, makePayload(), { today: TEST_TODAY }, ivr)
+    createPmccPosition(db, makePayload(), pmccClock(), ivr)
 
     expect(ivr.collect).toHaveBeenCalledTimes(1)
     expect(ivr.collect).toHaveBeenCalledWith('XYZ')
@@ -247,15 +256,13 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const ivr = makeIvr()
 
-    expect(() => createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY }, ivr)).toThrow(
-      ValidationError
-    )
+    expect(() => createPmccPosition(db, INVALID_PAYLOAD, pmccClock(), ivr)).toThrow(ValidationError)
     expect(ivr.collect).not.toHaveBeenCalled()
   })
 
   it('reads back through getPosition with both legs, no active leg and the PMCC snapshot', () => {
     const db = makeTestDb()
-    const { position } = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePayload(), pmccClock())
 
     const detail = getPosition(db, position.id)
 
@@ -267,9 +274,9 @@ describe('createPmccPosition', () => {
 
   it('still lists through listPositions', () => {
     const db = makeTestDb()
-    createPmccPosition(db, makePayload(), { today: TEST_TODAY })
+    createPmccPosition(db, makePayload(), pmccClock())
 
-    const items = listPositions(db, { now: TEST_NOW })
+    const items = listPositions(db, listRead(TEST_NOW))
 
     expect(items).toHaveLength(1)
     expect(items[0].ticker).toBe('XYZ')
@@ -282,7 +289,7 @@ describe('createPmccPosition', () => {
       short: { expiration: '2026-12-01', fillDate: '2026-11-06' }
     }
 
-    const ENTRY_DAY = { today: '2026-11-06' }
+    const ENTRY_DAY = pmccClock('2026-11-06')
 
     it('resolves the saved management window (30) and the stored next earnings date', () => {
       const db = makeTestDb()
@@ -308,12 +315,34 @@ describe('createPmccPosition', () => {
       })
     })
 
+    it("carries the same IV rank listPositions joins for the new position's ticker (US-112)", () => {
+      const db = makeTestDb()
+      // 16:00 ET on 2026-11-06; XYZ's 62 reading closed the 2026-11-05 session.
+      const clock = { ...pmccClock('2026-11-06'), now: new Date('2026-11-06T21:00:00Z') }
+      seedTradingCalendar(db, '2025-05-01', '2027-12-31')
+      seedRankedIv30Series(
+        db,
+        'XYZ',
+        makeTradingCalendar('2025-05-01', '2027-12-31'),
+        '2026-11-05',
+        62
+      )
+
+      const { listItem } = createPmccPosition(db, makePayload(ENTRY), clock)
+
+      expect(listItem?.ivr).toEqual({
+        ivRank: expect.objectContaining({ value: '62', state: 'fresh', ageTradingDays: 1 }),
+        ivRankAbsence: null
+      })
+      expect(listItem?.ivr).toEqual(listPositions(db, clock)[0].ivr)
+    })
+
     it('is the row listPositions returns for the new position', () => {
       const db = makeTestDb()
 
       const { listItem } = createPmccPosition(db, makePayload(ENTRY), ENTRY_DAY)
 
-      expect(listPositions(db, { now: new Date('2026-11-06T17:00:00.000Z') })).toEqual([listItem])
+      expect(listPositions(db, listRead(new Date('2026-11-06T17:00:00.000Z')))).toEqual([listItem])
     })
   })
 
@@ -321,7 +350,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const infoSpy = vi.spyOn(logger, 'info')
 
-    const { position } = createPmccPosition(db, makePayload(), { today: TEST_TODAY })
+    const { position } = createPmccPosition(db, makePayload(), pmccClock())
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -338,9 +367,7 @@ describe('createPmccPosition', () => {
     const db = makeTestDb()
     const infoSpy = vi.spyOn(logger, 'info')
 
-    expect(() => createPmccPosition(db, INVALID_PAYLOAD, { today: TEST_TODAY })).toThrow(
-      ValidationError
-    )
+    expect(() => createPmccPosition(db, INVALID_PAYLOAD, pmccClock())).toThrow(ValidationError)
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.objectContaining({
