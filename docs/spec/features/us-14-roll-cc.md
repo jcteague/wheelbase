@@ -75,3 +75,7 @@ The renderer adapter `rollCc` maps a snake_case payload to camelCase IPC fields 
 <!-- /generated -->
 
 <!-- Hand-written notes below this line are preserved across regeneration. -->
+
+## Later changes
+
+- **2026-12-11 — [US-127](./us-127-cc-roll-fill-date-window.md):** a covered-call roll is refused when its fill date falls before the call it replaces was sold, after that call's expiration, or after today (`ccRollFillDateIssues`, built on `fillDateWindowIssues`); both ends of the window are allowed. `fillDate` is optional on the payload and a blank one means the Eastern today. The Roll CC sheet shows the refusal on the Fill Date field and disables Confirm Roll while it stands.

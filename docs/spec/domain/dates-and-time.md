@@ -8,7 +8,9 @@ and only a few fields are _instants_. This page states the rules in terms that d
 JavaScript, `date-fns` or SQLite, so they survive a port to another language or database.
 
 The governing decision is the [eastern-civil-dates ADR](../architecture/02-adrs/eastern-civil-dates.md).
-"Current state" below records where the code does not yet follow it.
+Since [US-128](../features/us-128-one-clock-for-today-and-dte.md) the code follows these rules in
+the main process, the renderer and the e2e suite. "Current state" below records the one remaining
+departure.
 
 ## Two kinds of value
 
@@ -43,11 +45,29 @@ next day once it is midnight in New York, and neither sees it before.
   `valuationDate`) as an argument. The IPC layer computes it once per request from an injectable
   clock (`getCurrentDate`, `easternToday()` in `src/main/ipc/positions.ts`), so tests and e2e pin
   it.
+- **One shape for every service.** Every wheel and PMCC write service takes the day as its last
+  argument, typed `ServiceToday` (`{ today }`), or `ServiceClock` when it also accepts the
+  recording instant (`src/main/dates.ts`). No service reads the clock for a calendar day.
+  Readers that hold an instant derive the day once with `etDateOf(now)`: `listPositions`, alert
+  evaluation, the earnings calendar and both screeners (once per ticker run)
+  ([US-128](../features/us-128-one-clock-for-today-and-dte.md)).
 - **Defaults use it.** A fill date, assignment date or settlement date left blank defaults to
   Eastern today (or an earlier date the rule names, such as the short's expiration).
-- **The renderer agrees.** A form's default date uses `newYorkToday()`
-  (`src/renderer/src/lib/dates.ts`), so the date the trader sees is the date the main process
-  will validate against.
+- **A blank date is judged as today.** A rule that bounds a fill date applies to the defaulted
+  value too. A covered-call roll with a blank fill date is refused when Eastern today is after
+  the open call's expiration, in the service and in the form alike
+  ([US-127](../features/us-127-cc-roll-fill-date-window.md),
+  [wheel lifecycle](./wheel-lifecycle.md)).
+- **The renderer has one clock.** `src/renderer/src/lib/app-clock.ts` is the only renderer reader
+  of "now": `appNow()` is the instant, `marketToday()` is its Eastern day (`newYorkToday(appNow())`)
+  and `marketTodayDate()` is that day as a `Date` for calendar arithmetic. Form and sheet defaults,
+  DTE, `useToday` (which rolls over at New York's midnight), the calendar page, the call-chain
+  window and the date picker all read it, so the date the trader sees is the date the main
+  process will validate against. `newYorkToday(now)` (`src/renderer/src/lib/dates.ts`) takes a
+  required instant and is not called with the system clock.
+- **Instants stay on the system clock.** Quote and chain staleness, market status and the
+  `created_at` recording instant compare moments, not calendar days, and are not routed through
+  "today".
 
 ## Date rules every port must keep
 
@@ -65,6 +85,11 @@ next day once it is midnight in New York, and neither sees it before.
   (`expiration − today`), not a difference between instants. It is `0` on expiration day and
   `null` when there is no open option
   ([server-side-dte-and-derived-fields](../architecture/02-adrs/server-side-dte-and-derived-fields.md)).
+  `computeDte(expiration, today)` and `daysBetween(from, to)` (`src/main/core/dte.ts`) take civil
+  days only and have no default `today`, so a caller cannot pass an instant. The renderer's
+  `computeDte` (`src/renderer/src/lib/format.ts`) uses the same `daysBetween` with
+  `marketToday()`, so the dashboard card and the cockpit agree at every instant
+  ([US-128](../features/us-128-one-clock-for-today-and-dte.md)).
 - **Weekends and holidays are not special** for trade dates. The journal records the date the
   trader gives, and only market-data features consult the exchange calendar.
 
@@ -96,32 +121,56 @@ A port needs a monotonic recording sequence for these rules: an auto-increment k
 timestamp with a tiebreak. SQLite's `rowid` is how this implementation gets one; it is not part of
 the rule.
 
-## Current state (2026-12-05)
+## Proving host-zone independence
 
-The code follows the rules above for PMCC actions, market data and alerts' Eastern helpers, and
-departs from them in three places. A port should implement the rules, not these departures.
+The rules above must hold on a computer set to any time zone
+([US-128](../features/us-128-one-clock-for-today-and-dte.md)).
 
-1. **Host-local "today" in wheel services and some PMCC defaults.** `localToday()`
-   (`src/main/dates.ts`) formats the host's local date. It supplies `today` to the wheel's CSP,
-   covered-call and position-creation services, the PMCC entry, and the default fill date of both
-   PMCC rolls. Several renderer forms (`AssignmentSheet`, `OpenCoveredCallSheet`,
-   `CloseCcEarlySheet`, `PmccEntryForm`) default with the renderer's own `localToday()`. Outside
-   Eastern time, these disagree with the PMCC handlers' Eastern today near midnight. Tracked as a
-   Linear story ("Use the Eastern date for today everywhere").
-2. **DTE uses the host's calendar.** `computeDte(expiration, now)` (`src/main/core/dte.ts`) takes
-   an instant and counts calendar days in the host's zone; the positions list calls it with no
-   `now` at all. Same story.
-3. **`snapshot_at` is not an instant.** `makeSnapshotAt(eventDate)` writes the civil trade date,
+- **Zone matrix.** Files named `*.zones.test.*` run once per zone in `HOST_ZONES`
+  (`src/shared/host-zones.ts`): Los Angeles, Chicago, London, Tokyo and UTC, so both sides of UTC
+  are covered. `vitest.config.ts` generates a `main-zones:<zone>` and a `renderer-zones:<zone>`
+  project per zone with `TZ` set, and `pnpm test` runs them all. A sentinel test in each project
+  (`host-zone.zones.test.ts`) fails if the zone did not take effect.
+- **Pinned e2e clock.** `e2e/setup.ts` defaults `WHEELBASE_FAKE_NOW` to `E2E_NOW`
+  (`e2e/dates.ts`): Wednesday 2027-07-14 at noon Eastern. Specs write dates as `E2E_TODAY` or
+  `e2eDate(offsetDays)`. The renderer follows the main process's fake clock through the test-only
+  synchronous channel `_test:clock-now` (`window.api.testClockNow`, exposed only when
+  `WHEELBASE_FAKE_NOW` is set), so a spec that moves the clock moves both processes.
+- **E2e zone outline.** `e2e/host-time-zones.spec.ts` launches the app once per zone and instant
+  and checks the default fill date, DTE and the future-date refusal.
+- **Lint guard.** `eslint.config.mjs` rejects an argument-less `new Date()` and `Date.now()` in
+  `e2e/`. Quote timestamps and elapsed-time measurements carry a reasoned
+  `eslint-disable-next-line`; a `Date.now()` inside a template literal (a temp-file name) is
+  allowed.
+
+## Current state (2026-12-11)
+
+The code follows the rules above, with one departure. A port should implement the rules, not this
+departure.
+
+1. **`snapshot_at` is not an instant.** `makeSnapshotAt(eventDate)` writes the civil trade date,
    then the host's local wall-clock time of recording, then a literal `Z`. Only its first ten
    characters mean anything; the rest orders nothing and must **not** be parsed as UTC
    ([cost basis](./cost-basis.md)). A port should store the trade date and the recording instant
    as separate columns.
 
+Two earlier departures were removed by
+[US-128](../features/us-128-one-clock-for-today-and-dte.md): host-local "today" in the wheel
+services, PMCC defaults and renderer forms (`localToday()` / `localDate()` no longer exist in the
+main process, the renderer or `e2e/`), and a DTE counted on the host's calendar from an instant.
+
 ## Sources
 
 - [eastern-civil-dates ADR](../architecture/02-adrs/eastern-civil-dates.md)
 - `src/main/core/trading-calendar.ts` — `etDateOf`, `etInstantAt`, `isIsoDay`
-- `src/main/dates.ts`, `src/renderer/src/lib/dates.ts` — `localToday`, `newYorkToday`, `makeSnapshotAt`
+- `src/main/dates.ts` — `ServiceToday`, `ServiceClock`, `makeSnapshotAt`
+- `src/main/ipc/positions.ts` — `easternToday`
+- `src/renderer/src/lib/app-clock.ts` — `appNow`, `marketToday`, `marketTodayDate`;
+  `src/renderer/src/lib/dates.ts` — `newYorkToday`
 - `src/main/core/dte.ts` — `computeDte`, `daysBetween`
+- `src/main/core/fill-date-window.ts` — `fillDateWindowIssues`, `ccRollFillDateIssues` (US-127)
+- `src/shared/host-zones.ts` — `HOST_ZONES`; `e2e/dates.ts` — `E2E_NOW`, `E2E_TODAY`, `e2eDate`
+- [US-128 — one clock for today and DTE](../features/us-128-one-clock-for-today-and-dte.md),
+  [US-127 — covered-call roll fill-date window](../features/us-127-cc-roll-fill-date-window.md)
 - `src/main/services/snapshot-order-sql.ts` — snapshot ordering (US-126)
 - [wheel lifecycle](./wheel-lifecycle.md), [cost basis](./cost-basis.md), [market data](./market-data.md)

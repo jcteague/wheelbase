@@ -394,3 +394,7 @@ Related stories:
 <!-- /generated -->
 
 <!-- Hand-written notes below this line are preserved across regeneration. -->
+
+## Later changes
+
+- **2026-12-11 — [US-129](./us-129-pmcc-entry-steps.md):** the Sell Short Call sheet uses the same expiration buttons and strike ladder (`ExpirationStrikePicker`) in place of its contract dropdown. It is still one screen, and the ladder still lists only contracts inside the LEAPS bounds. A pick fills the price with the mid as well as the strike and expiration.

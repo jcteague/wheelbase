@@ -468,3 +468,7 @@ Related stories:
 <!-- /generated -->
 
 <!-- Hand-written notes below this line are preserved across regeneration. -->
+
+## Later changes
+
+- **2026-12-11 — [US-129](./us-129-pmcc-entry-steps.md):** the single long PMCC form is now three steps, `1 · LEAPS`, `2 · Short call` and `3 · Fills`, inside the same one form. The contract dropdown (`CallContractPicker`), the always-visible Strike and Expiration inputs and the per-leg quote strip described above are gone: each leg is picked from expiration buttons and a strike ladder (`ExpirationStrikePicker`), and a pick also fills the leg's price with the mid. What is recorded and validated is unchanged.
