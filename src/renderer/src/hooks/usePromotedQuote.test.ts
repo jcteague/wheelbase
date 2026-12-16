@@ -10,7 +10,7 @@ import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PromotedCandidate } from '../lib/promote'
 import { marketDataQueryKeys } from './marketDataQueryKeys'
-import { usePromotedQuote } from './usePromotedQuote'
+import { usePromotedQuote, usePromotedSnapshots } from './usePromotedQuote'
 
 const mockGetOptionSnapshots = vi.fn()
 
@@ -209,6 +209,119 @@ describe('usePromotedQuote', () => {
       'market',
       'promoted-quote',
       AAPL_OCC
+    ])
+  })
+})
+
+// [US-122] Both legs of a promoted diagonal in one one-shot request. An outage fails every leg;
+// a provider that answered without a leg's symbol reports that leg `missing`.
+describe('usePromotedSnapshots', () => {
+  const LEAPS = 'XLF280121C00042000'
+  const SHORT = 'XLF261023C00053000'
+  const SYMBOLS = [LEAPS, SHORT] as const
+  const LEAPS_AT = '2026-09-18T14:58:40Z'
+  const SHORT_AT = '2026-09-18T14:58:10Z'
+  const snapshot = (mid: string, timestamp: string): typeof FRESH_SNAPSHOT => ({
+    ...FRESH_SNAPSHOT,
+    mid,
+    timestamp
+  })
+
+  it('resolves each leg to its mid and timestamp from one request', async () => {
+    mockGetOptionSnapshots.mockResolvedValue({
+      ok: true,
+      snapshots: { [LEAPS]: snapshot('10.60', LEAPS_AT), [SHORT]: snapshot('0.68', SHORT_AT) },
+      unavailable: false
+    })
+
+    const { result } = renderHook(() => usePromotedSnapshots(SYMBOLS), {
+      wrapper: makeWrapper(newClient())
+    })
+
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        [LEAPS]: { mark: '10.60', timestamp: LEAPS_AT },
+        [SHORT]: { mark: '0.68', timestamp: SHORT_AT }
+      })
+    )
+    expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
+    expect(mockGetOptionSnapshots).toHaveBeenCalledWith({ symbols: [LEAPS, SHORT] })
+  })
+
+  it('marks a leg the provider answered without as missing', async () => {
+    mockGetOptionSnapshots.mockResolvedValue({
+      ok: true,
+      snapshots: { [SHORT]: snapshot('0.64', SHORT_AT) },
+      unavailable: false
+    })
+
+    const { result } = renderHook(() => usePromotedSnapshots(SYMBOLS), {
+      wrapper: makeWrapper(newClient())
+    })
+
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        [LEAPS]: 'missing',
+        [SHORT]: { mark: '0.64', timestamp: SHORT_AT }
+      })
+    )
+  })
+
+  it('fails every leg when the request rejects, without retrying', async () => {
+    mockGetOptionSnapshots.mockRejectedValue(new Error('provider down'))
+
+    const { result } = renderHook(() => usePromotedSnapshots(SYMBOLS), {
+      wrapper: makeWrapper(new QueryClient())
+    })
+
+    await waitFor(() => expect(result.current).toEqual({ [LEAPS]: 'failed', [SHORT]: 'failed' }))
+    expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails every leg when the provider reports quotes unavailable', async () => {
+    mockGetOptionSnapshots.mockResolvedValue({ ok: true, snapshots: {}, unavailable: true })
+
+    const { result } = renderHook(() => usePromotedSnapshots(SYMBOLS), {
+      wrapper: makeWrapper(newClient())
+    })
+
+    await waitFor(() => expect(result.current).toEqual({ [LEAPS]: 'failed', [SHORT]: 'failed' }))
+  })
+
+  it('is pending for every leg while the request is in flight', () => {
+    mockGetOptionSnapshots.mockReturnValue(new Promise(() => {}))
+
+    const { result } = renderHook(() => usePromotedSnapshots(SYMBOLS), {
+      wrapper: makeWrapper(newClient())
+    })
+
+    expect(result.current).toEqual({ [LEAPS]: 'pending', [SHORT]: 'pending' })
+  })
+
+  it('does not refetch on a re-render', async () => {
+    mockGetOptionSnapshots.mockResolvedValue({
+      ok: true,
+      snapshots: { [LEAPS]: snapshot('10.60', LEAPS_AT), [SHORT]: snapshot('0.68', SHORT_AT) },
+      unavailable: false
+    })
+
+    const { result, rerender } = renderHook(() => usePromotedSnapshots([LEAPS, SHORT]), {
+      wrapper: makeWrapper(newClient())
+    })
+    await waitFor(() =>
+      expect(result.current[LEAPS]).toEqual({ mark: '10.60', timestamp: LEAPS_AT })
+    )
+    rerender()
+
+    expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
+  })
+
+  it('keys the query under a promote-scoped market-data key', () => {
+    expect(marketDataQueryKeys.promotedQuotes(SYMBOLS)).toEqual([
+      'market',
+      'promoted-quotes',
+      LEAPS,
+      SHORT
     ])
   })
 })

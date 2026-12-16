@@ -1,5 +1,5 @@
 import { usePromoteBanner } from '../hooks/usePromoteBanner'
-import type { PromotedCandidate } from '../lib/promote'
+import { promoteBannerMessage, type PromotedCandidate } from '../lib/promote'
 import { PromotedQuoteNotice } from './PromotedQuoteNotice'
 import { PromoteProvenance } from './PromoteProvenance'
 
@@ -26,7 +26,7 @@ export function PromotedFormChrome({
   return (
     <div className="flex flex-col gap-4">
       <PromoteProvenance quotedAt={quotedAt} />
-      <PromotedQuoteNotice banner={banner} />
+      <PromotedQuoteNotice kind={banner.kind} message={promoteBannerMessage(banner)} />
     </div>
   )
 }

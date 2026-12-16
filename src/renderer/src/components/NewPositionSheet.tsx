@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'wouter'
+import { marketToday } from '../lib/app-clock'
+import { parsePmccPromotedParams, type PmccPromotedCandidate } from '../lib/pmcc-promote'
 import { getSheetPortal } from '../lib/portal'
-import { parsePromotedParams } from '../lib/promote'
+import { parsePromotedParams, type PromotedCandidate } from '../lib/promote'
 import type { PmccRecorded, SharedFieldsHandle } from './new-position-shared'
 import { NewWheelForm } from './NewWheelForm'
 import { PmccEntryForm } from './PmccEntryForm'
@@ -16,7 +18,8 @@ const HELPER_LINE: Record<Strategy, string> = {
 
 type NewPositionSheetProps = {
   open: boolean
-  /** The `#/new?…` query: `ticker=` pre-fill or a US-68 screener promote. */
+  /** The `#/new?…` query: `ticker=` pre-fill, a US-68 screener promote, or a US-122 PMCC one
+   *  (`strategy=PMCC`). */
   search: string
   onClose: () => void
   onRecorded: (recorded: PmccRecorded) => void
@@ -41,6 +44,32 @@ function formPane(active: boolean): { hidden: boolean; className?: string } {
   return { hidden: !active, className: active ? 'flex min-h-0 flex-1 flex-col' : undefined }
 }
 
+/** What the `#/new?…` query hands the sheet, read once on open: one strategy's form is
+ *  pre-filled (ticker, and a promoted candidate when the payload validated), never both.
+ *  `carriesPromote` is keyed off the raw params, not the parsed result: a *malformed* promote
+ *  is consumed too, or its `ticker=` would still pre-fill the next plain open. */
+type Handoff = { ticker: string | undefined; carriesPromote: boolean } & (
+  | { strategy: 'STANDARD'; promoted: PromotedCandidate | undefined }
+  | { strategy: 'PMCC'; promoted: PmccPromotedCandidate | undefined }
+)
+
+function readHandoff(search: string): Handoff {
+  const params = new URLSearchParams(search)
+  const common = {
+    ticker: params.get('ticker') ?? undefined,
+    carriesPromote: params.has('promoted')
+  }
+  // [US-122] A PMCC handoff opens the PMCC form; a malformed one opens it plain, honouring
+  // the strategy and ticker.
+  return params.get('strategy') === 'PMCC'
+    ? {
+        ...common,
+        strategy: 'PMCC',
+        promoted: parsePmccPromotedParams(search, marketToday()) ?? undefined
+      }
+    : { ...common, strategy: 'STANDARD', promoted: parsePromotedParams(search) ?? undefined }
+}
+
 function NewPositionSheetContent({
   search,
   onClose,
@@ -48,14 +77,6 @@ function NewPositionSheetContent({
   returnFocusRef
 }: Omit<NewPositionSheetProps, 'open'>): React.JSX.Element {
   const [, navigate] = useLocation()
-  const [strategy, setStrategy] = useState<Strategy>('STANDARD')
-  const [wheelPending, setWheelPending] = useState(false)
-  const [pmccPending, setPmccPending] = useState(false)
-  const pending = wheelPending || pmccPending
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const wheelRef = useRef<SharedFieldsHandle>(null)
-  const pmccRef = useRef<SharedFieldsHandle>(null)
-
   // [US-68] A screener promote carries the whole candidate; anything else (including a
   // malformed promote) falls back to the plain form, honouring a bare `?ticker=`.
   //
@@ -63,17 +84,25 @@ function NewPositionSheetContent({
   // `location.search` and never clears it, so without the consume-on-mount below the
   // params outlive the promote — the next plain open would re-open the form pre-filled
   // from a stale candidate.
-  const [promoted] = useState(() => parsePromotedParams(search) ?? undefined)
-  const [defaultTicker] = useState(() => new URLSearchParams(search).get('ticker') ?? undefined)
-  // Keyed off the raw params, not the parsed result: a *malformed* promote is consumed
-  // too, or its `ticker=` would still pre-fill the next plain open.
-  const [carriesPromote] = useState(() => new URLSearchParams(search).has('promoted'))
+  const [handoff] = useState(() => readHandoff(search))
+  const { carriesPromote } = handoff
+  const wheel = handoff.strategy === 'STANDARD' ? handoff : undefined
+  const pmcc = handoff.strategy === 'PMCC' ? handoff : undefined
+  const [strategy, setStrategy] = useState<Strategy>(handoff.strategy)
+  const [wheelPending, setWheelPending] = useState(false)
+  const [pmccPending, setPmccPending] = useState(false)
+  const pending = wheelPending || pmccPending
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const wheelRef = useRef<SharedFieldsHandle>(null)
+  const pmccRef = useRef<SharedFieldsHandle>(null)
 
   useEffect(() => {
     if (!carriesPromote) return
     // Drop the query while keeping the hash route. `replaceState` fires no hashchange,
-    // so this mount keeps the payload it already parsed.
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash}`)
+    // so this mount keeps the payload it already parsed. [US-122] A handoff written into the
+    // hash itself (`#/new?promoted=1…`) carries its query there, so that is dropped too.
+    const [route] = window.location.hash.split('?')
+    window.history.replaceState(null, '', `${window.location.pathname}${route}`)
   }, [carriesPromote])
 
   // Whatever opened the sheet — the header link, the sidebar item, an empty-state or
@@ -137,8 +166,8 @@ function NewPositionSheetContent({
           <div {...formPane(strategy === 'STANDARD')}>
             <NewWheelForm
               navigate={navigate}
-              defaultTicker={defaultTicker}
-              promoted={promoted}
+              defaultTicker={wheel?.ticker}
+              promoted={wheel?.promoted}
               sharedRef={wheelRef}
               onPendingChange={setWheelPending}
               onCancel={requestClose}
@@ -151,6 +180,8 @@ function NewPositionSheetContent({
               sharedRef={pmccRef}
               onPendingChange={setPmccPending}
               active={strategy === 'PMCC'}
+              defaultTicker={pmcc?.ticker}
+              promoted={pmcc?.promoted}
             />
           </div>
         </div>

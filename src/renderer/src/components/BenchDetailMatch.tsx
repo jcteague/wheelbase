@@ -11,9 +11,9 @@ import { AlertBox } from './ui/AlertBox'
 // the stock back — and, when the screener ranked a contract anyway, which one.
 //
 // [US-110] The lens decides which contract that is. A stock seen through the wheel lens
-// carries a put and a Review trade handoff; through the PMCC lens it carries a diagonal and
-// no handoff (that is US-122). The union keeps the two from crossing: there is no PMCC
-// stock with a put, and no Review trade without a put to review.
+// carries a put; through the PMCC lens it carries a diagonal. Each hands its own contract to
+// Review trade ([US-122] for the diagonal). The union keeps the two from crossing: a PMCC
+// handler never receives a put, and a wheel handler never a diagonal.
 
 export type BenchDetailLens =
   | {
@@ -21,7 +21,11 @@ export type BenchDetailLens =
       stock: BenchStock<ScreenerCandidate>
       onReview: (candidate: ScreenerCandidate) => void
     }
-  | { strategy: 'PMCC'; stock: BenchStock<PmccScreenerCandidate> }
+  | {
+      strategy: 'PMCC'
+      stock: BenchStock<PmccScreenerCandidate>
+      onReview: (candidate: PmccScreenerCandidate) => void
+    }
 
 type Contract = { card: React.JSX.Element; heldBack: string }
 
@@ -43,7 +47,7 @@ function contractFor(lens: BenchDetailLens): Contract | null {
   const diagonal = lens.stock.candidate
   if (diagonal === null) return null
   return {
-    card: <MatchingDiagonalCard candidate={diagonal} />,
+    card: <MatchingDiagonalCard candidate={diagonal} onReview={lens.onReview} />,
     heldBack: `A qualifying diagonal exists (${fmtMoney(diagonal.long.strike)} LEAPS · ${fmtMoney(diagonal.short.strike)} short · ${fmtLongDate(diagonal.short.expiration)} · ${fmtYieldPercent(diagonal.cycleYield)} on debit) ${HELD_BACK}`
   }
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocation } from 'wouter'
 
 import { firstErrorMessage } from '../api/error'
+import type { PmccScreenerCandidate } from '../api/pmcc-screener'
 import type { ScreenerCandidate } from '../api/screener'
 import { BenchGrid, type BenchGridLens } from '../components/BenchGrid'
 import { BenchHeader } from '../components/BenchHeader'
@@ -23,6 +24,7 @@ import { useSettingsStatus } from '../hooks/useSettings'
 import { useWatchlistSnapshot } from '../hooks/useWatchlistSnapshot'
 import { buildBench } from '../lib/bench'
 import type { BenchStrategy } from '../lib/bench-strategy'
+import { buildPmccPromoteSearch } from '../lib/pmcc-promote'
 import { buildPromoteSearch } from '../lib/promote'
 import { fmtCriteriaSummary, fmtPmccCriteriaSummary, fmtQuoteTime } from '../lib/screener-format'
 
@@ -82,7 +84,8 @@ export function WatchlistPage(): React.JSX.Element {
       }
     : {
         strategy: 'PMCC',
-        bench: snapshot ? buildBench(snapshot, pmccResults.data) : { meets: [], waiting: [] }
+        bench: snapshot ? buildBench(snapshot, pmccResults.data) : { meets: [], waiting: [] },
+        onReview: handlePmccReview
       }
   const bench = lens.bench
   const criteriaChips = wheel
@@ -159,9 +162,18 @@ export function WatchlistPage(): React.JSX.Element {
     void snapshotQuery.refetch()
   }
 
+  /** The stock's watchlist note, carried into the entry form as its thesis. */
+  function noteFor(ticker: string): string | null | undefined {
+    return rows.find((row) => row.entry.ticker === ticker)?.entry.notes
+  }
+
   function handleReview(candidate: ScreenerCandidate): void {
-    const notes = rows.find((row) => row.entry.ticker === candidate.ticker)?.entry.notes
-    navigate(`/new?${buildPromoteSearch(candidate, notes)}`)
+    navigate(`/new?${buildPromoteSearch(candidate, noteFor(candidate.ticker))}`)
+  }
+
+  // [US-122] The diagonal's handoff: both legs into the PMCC entry form.
+  function handlePmccReview(candidate: PmccScreenerCandidate): void {
+    navigate(`/new?${buildPmccPromoteSearch(candidate, noteFor(candidate.ticker))}`)
   }
 
   const sheet = {

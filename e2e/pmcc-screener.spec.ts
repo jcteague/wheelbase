@@ -233,15 +233,11 @@ describe('US-110: PMCC lens on the Watchlist bench', () => {
       'Short Δ': '0.29'
     })
 
-    // No Review trade on the diagonal …
+    // [US-122] superseded US-110's "no Review trade on the diagonal": the diagonal now hands
+    // off to the PMCC entry form, so its card carries the one action.
     const detail = page.locator('[data-testid="bench-detail-panel"]')
-    const cardReview = page.locator('[data-testid="bench-review-XLF"]')
-    expect(await cardReview.count()).toBe(0)
-    expect(await detail.getByRole('button', { name: /Review trade/ }).count()).toBe(0)
-    // … while the same stock through the wheel lens does offer one — the locator is live.
-    await selectStrategy(page, 'WHEEL')
-    await cardReview.waitFor()
     expect(await detail.getByRole('button', { name: /Review trade/ }).count()).toBe(1)
+    expect(await page.locator('[data-testid="bench-review-XLF"]').count()).toBe(1)
   })
 
   it('An excluded diagonal names the stage that refused it', async () => {

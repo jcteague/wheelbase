@@ -42,4 +42,21 @@ describe('PromoteProvenance', () => {
     expect(strip.className).toContain('bg-wb-gold-subtle')
     expect(strip.getAttribute('style')).toBeNull()
   })
+
+  // [US-122] A promoted PMCC names its strategy; the wheel's strip reads as before.
+  it('names the PMCC strategy when promoted from the PMCC lens', () => {
+    render(<PromoteProvenance quotedAt={QUOTED_AT} strategy="PMCC" />)
+
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
+      `⊞ Promoted from Screener · PMCCQuoted ${localTime(QUOTED_AT)}`
+    )
+  })
+
+  it('names no strategy for the wheel', () => {
+    render(<PromoteProvenance quotedAt={QUOTED_AT} />)
+
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
+      `⊞ Promoted from ScreenerQuoted ${localTime(QUOTED_AT)}`
+    )
+  })
 })

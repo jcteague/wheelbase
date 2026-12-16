@@ -4,13 +4,17 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useCallChain } from '../hooks/useCallChain'
 import { useCreatePosition } from '../hooks/useCreatePosition'
+import { buildPmccPromoteSearch } from '../lib/pmcc-promote'
 import { buildPromoteSearch } from '../lib/promote'
 import { NewPositionSheet } from './NewPositionSheet'
 
 const mocks = vi.hoisted(() => ({ pmccPending: false }))
 
 vi.mock('../hooks/useCreatePosition')
-vi.mock('../hooks/usePromotedQuote', () => ({ usePromotedQuote: () => ({ quote: undefined }) }))
+vi.mock('../hooks/usePromotedQuote', () => ({
+  usePromotedQuote: () => ({ quote: undefined }),
+  usePromotedSnapshots: () => ({})
+}))
 vi.mock('../hooks/useMarketStatusDisplay', () => ({
   useMarketStatusDisplay: () => ({
     settingsQuery: {},
@@ -324,6 +328,83 @@ describe('NewPositionSheet — Standard prefill and promote', () => {
     expect(input('strike')).toHaveValue('')
     expect(replaceState).toHaveBeenCalledOnce()
     expect(String(replaceState.mock.calls[0][2])).not.toContain('ticker=AAPL')
+  })
+})
+
+// [US-122] A PMCC promote opens the PMCC form on Fills; a malformed one opens it plain, honouring
+// the strategy and ticker. Valued Fri 2026-09-18, OPT-28's Background.
+describe('NewPositionSheet — PMCC prefill and promote', () => {
+  const XLF = {
+    ticker: 'XLF',
+    timestamp: '2026-09-18T14:42:15Z',
+    long: { strike: '42.0000', expiration: '2028-01-21', mark: '10.30' },
+    short: { strike: '53.0000', expiration: '2026-10-23', mark: '0.64' }
+  }
+  const PLAIN = 'promoted=1&strategy=PMCC&ticker=XLF'
+
+  const toggle = (name: 'Standard' | 'PMCC'): HTMLElement => screen.getByRole('button', { name })
+  const currentStep = (): string | null | undefined =>
+    screen.getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'step')
+      ?.textContent
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-18T14:45:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    window.location.hash = ''
+  })
+
+  it('opens the promoted diagonal in PMCC on "3 · Fills" with its strip', () => {
+    vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+
+    renderSheet({ search: buildPmccPromoteSearch(XLF) })
+
+    expect(toggle('PMCC')).toHaveAttribute('aria-pressed', 'true')
+    expect(currentStep()).toContain('3 · Fills')
+    expect(input('long-fill')).toHaveValue('10.30')
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
+      'Promoted from Screener · PMCC'
+    )
+    expect(wheelForm().parentElement).toHaveAttribute('hidden')
+    expect(input('ticker')).toHaveValue('')
+  })
+
+  it.each([
+    'longStrike=42&longExpiration=2028-01-21&longMark=10.30&shortStrike=53',
+    'longStrike=42&longExpiration=2028-01-21&longMark=10.30&shortStrike=53&shortExpiration=2026-09-11&shortMark=0.64&quotedAt=2026-09-18T14:42:15Z',
+    'longStrike=42&longExpiration=2026-10-23&longMark=10.30&shortStrike=53&shortExpiration=2028-01-21&shortMark=0.64&quotedAt=2026-09-18T14:42:15Z'
+  ])('opens a plain PMCC entry for XLF from the malformed handoff %s', (params) => {
+    const replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+
+    renderSheet({ search: `${PLAIN}&${params}` })
+
+    expect(toggle('PMCC')).toHaveAttribute('aria-pressed', 'true')
+    expect(currentStep()).toContain('1 · LEAPS')
+    expect(input('pmcc-ticker')).toHaveValue('XLF')
+    expect(screen.getByText('BUY TO OPEN')).toBeInTheDocument()
+    expect(screen.queryByTestId('promote-provenance')).toBeNull()
+    expect(screen.queryByTestId('promote-banner')).toBeNull()
+    expect(replaceState).toHaveBeenCalledOnce()
+  })
+
+  it('clears a handoff written into the hash itself, keeping the route', () => {
+    const replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+    window.location.hash = `#/new?${PLAIN}`
+
+    renderSheet({ search: PLAIN })
+
+    expect(replaceState).toHaveBeenCalledOnce()
+    expect(String(replaceState.mock.calls[0][2])).toBe(`${window.location.pathname}#/new`)
+  })
+
+  it('stays in Standard for a bare ?ticker= with no strategy', () => {
+    renderSheet({ search: 'ticker=AAPL' })
+
+    expect(toggle('Standard')).toHaveAttribute('aria-pressed', 'true')
+    expect(input('ticker')).toHaveValue('AAPL')
   })
 })
 

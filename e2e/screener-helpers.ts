@@ -254,9 +254,9 @@ function buildPutFixtures(specs: PutFixtureSpec[]): Record<string, OptionSnapsho
 }
 
 /** [US-110] One call strike as the provider would quote it — a LEAPS or a short call of a
- *  PMCC diagonal. Served through the same OCC-keyed seam as the puts; the fake provider
+ *  PMCC diagonal. [US-122] `quotedAt` re-stamps a re-served quote as newer. Served through the same OCC-keyed seam as the puts; the fake provider
  *  filters on contract type and expiration range, so the two never bleed into each other. */
-export type CallFixtureSpec = Omit<QuoteSpec, 'quotedAt'> & {
+export type CallFixtureSpec = QuoteSpec & {
   ticker: string
   strike: number
   /** Calendar days from the fixture day to expiry. */
@@ -958,6 +958,20 @@ export async function setOptionSnapshotFixtures(
       process.env.WHEELBASE_MOCK_OPTION_SNAPSHOTS = fixtures
     },
     JSON.stringify(buildPutFixtures(specs))
+  )
+}
+
+/** [US-122] Re-serve the call chains, replacing what the PMCC screen was quoted. Puts are
+ *  dropped: a PMCC re-quote reads calls only. */
+export async function setCallSnapshotFixtures(
+  app: ElectronApplication,
+  specs: CallFixtureSpec[]
+): Promise<void> {
+  await app.evaluate(
+    async (_electron, fixtures) => {
+      process.env.WHEELBASE_MOCK_OPTION_SNAPSHOTS = fixtures
+    },
+    JSON.stringify(buildCallFixtures(specs))
   )
 }
 

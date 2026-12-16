@@ -9,19 +9,21 @@ import {
   fmtSpread,
   fmtYieldPercent
 } from '../lib/screener-format'
+import { Button } from './ui/button'
 import { SectionCard } from './ui/SectionCard'
 
 // [US-110] The diagonal the PMCC lens would open on this stock: the two legs, then what the
 // pair costs and pays. Everything shown is the engine's own arithmetic, formatted — the
 // renderer never recomputes a debit or a yield it was handed.
 //
-// No Review trade: the handoff into the PMCC entry form is US-122, so this card carries
-// no action yet.
+// [US-122] Its one action, Review trade, hands the diagonal to the PMCC entry form — styled
+// and placed as the Matching put card's.
 
 type Leg = PmccScreenerCandidate['long']
 
 type MatchingDiagonalCardProps = {
   candidate: PmccScreenerCandidate
+  onReview: (candidate: PmccScreenerCandidate) => void
 }
 
 // Sky is the HOLDING_SHARES colour — the LEAPS stands in for shares; violet is the CC_OPEN
@@ -77,7 +79,10 @@ function LegRow({ role, leg }: { role: keyof typeof LEG_TAG; leg: Leg }): React.
   )
 }
 
-export function MatchingDiagonalCard({ candidate }: MatchingDiagonalCardProps): React.JSX.Element {
+export function MatchingDiagonalCard({
+  candidate,
+  onReview
+}: MatchingDiagonalCardProps): React.JSX.Element {
   return (
     <SectionCard header="Matching diagonal · best score for this stock">
       <div data-testid="bench-detail-diagonal" className="flex flex-col gap-4 p-4">
@@ -94,6 +99,14 @@ export function MatchingDiagonalCard({ candidate }: MatchingDiagonalCardProps): 
         <p className="m-0 text-xs text-wb-text-muted">
           {`Net debit uses marks, before fees. Under 100% of width, the strike width covers the debit if the short call is assigned. Cycle yield = short mark ÷ net debit. Ranked by annualized cycle yield ÷ short Δ: ${fmtScore(candidate.returnPerDelta)}.`}
         </p>
+        <Button
+          size="sm"
+          data-testid={`bench-review-${candidate.ticker}`}
+          onClick={() => onReview(candidate)}
+          className="self-start border border-wb-gold-border bg-wb-gold-dim font-wb-mono text-wb-gold hover:bg-wb-gold-dim"
+        >
+          Review trade →
+        </Button>
       </div>
     </SectionCard>
   )

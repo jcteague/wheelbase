@@ -31,7 +31,12 @@ export type PromotedCandidate = {
   thesis?: string
 }
 
-const instantSchema = z.string().refine((v) => isValid(parseISO(v)), 'Not a parseable instant')
+export const instantSchema = z
+  .string()
+  .refine((v) => isValid(parseISO(v)), 'Not a parseable instant')
+
+/** A watchlist note carried as the thesis: trimmed, 1–500 characters. */
+export const promotedThesisSchema = z.string().trim().min(1).max(500).optional()
 
 const promotedParamsSchema = z.object({
   ticker: tickerSchema,
@@ -39,7 +44,7 @@ const promotedParamsSchema = z.object({
   expiration: isoDateSchema,
   premium: positiveMoneySchema,
   quotedAt: instantSchema,
-  thesis: z.string().trim().min(1).max(500).optional()
+  thesis: promotedThesisSchema
 })
 
 /**
@@ -97,8 +102,18 @@ export function markMovedMaterially(promotedMark: string, freshMark: string): bo
   return new Decimal(freshMark).minus(promoted).abs().gt(threshold)
 }
 
-/** The one-shot re-fetch collapsed to the three cases the banner cares about. */
-export type PromotedQuote = 'pending' | 'failed' | { mark: string; timestamp: string }
+/** A re-fetched mark and the instant it was quoted. */
+export type FreshQuote = { mark: string; timestamp: string }
+
+/** [US-122] One leg of a one-shot re-fetch: `missing` when the provider answered without it. */
+export type PromotedLegQuote = 'pending' | 'failed' | 'missing' | FreshQuote
+
+/** [US-122] Each promoted leg's re-fetch, keyed by OCC symbol. */
+export type PromotedSnapshots = Readonly<Record<string, PromotedLegQuote>>
+
+/** The one-shot re-fetch collapsed to the three cases the wheel banner cares about: a symbol
+ *  the provider doesn't know is `failed` for the wheel. */
+export type PromotedQuote = Exclude<PromotedLegQuote, 'missing'>
 
 /** Exactly one banner state, carrying only what its copy names. */
 export type PromoteBanner =

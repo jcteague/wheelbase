@@ -11,7 +11,7 @@ const QUOTED_AT = '2026-08-07T20:00:02Z'
 const QUOTED_TIME = format(parseISO(QUOTED_AT), 'HH:mm:ss')
 
 function renderBanner(banner: PromoteBanner): HTMLElement | null {
-  render(<PromotedQuoteNotice banner={banner} />)
+  render(<PromotedQuoteNotice kind={banner.kind} message={promoteBannerMessage(banner)} />)
   return screen.queryByTestId('promote-banner')
 }
 
@@ -99,17 +99,29 @@ describe('PromotedQuoteNotice', () => {
   })
 
   it('renders the gold and green AlertBox tones, not a hand-rolled box', () => {
-    const { rerender } = render(
-      <PromotedQuoteNotice banner={{ kind: 'moved', promotedMark: '2.70', freshMark: '2.50' }} />
-    )
+    const { rerender } = render(<PromotedQuoteNotice kind="moved" message="Moved." />)
     expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-gold')
 
-    rerender(
-      <PromotedQuoteNotice
-        banner={{ kind: 'edited', enteredPremium: '2.65', promotedMark: '2.70' }}
-      />
-    )
+    rerender(<PromotedQuoteNotice kind="edited" message="Edited." />)
     expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-green')
+  })
+
+  // [US-122] The PMCC banner's extra state: a promoted contract the chain no longer lists.
+  it('warns in gold that a promoted contract is missing from the chain', () => {
+    render(<PromotedQuoteNotice kind="missing" message="The $42.00 LEAPS is gone." />)
+
+    const banner = screen.getByTestId('promote-banner')
+    expect(banner).toHaveAttribute('data-kind', 'missing')
+    expect(banner).toHaveAttribute('data-tone', 'warning')
+    expect(banner).toHaveTextContent('⚠ The $42.00 LEAPS is gone.')
+  })
+
+  it('renders nothing for a message-less state', () => {
+    const { rerender } = render(<PromotedQuoteNotice kind="offline" message="Offline." />)
+    expect(screen.getByTestId('promote-banner')).toHaveTextContent('Offline.')
+
+    rerender(<PromotedQuoteNotice kind="none" message={null} />)
+    expect(screen.queryByTestId('promote-banner')).toBeNull()
   })
 })
 
@@ -118,12 +130,5 @@ describe('PromotedQuoteNotice', () => {
 describe('promoteBannerMessage', () => {
   it('has no message for the empty banner state', () => {
     expect(promoteBannerMessage({ kind: 'none' })).toBeNull()
-  })
-
-  it('is the single source of the rendered copy', () => {
-    const banner: PromoteBanner = { kind: 'moved', promotedMark: '2.70', freshMark: '2.50' }
-    render(<PromotedQuoteNotice banner={banner} />)
-
-    expect(screen.getByTestId('promote-banner')).toHaveTextContent(promoteBannerMessage(banner)!)
   })
 })

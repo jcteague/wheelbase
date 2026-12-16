@@ -994,6 +994,22 @@ describe('WatchlistPage — strategy lens', () => {
     )
   })
 
+  // [US-122] The diagonal's Review trade hands both legs and the note to the PMCC entry form.
+  it('hands the selected diagonal to the pre-filled PMCC entry form', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await selectPmcc(user)
+
+    await user.click(await screen.findByTestId('bench-review-XLF'))
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1)
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/new?promoted=1&strategy=PMCC&ticker=XLF&longStrike=42&longExpiration=2028-01-21' +
+        '&longMark=10.30&shortStrike=53&shortExpiration=2026-10-23&shortMark=0.64' +
+        '&quotedAt=2026-09-18T20%3A00%3A00.000Z&thesis=Broad+financial+exposure.'
+    )
+  })
+
   it('opens the PMCC criteria sheet from the header', async () => {
     const user = userEvent.setup()
     renderPage()

@@ -5,6 +5,9 @@
 // the resolver still judges the whole entry on Record PMCC.
 // [US-113] Fills shows the read-only IV term structure of the two picked contracts, between the
 // fees line and the cash flows; it never touches validation or the payload.
+// [US-122] A diagonal promoted from the PMCC lens opens on Fills with both legs set as ladder
+// picks and the promoted marks as fills. A leg stays promoted while it holds its promoted
+// contract; the strip and banner come from `PmccPromotedChrome`, mounted only when promoted.
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import {
@@ -31,6 +34,11 @@ import { fmtMoneyGrouped } from '../lib/format'
 import { termLegOf, termQuoteState, type TermQuoteState } from '../lib/iv-term-structure'
 import { chainNoticeFor, LEAPS_PRESET, SHORT_PRESET } from '../lib/pmcc-entry'
 import {
+  promotedContractId,
+  promotedPmccDefaults,
+  type PmccPromotedCandidate
+} from '../lib/pmcc-promote'
+import {
   legIsSet,
   pickLabel,
   PICK_STEP_LEG,
@@ -53,6 +61,7 @@ import { IvTermStructureBlock } from './pmcc/IvTermStructureBlock'
 import type { PmccRecorded, SharedFieldsHandle } from './new-position-shared'
 import { PmccCashFlows } from './PmccCashFlows'
 import { PmccLegFill, PmccLegPick } from './PmccLegSection'
+import { PmccPromotedChrome } from './PmccPromotedChrome'
 import { PmccStepTabs } from './PmccStepTabs'
 import { AlertBox } from './ui/AlertBox'
 import { ErrorAlert } from './ui/ErrorAlert'
@@ -71,7 +80,11 @@ type PmccEntryFormProps = {
   active?: boolean
   /** Local calendar date (`yyyy-MM-dd`) the date rules and DTE figures are judged against. */
   today?: string
+  /** [US-122] A screener diagonal to open as a ready-made entry on Fills. */
+  promoted?: PmccPromotedCandidate
 }
+
+const PROMOTED_FILL_HINT = 'from screener — editable'
 
 const SAVE_FAILED = 'Could not record PMCC. Your entries are preserved. Try again.'
 
@@ -159,7 +172,8 @@ export function PmccEntryForm({
   onPendingChange,
   defaultTicker,
   active = true,
-  today = marketToday()
+  today = marketToday(),
+  promoted
 }: PmccEntryFormProps): React.JSX.Element {
   const schema = useMemo(() => pmccEntrySchema(today), [today])
   // `shouldUnregister` stays `false` (the default): a step's fields unmount when the trader
@@ -167,7 +181,9 @@ export function PmccEntryForm({
   const methods = useForm<PmccEntryFormValues>({
     resolver: zodResolver(schema),
     mode: 'onBlur',
-    defaultValues: { ...EMPTY_PMCC_DEFAULTS(today), ticker: defaultTicker ?? '' }
+    defaultValues: promoted
+      ? promotedPmccDefaults(promoted, today)
+      : { ...EMPTY_PMCC_DEFAULTS(today), ticker: defaultTicker ?? '' }
   })
   const {
     register,
@@ -186,7 +202,9 @@ export function PmccEntryForm({
   // Set before `mutate`, cleared when it settles: `isPending` only reaches the button on the
   // next render, so a second click queued before it would otherwise record a second PMCC.
   const inFlight = useRef(false)
-  const [step, setStep] = useState<PmccStep>('leaps')
+  const [step, setStep] = useState<PmccStep>(promoted ? 'fills' : 'leaps')
+  // A promoted thesis is shown, not hidden behind the disclosure; the trader may still close it.
+  const [advancedOpen, setAdvancedOpen] = useState(Boolean(promoted?.thesis))
   // Per leg, and owned here so it survives the leg's pick step unmounting.
   const [manual, setManual] = useState<Record<PmccLeg, boolean>>(NO_MANUAL)
   // A field to focus once the step holding it has rendered; a new object per request.
@@ -271,6 +289,15 @@ export function PmccEntryForm({
     ])
   }
 
+  // [US-122] Derived, never stored: every way of replacing a contract changes its id.
+  const [longFill, shortFill] = useWatch({ control, name: ['long.fillPrice', 'short.fillPrice'] })
+  const stillPromoted: Record<PmccLeg, boolean> = {
+    long: promoted !== undefined && longContractId === promotedContractId(promoted, 'long'),
+    short: promoted !== undefined && shortContractId === promotedContractId(promoted, 'short')
+  }
+  const fillHint = (leg: PmccLeg): string | undefined =>
+    stillPromoted[leg] ? PROMOTED_FILL_HINT : undefined
+
   const reachable = reachableSteps(legs)
   const picks = { leaps: pickLabel(legs.long), short: pickLabel(legs.short) }
   const errorPaths = ERROR_PATHS.filter((path) => get(errors, path))
@@ -339,6 +366,13 @@ export function PmccEntryForm({
               {errors.root.save.message}
             </AlertBox>
           ) : null}
+          {promoted ? (
+            <PmccPromotedChrome
+              promoted={promoted}
+              fills={{ long: longFill, short: shortFill }}
+              stillPromoted={stillPromoted}
+            />
+          ) : null}
           <div className="grid grid-cols-2 gap-4">
             <Field label="Ticker" htmlFor="pmcc-ticker" error={errors.ticker?.message}>
               <NumberInput
@@ -391,6 +425,7 @@ export function PmccEntryForm({
                 quote={longChain.quote}
                 pairRule
                 inlineDetails={false}
+                hint={fillHint('long')}
               />
               <PmccLegFill
                 leg="short"
@@ -398,6 +433,7 @@ export function PmccEntryForm({
                 quote={shortChain.quote}
                 pairRule
                 inlineDetails={false}
+                hint={fillHint('short')}
               />
               <FillDetails today={today} />
               <IvTermStructureBlock
@@ -407,7 +443,11 @@ export function PmccEntryForm({
               />
               {pairError ? <ErrorAlert message={pairError} /> : null}
               <PmccCashFlows debit={debit} />
-              <details className="font-wb-mono text-xs text-wb-text-secondary">
+              <details
+                open={advancedOpen}
+                onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+                className="font-wb-mono text-xs text-wb-text-secondary"
+              >
                 <summary className="cursor-pointer">Advanced · Thesis and notes</summary>
                 <div className="mt-3 flex flex-col gap-3">
                   <Field label="Thesis" htmlFor="pmcc-thesis" error={errors.thesis?.message}>

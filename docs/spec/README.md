@@ -2,7 +2,7 @@
 
 This directory is a generated source-of-truth wiki for the Wheelbase application. Pages are synthesized from the per-story plan dirs under `plans/` via the `/build-spec` (initial) and `/update-spec` (incremental) skills; each page's body sits between `<!-- generated:from <plan-list> -->` markers and is re-generated when any listed plan changes. Browse by topic (architecture, domain, contracts, schema) for cross-cutting concerns, or by feature (US-N) for story-level behaviour.
 
-<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-16,us-17,us-31,us-32,us-33,us-34,us-35,us-37,us-39,us-43,us-44,us-50,us-51,us-52,us-53-54-55,us-56,us-57-58,us-59,us-60,us-62,us-63,us-64,us-65,us-66,us-67,us-68,us-70,us-96,us-97,us-98,us-99,us-100,us-117,market-data-massive-migration,missing-ac,design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-121,us-101,us-102,us-103,us-104,us-105,us-106,us-107,us-18,us-115,us-119,us-120,us-111,us-126,us-118,us-123,us-127,us-114,us-129,us-128,us-112,us-113 -->
+<!-- generated:from us-2,us-4,us-5,us-6,us-7,us-8,us-8-pct-fix,us-9,us-10,us-11,us-12,us-12-refactor,us-13,us-14,us-15,us-16,us-17,us-31,us-32,us-33,us-34,us-35,us-37,us-39,us-43,us-44,us-50,us-51,us-52,us-53-54-55,us-56,us-57-58,us-59,us-60,us-62,us-63,us-64,us-65,us-66,us-67,us-68,us-70,us-96,us-97,us-98,us-99,us-100,us-117,market-data-massive-migration,missing-ac,design-system,extract-sheet-primitives,fix-sheet-portal-styles,frontend-perf-reuse,us-121,us-101,us-102,us-103,us-104,us-105,us-106,us-107,us-18,us-115,us-119,us-120,us-111,us-126,us-118,us-123,us-127,us-114,us-129,us-128,us-112,us-113,us-122 -->
 
 ## Maintenance
 
@@ -142,6 +142,8 @@ Generated regions are bounded by `<!-- generated:from ... -->` / `<!-- /generate
 - [US-129 — Record a PMCC one step at a time](features/us-129-pmcc-entry-steps.md) — PMCC entry becomes three steps (`1 · LEAPS`, `2 · Short call`, `3 · Fills`). Expiration buttons and a strike ladder (`ExpirationStrikePicker`) replace the contract dropdown, and a pick sets strike, expiration and the fill from the mid. The Sell Short Call sheet uses the same picker. Renderer only: no IPC, schema or validation change.
 
 - [US-128 — One clock for today and DTE](features/us-128-one-clock-for-today-and-dte.md) — every service takes one Eastern `today` from the injected clock, DTE counts civil days from an explicit market day, and the renderer reads the day through `lib/app-clock.ts`. `*.zones.test.*` files run once per host time zone, and the e2e suite runs on a pinned clock (`E2E_NOW`) with a lint guard against real-clock reads.
+
+- [US-122 — Promote a matching diagonal to the PMCC entry form](features/us-122-pmcc-promote-to-trade.md) — the PMCC lens's `Matching diagonal` card gains `Review trade →`, which opens the New position sheet in PMCC mode on `3 · Fills` with both legs set as ladder picks, fills pre-filled from the promoted marks, `Contracts per leg` 1 and the thesis from the watchlist note. A one-shot re-quote of both contracts feeds one per-leg banner (`offline > missing > stale > moved > edited > match`). Nothing is recorded until `Record PMCC`; a handoff that fails validation opens a plain PMCC entry with only the ticker, and the query is cleared from the URL either way. The wheel promote path (US-68) is unchanged. Renderer only: no IPC, schema or core-engine change.
 
 ## Gaps / not yet built
 
