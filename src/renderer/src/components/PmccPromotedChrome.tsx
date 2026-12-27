@@ -27,7 +27,7 @@ export function PmccPromotedChrome({
   return (
     <div className="flex flex-col gap-4">
       <PromoteProvenance quotedAt={quotedAt} strategy="PMCC" />
-      <PromotedQuoteNotice kind={banner.kind} message={pmccPromoteBannerMessage(banner)} />
+      <PromotedQuoteNotice banner={banner} message={pmccPromoteBannerMessage} />
     </div>
   )
 }

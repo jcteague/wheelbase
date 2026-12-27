@@ -5,7 +5,7 @@
 // byte-for-byte unchanged, and this module reuses their threshold (`markMovedMaterially`) and
 // override rule (`isPremiumOverridden`). I/O-free, like `promote.ts`: the payload travels on the
 // hash query string (plans/us-122/contracts/pmcc-promote-navigation.md).
-import { isValid, parseISO } from 'date-fns'
+import { isAfter, isValid, parseISO } from 'date-fns'
 import Decimal from 'decimal.js'
 import { z } from 'zod'
 import { shortExpiresBeforeLeaps, shortStrikeAboveLeaps } from '../../../main/core/pmcc-rules'
@@ -113,9 +113,8 @@ export function parsePmccPromotedParams(
   if (!parsed.success) return null
   const { long, short } = parsed.data
   const openable =
-    // ISO days compare correctly as strings.
-    short.expiration > today &&
-    long.expiration > today &&
+    isAfter(parseISO(short.expiration), parseISO(today)) &&
+    isAfter(parseISO(long.expiration), parseISO(today)) &&
     shortExpiresBeforeLeaps(short.expiration, long.expiration) &&
     shortStrikeAboveLeaps(short.strike, long.strike)
   return openable ? parsed.data : null

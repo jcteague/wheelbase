@@ -53,20 +53,17 @@ import {
   selectStrategy
 } from './pmcc-screener-helpers'
 import {
-  FRESH_QUOTE_TIMESTAMP,
+  FRESH_QUOTE_TIME,
+  QUOTE_TIME,
   QUOTE_TIMESTAMP,
   promoteCard,
   screenerDate,
   setCallSnapshotFixtures,
   setMarketDataError,
+  waitForBenchCard,
   XLF_PUT,
   type ScreenerLaunchOpts
 } from './screener-helpers'
-
-/** An instant as the app's `HH:mm:ss` strip and banners render it. */
-const quotedTime = (iso: string): string => format(parseISO(iso), 'HH:mm:ss')
-const SCREENER_TIME = quotedTime(QUOTE_TIMESTAMP)
-const FRESH_TIME = quotedTime(FRESH_QUOTE_TIMESTAMP)
 
 const LEAPS_TAB = `${chipDate(LEAPS_FAR_OFFSET)} $42`
 const SHORT_TAB = `${chipDate(SHORT_OFFSET)} $53`
@@ -132,7 +129,7 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
     expect(await pmccPressed(page)).toBe('true')
     await currentIs(page, 'fills')
     expect(await text(page.getByTestId('promote-provenance'))).toBe(
-      `⊞ Promoted from Screener · PMCCQuoted ${SCREENER_TIME}`
+      `⊞ Promoted from Screener · PMCCQuoted ${QUOTE_TIME}`
     )
     expect(await page.inputValue('#pmcc-ticker')).toBe('XLF')
     expect(await page.inputValue('#pmcc-contracts')).toBe('1')
@@ -185,6 +182,16 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
     // On `3 · Fills` the sheet's close control is its Cancel.
     await sheet(page).getByRole('button', { name: 'Close sheet' }).click()
     await sheet(page).waitFor({ state: 'detached' })
+    // Back on the bench where the review began: the PMCC lens, XLF still selected.
+    await page
+      .getByRole('group', { name: 'Screening strategy' })
+      .getByRole('button', { name: 'PMCC', pressed: true })
+      .waitFor()
+    await waitForBenchCard(page, 'XLF', 'meets')
+    await page
+      .getByTestId('watchlist-row-XLF')
+      .getByRole('button', { name: 'XLF →', pressed: true })
+      .waitFor()
     expect(await listPositions(page)).toEqual([])
     expect(tableCount(dbPath, 'positions')).toBe(0)
   })
@@ -200,7 +207,9 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
     expect(await text(match)).toBe(
       '✓ Fresh quotes LEAPS $10.60 · short $0.68 — no material move from the promoted marks.'
     )
-    expect(await text(page.getByTestId('promote-provenance'))).toContain(`Quoted ${FRESH_TIME}`)
+    expect(await text(page.getByTestId('promote-provenance'))).toContain(
+      `Quoted ${FRESH_QUOTE_TIME}`
+    )
     await sheet(page).getByText('mid 10.60', { exact: false }).first().waitFor()
     expect(await fillRowHeader(page, 'long')).toContain('mid 10.60')
     expect(await fillRowHeader(page, 'short')).toContain('mid 0.68')
@@ -246,12 +255,12 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
       {
         status: 'CLOSED',
         session: CLOSED_SESSION,
-        message: `Market closed — the pre-filled marks are stale after-hours snapshots (quoted ${SCREENER_TIME}). Verify before recording.`
+        message: `Market closed — the pre-filled marks are stale after-hours snapshots (quoted ${QUOTE_TIME}). Verify before recording.`
       },
       {
         status: 'EXT',
         session: POST_SESSION,
-        message: `Extended hours — options aren't trading, so the pre-filled marks are stale snapshots (quoted ${SCREENER_TIME}). Verify before recording.`
+        message: `Extended hours — options aren't trading, so the pre-filled marks are stale snapshots (quoted ${QUOTE_TIME}). Verify before recording.`
       }
     ])('Warn when the market is not open — $status', async ({ status, session, message }) => {
       const { page } = await launch(`wb-e2e-us122-stale-${status}`, { marketStatus: session })
@@ -275,7 +284,7 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
     const offline = await bannerOf(page, 'offline')
     expect(await offline.getAttribute('data-tone')).toBe('warning')
     expect(await text(offline)).toBe(
-      `⚠ Couldn't refresh quotes — showing screener snapshot from ${SCREENER_TIME}. Verify before recording.`
+      `⚠ Couldn't refresh quotes — showing screener snapshot from ${QUOTE_TIME}. Verify before recording.`
     )
     expect(await page.inputValue('#pmcc-ticker')).toBe('XLF')
     expect(await page.inputValue('#pmcc-contracts')).toBe('1')
@@ -301,7 +310,7 @@ describe('US-122: review a PMCC screener match in the PMCC entry form', () => {
     const missing = await bannerOf(page, 'missing')
     expect(await missing.getAttribute('data-tone')).toBe('warning')
     expect(await text(missing)).toBe(
-      `⚠ The $42.00 LEAPS expiring ${LEAPS_EXPIRY} is no longer in XLF's chain — pre-filled from the ${SCREENER_TIME} screener snapshot. Choose a contract or enter your fill manually.`
+      `⚠ The $42.00 LEAPS expiring ${LEAPS_EXPIRY} is no longer in XLF's chain — pre-filled from the ${QUOTE_TIME} screener snapshot. Choose a contract or enter your fill manually.`
     )
     await sheet(page).getByText('mid 0.64 · Δ 0.29').waitFor()
     expect(await fillRowHeader(page, 'long')).toBe(`BUY ${LEAPS_TAB} call`)

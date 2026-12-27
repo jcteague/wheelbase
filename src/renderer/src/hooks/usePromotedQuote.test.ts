@@ -218,7 +218,7 @@ describe('usePromotedQuote', () => {
 describe('usePromotedSnapshots', () => {
   const LEAPS = 'XLF280121C00042000'
   const SHORT = 'XLF261023C00053000'
-  const SYMBOLS = [LEAPS, SHORT] as const
+  const SYMBOLS = { long: LEAPS, short: SHORT }
   const LEAPS_AT = '2026-09-18T14:58:40Z'
   const SHORT_AT = '2026-09-18T14:58:10Z'
   const snapshot = (mid: string, timestamp: string): typeof FRESH_SNAPSHOT => ({
@@ -240,8 +240,8 @@ describe('usePromotedSnapshots', () => {
 
     await waitFor(() =>
       expect(result.current).toEqual({
-        [LEAPS]: { mark: '10.60', timestamp: LEAPS_AT },
-        [SHORT]: { mark: '0.68', timestamp: SHORT_AT }
+        long: { mark: '10.60', timestamp: LEAPS_AT },
+        short: { mark: '0.68', timestamp: SHORT_AT }
       })
     )
     expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
@@ -261,8 +261,8 @@ describe('usePromotedSnapshots', () => {
 
     await waitFor(() =>
       expect(result.current).toEqual({
-        [LEAPS]: 'missing',
-        [SHORT]: { mark: '0.64', timestamp: SHORT_AT }
+        long: 'missing',
+        short: { mark: '0.64', timestamp: SHORT_AT }
       })
     )
   })
@@ -274,7 +274,7 @@ describe('usePromotedSnapshots', () => {
       wrapper: makeWrapper(new QueryClient())
     })
 
-    await waitFor(() => expect(result.current).toEqual({ [LEAPS]: 'failed', [SHORT]: 'failed' }))
+    await waitFor(() => expect(result.current).toEqual({ long: 'failed', short: 'failed' }))
     expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
   })
 
@@ -285,7 +285,7 @@ describe('usePromotedSnapshots', () => {
       wrapper: makeWrapper(newClient())
     })
 
-    await waitFor(() => expect(result.current).toEqual({ [LEAPS]: 'failed', [SHORT]: 'failed' }))
+    await waitFor(() => expect(result.current).toEqual({ long: 'failed', short: 'failed' }))
   })
 
   it('is pending for every leg while the request is in flight', () => {
@@ -295,7 +295,7 @@ describe('usePromotedSnapshots', () => {
       wrapper: makeWrapper(newClient())
     })
 
-    expect(result.current).toEqual({ [LEAPS]: 'pending', [SHORT]: 'pending' })
+    expect(result.current).toEqual({ long: 'pending', short: 'pending' })
   })
 
   it('does not refetch on a re-render', async () => {
@@ -305,19 +305,20 @@ describe('usePromotedSnapshots', () => {
       unavailable: false
     })
 
-    const { result, rerender } = renderHook(() => usePromotedSnapshots([LEAPS, SHORT]), {
-      wrapper: makeWrapper(newClient())
-    })
-    await waitFor(() =>
-      expect(result.current[LEAPS]).toEqual({ mark: '10.60', timestamp: LEAPS_AT })
+    const { result, rerender } = renderHook(
+      () => usePromotedSnapshots({ long: LEAPS, short: SHORT }),
+      {
+        wrapper: makeWrapper(newClient())
+      }
     )
+    await waitFor(() => expect(result.current.long).toEqual({ mark: '10.60', timestamp: LEAPS_AT }))
     rerender()
 
     expect(mockGetOptionSnapshots).toHaveBeenCalledTimes(1)
   })
 
   it('keys the query under a promote-scoped market-data key', () => {
-    expect(marketDataQueryKeys.promotedQuotes(SYMBOLS)).toEqual([
+    expect(marketDataQueryKeys.promotedQuotes([LEAPS, SHORT])).toEqual([
       'market',
       'promoted-quotes',
       LEAPS,

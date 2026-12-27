@@ -66,11 +66,11 @@ const XLF: PmccPromotedCandidate = {
   ticker: 'XLF',
   long: { strike: '42', expiration: '2028-01-21', mark: '10.30' },
   short: { strike: '53', expiration: '2026-10-23', mark: '0.64' },
-  quotedAt: '2026-09-18T10:42:15',
+  quotedAt: '2026-09-18T10:42:15-04:00',
   thesis: NOTE
 }
 
-const FRESH_AT = '2026-09-18T10:58:40'
+const FRESH_AT = '2026-09-18T10:58:40-04:00'
 const MATCH = 'Fresh quotes LEAPS $10.30 · short $0.64 — no material move from the promoted marks.'
 
 const mockUseCallChain = vi.mocked(useCallChain)
@@ -94,7 +94,7 @@ function chainFor({
 }
 
 function setSnapshots(long: PromotedLegQuote, short: PromotedLegQuote): void {
-  mockUsePromotedSnapshots.mockReturnValue({ [LEAPS_ID]: long, [SHORT_ID]: short })
+  mockUsePromotedSnapshots.mockReturnValue({ long, short })
 }
 
 /** `null` renders the plain form. */
@@ -275,12 +275,24 @@ describe('PmccEntryForm — promoted from the screener', () => {
     )
   })
 
-  it('starts over on "1 · LEAPS" with no banner when the ticker changes', async () => {
+  it('starts over on "1 · LEAPS" with no strip or banner when the ticker changes', async () => {
     renderForm()
+    expect(screen.getByTestId('promote-provenance')).toBeInTheDocument()
     await type('#pmcc-ticker', 'XLE')
     expect(currentTab()).toBe(tabs()[0])
     expect(screen.queryByTestId('promote-banner')).toBeNull()
-    expect(screen.getByTestId('promote-provenance')).toHaveTextContent('Quoted 10:42:15')
+    expect(screen.queryByTestId('promote-provenance')).toBeNull()
+  })
+
+  it('keeps the strip while one leg is still promoted and hides it once both are replaced', async () => {
+    renderForm()
+    await userEvent.click(tabs()[1])
+    await userEvent.click(button("Oct 23 '26 · $54.00 · Δ 0.26 · mid 0.48"))
+    expect(screen.getByTestId('promote-provenance')).toBeInTheDocument()
+
+    await userEvent.click(tabs()[0])
+    await userEvent.click(button('Not listed? Enter strike and expiration'))
+    expect(screen.queryByTestId('promote-provenance')).toBeNull()
   })
 
   it('still requires a LEAPS fill', async () => {

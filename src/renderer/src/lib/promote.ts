@@ -12,6 +12,7 @@ import type { MarketStatusDisplay } from '../components/MarketStatusPill'
 import { isoDateSchema, positiveMoneySchema, tickerSchema } from '../schemas/common'
 import { parseInputDecimal } from './decimal-input'
 import { fmtMoney } from './format'
+import type { PmccLeg } from './pmcc-entry-steps'
 import { fmtQuoteTime } from './screener-format'
 
 /** The screener fields a promote click carries. Narrower than `ScreenerCandidate` so
@@ -35,8 +36,17 @@ export const instantSchema = z
   .string()
   .refine((v) => isValid(parseISO(v)), 'Not a parseable instant')
 
-/** A watchlist note carried as the thesis: trimmed, 1–500 characters. */
-export const promotedThesisSchema = z.string().trim().min(1).max(500).optional()
+/** The entry forms' thesis limit. US-134 removes it. */
+const THESIS_MAX = 500
+
+/** A watchlist note carried as the thesis: trimmed, and cut to the limit so that a long note
+ *  never fails the whole handoff. */
+export const promotedThesisSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((note) => note.slice(0, THESIS_MAX))
+  .optional()
 
 const promotedParamsSchema = z.object({
   ticker: tickerSchema,
@@ -108,8 +118,8 @@ export type FreshQuote = { mark: string; timestamp: string }
 /** [US-122] One leg of a one-shot re-fetch: `missing` when the provider answered without it. */
 export type PromotedLegQuote = 'pending' | 'failed' | 'missing' | FreshQuote
 
-/** [US-122] Each promoted leg's re-fetch, keyed by OCC symbol. */
-export type PromotedSnapshots = Readonly<Record<string, PromotedLegQuote>>
+/** [US-122] Each promoted leg's re-fetch. */
+export type PromotedSnapshots = Readonly<Record<PmccLeg, PromotedLegQuote>>
 
 /** The one-shot re-fetch collapsed to the three cases the wheel banner cares about: a symbol
  *  the provider doesn't know is `failed` for the wheel. */

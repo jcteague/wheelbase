@@ -25,16 +25,15 @@ export function usePmccPromoteBanner(
   fills: Record<PmccLeg, string>,
   stillPromoted: Record<PmccLeg, boolean>
 ): PmccPromoteBannerState {
-  const symbols = {
+  const snapshots = usePromotedSnapshots({
     long: promotedContractId(promoted, 'long'),
     short: promotedContractId(promoted, 'short')
-  }
-  const snapshots = usePromotedSnapshots([symbols.long, symbols.short])
+  })
   const { display: marketDisplay } = useMarketStatusDisplay()
 
   const leg = (role: PmccLeg): PmccBannerLeg => ({
     promoted: promoted[role],
-    fresh: snapshots[symbols[role]],
+    fresh: snapshots[role],
     currentFill: fills[role],
     stillPromoted: stillPromoted[role]
   })

@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({ pmccPending: false }))
 vi.mock('../hooks/useCreatePosition')
 vi.mock('../hooks/usePromotedQuote', () => ({
   usePromotedQuote: () => ({ quote: undefined }),
-  usePromotedSnapshots: () => ({})
+  usePromotedSnapshots: () => ({ long: 'pending', short: 'pending' })
 }))
 vi.mock('../hooks/useMarketStatusDisplay', () => ({
   useMarketStatusDisplay: () => ({
@@ -398,6 +398,19 @@ describe('NewPositionSheet — PMCC prefill and promote', () => {
 
     expect(replaceState).toHaveBeenCalledOnce()
     expect(String(replaceState.mock.calls[0][2])).toBe(`${window.location.pathname}#/new`)
+  })
+
+  it.each([
+    ['PMCC', buildPmccPromoteSearch(XLF), { strategy: 'PMCC', ticker: 'XLF' }],
+    ['wheel', buildPromoteSearch(AAPL), { strategy: 'WHEEL', ticker: 'AAPL' }],
+    ['plain', 'ticker=TSLA', null]
+  ])('reports which stock was under review when a %s entry is closed', async (_, search, from) => {
+    vi.spyOn(window.history, 'replaceState').mockImplementation(() => {})
+    const { onClose } = renderSheet({ search })
+
+    await userEvent.click(screen.getByLabelText('Close sheet'))
+
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(from)
   })
 
   it('stays in Standard for a bare ?ticker= with no strategy', () => {

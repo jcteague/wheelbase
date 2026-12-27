@@ -2,16 +2,16 @@
 // asserts the same literals — they are the trader-facing contract of the story's
 // "non-blocking banner" ACs.
 import { render, screen } from '@testing-library/react'
-import { format, parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import { promoteBannerMessage, type PromoteBanner } from '../lib/promote'
 import { PromotedQuoteNotice } from './PromotedQuoteNotice'
 
 const QUOTED_AT = '2026-08-07T20:00:02Z'
-const QUOTED_TIME = format(parseISO(QUOTED_AT), 'HH:mm:ss')
+/** `QUOTED_AT` on New York's clock. */
+const QUOTED_TIME = '16:00:02'
 
 function renderBanner(banner: PromoteBanner): HTMLElement | null {
-  render(<PromotedQuoteNotice kind={banner.kind} message={promoteBannerMessage(banner)} />)
+  render(<PromotedQuoteNotice banner={banner} message={promoteBannerMessage} />)
   return screen.queryByTestId('promote-banner')
 }
 
@@ -99,16 +99,23 @@ describe('PromotedQuoteNotice', () => {
   })
 
   it('renders the gold and green AlertBox tones, not a hand-rolled box', () => {
-    const { rerender } = render(<PromotedQuoteNotice kind="moved" message="Moved." />)
+    const { rerender } = render(
+      <PromotedQuoteNotice banner={{ kind: 'moved' }} message={() => 'Moved.'} />
+    )
     expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-gold')
 
-    rerender(<PromotedQuoteNotice kind="edited" message="Edited." />)
+    rerender(<PromotedQuoteNotice banner={{ kind: 'edited' }} message={() => 'Edited.'} />)
     expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-green')
   })
 
   // [US-122] The PMCC banner's extra state: a promoted contract the chain no longer lists.
   it('warns in gold that a promoted contract is missing from the chain', () => {
-    render(<PromotedQuoteNotice kind="missing" message="The $42.00 LEAPS is gone." />)
+    render(
+      <PromotedQuoteNotice
+        banner={{ kind: 'missing' }}
+        message={() => 'The $42.00 LEAPS is gone.'}
+      />
+    )
 
     const banner = screen.getByTestId('promote-banner')
     expect(banner).toHaveAttribute('data-kind', 'missing')
@@ -117,10 +124,12 @@ describe('PromotedQuoteNotice', () => {
   })
 
   it('renders nothing for a message-less state', () => {
-    const { rerender } = render(<PromotedQuoteNotice kind="offline" message="Offline." />)
+    const { rerender } = render(
+      <PromotedQuoteNotice banner={{ kind: 'offline' }} message={() => 'Offline.'} />
+    )
     expect(screen.getByTestId('promote-banner')).toHaveTextContent('Offline.')
 
-    rerender(<PromotedQuoteNotice kind="none" message={null} />)
+    rerender(<PromotedQuoteNotice banner={{ kind: 'none' }} message={() => null} />)
     expect(screen.queryByTestId('promote-banner')).toBeNull()
   })
 })

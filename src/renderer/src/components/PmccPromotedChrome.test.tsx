@@ -14,16 +14,15 @@ const mockUseMarketStatusDisplay = vi.mocked(useMarketStatusDisplay)
 
 const mockGetOptionSnapshots = vi.fn<Window['api']['getOptionSnapshots']>()
 
-// Host-local instants (no `Z`), so the strip and banner read the same literal in every zone.
 const XLF: PmccPromotedCandidate = {
   ticker: 'XLF',
   long: { strike: '42', expiration: '2028-01-21', mark: '10.30' },
   short: { strike: '53', expiration: '2026-10-23', mark: '0.64' },
-  quotedAt: '2026-09-18T10:42:15'
+  quotedAt: '2026-09-18T10:42:15-04:00'
 }
 const LEAPS = 'XLF280121C00042000'
 const SHORT = 'XLF261023C00053000'
-const FRESH_AT = '2026-09-18T10:58:40'
+const FRESH_AT = '2026-09-18T10:58:40-04:00'
 
 const snapshot = (mid: string): OptionSnapshot => ({
   bid: mid,

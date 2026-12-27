@@ -7,7 +7,7 @@
 // fees line and the cash flows; it never touches validation or the payload.
 // [US-122] A diagonal promoted from the PMCC lens opens on Fills with both legs set as ladder
 // picks and the promoted marks as fills. A leg stays promoted while it holds its promoted
-// contract; the strip and banner come from `PmccPromotedChrome`, mounted only when promoted.
+// contract; the strip and banner come from `PmccPromotedChrome`, mounted while either leg is.
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import {
@@ -366,7 +366,7 @@ export function PmccEntryForm({
               {errors.root.save.message}
             </AlertBox>
           ) : null}
-          {promoted ? (
+          {promoted && (stillPromoted.long || stillPromoted.short) ? (
             <PmccPromotedChrome
               promoted={promoted}
               fills={{ long: longFill, short: shortFill }}

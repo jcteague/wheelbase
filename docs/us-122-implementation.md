@@ -54,16 +54,18 @@ sequenceDiagram
 | `src/renderer/src/hooks/usePromotedQuote.ts`           | `usePromotedSnapshots` — one-shot multi-symbol re-quote shared with the wheel hook                |
 | `src/renderer/src/hooks/usePmccPromoteBanner.ts`       | Joins snapshots, market status, fills and "still promoted" into the banner                        |
 | `src/renderer/src/components/PmccPromotedChrome.tsx`   | Strip + banner above the PMCC form                                                                |
-| `src/renderer/src/components/PromotedQuoteNotice.tsx`  | Banner slot shared by wheel and PMCC (`{ kind, message }`)                                        |
+| `src/renderer/src/components/PromotedQuoteNotice.tsx`  | Banner slot shared by wheel and PMCC (`{ banner, message }`)                                      |
 | `src/renderer/src/components/PmccEntryForm.tsx`        | `promoted` prop: defaults, Fills start, fill hints, thesis disclosure                             |
 | `src/renderer/src/components/NewPositionSheet.tsx`     | `readHandoff` routes `strategy=PMCC`; consume-on-mount strips search and hash queries             |
 | `src/renderer/src/components/MatchingDiagonalCard.tsx` | The **Review trade →** button                                                                     |
 | `src/renderer/src/pages/WatchlistPage.tsx`             | `handlePmccReview` builds the handoff URL                                                         |
 | `e2e/pmcc-promote-to-trade.spec.ts`                    | One test per OPT-28 scenario and example row                                                      |
 
-## Open product questions
+## Decisions after review
 
-- Cancel on **3 · Fills** returns to the positions list (as US-68 does), not to the bench with
-  XLF still selected.
-- Copy for cases the AC does not spell out (both legs missing, both edited, moved without a
-  fresh debit, a match on one leg) follows the AC's single-leg patterns.
+- Closing the sheet returns to the page it was opened from. A review returns to the watchlist, on
+  the same lens with the stock still selected.
+- The strip hides once neither leg holds its promoted contract.
+- A watchlist note over 500 characters is cut to 500; US-134 (OPT-37) removes the limit.
+- Quote times are New York's on every host zone.
+- The banner copy the AC does not spell out was accepted as built.

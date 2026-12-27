@@ -15,11 +15,18 @@ const { listPageMounts } = vi.hoisted(() => ({ listPageMounts: vi.fn() }))
 // Reports what the page reads from the router, and counts its own mounts so a
 // remount on the `/` ↔ `/new` flip would be visible.
 vi.mock('./pages/PositionsListPage', () => ({
-  PositionsListPage: function MockPositionsListPage() {
+  PositionsListPage: function MockPositionsListPage({ returnTo }: { returnTo: string }) {
     const [location] = useLocation()
     const search = useSearch()
     useEffect(() => listPageMounts(), [])
-    return <div data-testid="positions-list-page" data-location={location} data-search={search} />
+    return (
+      <div
+        data-testid="positions-list-page"
+        data-location={location}
+        data-search={search}
+        data-return-to={returnTo}
+      />
+    )
   }
 }))
 
@@ -171,6 +178,21 @@ describe('App — /new renders the positions list', () => {
     const page = screen.getByTestId('positions-list-page')
     expect(page).toHaveAttribute('data-location', '/new')
     expect(page).toHaveAttribute('data-search', 'ticker=AAPL')
+    window.history.replaceState(null, '', window.location.pathname)
+  })
+
+  // [US-122] The sheet closes back to the watchlist or the dashboard, whichever opened it.
+  it.each([
+    ['/watchlist', '/watchlist'],
+    ['/', '/'],
+    ['/settings', '/']
+  ])('opened from %s, tells the page to return to %s', async (from, returnTo) => {
+    window.location.hash = `#${from}`
+    render(<App />)
+
+    await act(async () => navigate('/new?ticker=AAPL'))
+
+    expect(screen.getByTestId('positions-list-page')).toHaveAttribute('data-return-to', returnTo)
     window.history.replaceState(null, '', window.location.pathname)
   })
 

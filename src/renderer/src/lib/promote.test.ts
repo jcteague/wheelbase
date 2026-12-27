@@ -85,6 +85,11 @@ describe('parsePromotedParams', () => {
     expect(parsePromotedParams(buildPromoteSearch(AAPL, NOTE))?.thesis).toBe(NOTE)
   })
 
+  it('keeps the first 500 characters of a longer note', () => {
+    const search = buildPromoteSearch(AAPL, `${'x'.repeat(500)}y`)
+    expect(parsePromotedParams(search)?.thesis).toBe('x'.repeat(500))
+  })
+
   it('accepts a search string carrying wouter’s leading question mark', () => {
     expect(parsePromotedParams(`?${buildPromoteSearch(AAPL)}`)?.ticker).toBe('AAPL')
   })

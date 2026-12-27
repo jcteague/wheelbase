@@ -66,6 +66,8 @@ vi.mock('../hooks/useCreatePosition', () => ({
     error: null
   })
 }))
+// A promoted Standard form re-quotes its contract on open; the banner has its own tests.
+vi.mock('../hooks/usePromotedQuote', () => ({ usePromotedQuote: () => ({ quote: 'pending' }) }))
 vi.mock('../components/PmccEntryForm', () => ({
   PmccEntryForm: ({ onRecorded }: { onRecorded: (r: { id: string; ticker: string }) => void }) => (
     <button type="button" onClick={() => onRecorded({ id: 'pmcc-1', ticker: 'XYZ' })}>
@@ -1189,6 +1191,30 @@ describe('PositionsListPage — New position sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
     expect(routing.navigate).toHaveBeenCalledWith('/', { replace: true })
+  })
+
+  it('closes back to the watchlist when that is where the sheet was opened from', async () => {
+    routing.location = '/new'
+    mockUsePositions.mockReturnValue(makePositionsResult([ITEM_1]))
+    render(<PositionsListPage returnTo="/watchlist" />)
+
+    await userEvent.click(screen.getByLabelText('Close sheet'))
+
+    expect(routing.navigate).toHaveBeenCalledExactlyOnceWith('/watchlist', { replace: true })
+  })
+
+  // [US-122] The bench reads the state back, so it reopens on the reviewed stock.
+  it('closes a review back to its stock on the watchlist', async () => {
+    routing.search =
+      'promoted=1&ticker=AAPL&strike=180&expiration=2026-08-21&premium=2.70&quotedAt=2026-08-07T20:00:02Z'
+    renderAt('/new')
+
+    await userEvent.click(screen.getByLabelText('Close sheet'))
+
+    expect(routing.navigate).toHaveBeenCalledExactlyOnceWith('/watchlist', {
+      replace: true,
+      state: { strategy: 'WHEEL', ticker: 'AAPL' }
+    })
   })
 
   it('returns focus to + New Wheel when the sheet closes', () => {

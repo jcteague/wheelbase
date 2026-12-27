@@ -33,6 +33,8 @@ import { buildEarningsFixtures, type EarningsFixture } from './earnings-fixtures
  *  strike's timestamp) is deterministic for the stale-caption assertion. Pinned to the
  *  fixture day rather than a fixed date — see FAKE_NOW_DAY. */
 export const QUOTE_TIMESTAMP = fakeNowAt('20:00:02Z')
+/** `QUOTE_TIMESTAMP` as the app shows it: New York's clock, whatever the host zone. */
+export const QUOTE_TIME = '16:00:02'
 
 /** One put strike as the provider would quote it. `mid` is what the engine screens
  *  on (it becomes `mark`), so it is stated rather than derived from bid/ask. */
@@ -54,6 +56,8 @@ export type PutFixtureSpec = {
 /** [US-68] When the promoted form's re-fetch is served, later than QUOTE_TIMESTAMP so
  *  the provenance strip visibly changes once the fresh quote lands. */
 export const FRESH_QUOTE_TIMESTAMP = fakeNowAt('20:11:40Z')
+/** `FRESH_QUOTE_TIMESTAMP` on New York's clock. */
+export const FRESH_QUOTE_TIME = '16:11:40'
 
 /** A calendar day relative to the fixture day the screener's fake clock runs on —
  *  the counterpart of `e2eDate`, which is anchored to E2E_TODAY. */

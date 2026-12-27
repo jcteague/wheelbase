@@ -132,8 +132,7 @@ describe('parsePmccPromotedParams', () => {
     ['longExpiration', '2028-13-45'],
     ['shortExpiration', '10/23/2026'],
     ['quotedAt', 'not-an-instant'],
-    ['ticker', 'TOOLONG'],
-    ['thesis', 'x'.repeat(501)]
+    ['ticker', 'TOOLONG']
   ])('is null when %s is %j', (field, value) => {
     expect(parsePmccPromotedParams(search({ [field]: value }), TODAY)).toBeNull()
   })
@@ -141,6 +140,14 @@ describe('parsePmccPromotedParams', () => {
   it('accepts a 500-character thesis', () => {
     const thesis = 'x'.repeat(500)
     expect(parsePmccPromotedParams(search({ thesis }), TODAY)?.thesis).toBe(thesis)
+  })
+
+  it('keeps the first 500 characters of a longer thesis', () => {
+    const thesis = `${'x'.repeat(500)}y`
+    expect(parsePmccPromotedParams(search({ thesis }), TODAY)).toEqual({
+      ...XLF_NO_THESIS,
+      thesis: 'x'.repeat(500)
+    })
   })
 
   describe('expirations must be after today', () => {
@@ -239,10 +246,9 @@ describe('promotedPmccDefaults', () => {
 })
 
 // ── Banner ─────────────────────────────────────────────────────────────────────
-// Instants are host-local (no `Z`) so `fmtQuoteTime` reads the same literal in every zone.
-const SCREENER_AT = '2026-09-18T10:42:15'
-const FRESH_AT = '2026-09-18T10:58:40'
-const CLOSE_AT = '2026-09-18T16:00:02'
+const SCREENER_AT = '2026-09-18T10:42:15-04:00'
+const FRESH_AT = '2026-09-18T10:58:40-04:00'
+const CLOSE_AT = '2026-09-18T16:00:02-04:00'
 
 const fresh = (mark: string, timestamp = FRESH_AT): PromotedLegQuote => ({ mark, timestamp })
 
@@ -441,7 +447,7 @@ describe('pmccProvenanceInstant', () => {
     expect(
       pmccProvenanceInstant(
         bannerInput(
-          { fresh: fresh('10.60', '2026-09-18T10:58:10') },
+          { fresh: fresh('10.60', '2026-09-18T10:58:10-04:00') },
           { fresh: fresh('0.68', FRESH_AT) }
         )
       )

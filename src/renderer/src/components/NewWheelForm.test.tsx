@@ -5,7 +5,6 @@ import { useCreatePosition } from '../hooks/useCreatePosition'
 import { useMarketStatusDisplay } from '../hooks/useMarketStatusDisplay'
 import { usePromotedQuote } from '../hooks/usePromotedQuote'
 import type { PromotedCandidate, PromotedQuote } from '../lib/promote'
-import { fmtQuoteTime } from '../lib/screener-format'
 import type { MarketStatusDisplay } from './MarketStatusPill'
 import { NewWheelForm } from './NewWheelForm'
 
@@ -405,9 +404,7 @@ describe('NewWheelForm — promoted mode', () => {
   it('names the screener as the source, with the promoted quote time', () => {
     render(<NewWheelForm promoted={PROMOTED} />)
 
-    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
-      `Quoted ${fmtQuoteTime(PROMOTED_QUOTED_AT)}`
-    )
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(`Quoted 16:00:02`)
   })
 
   it('accepts an edit to the pre-filled premium', async () => {
@@ -449,9 +446,7 @@ describe('NewWheelForm — promoted mode', () => {
     render(<NewWheelForm promoted={PROMOTED} />)
 
     await waitFor(() => expect(banner()).toHaveAttribute('data-kind', 'match'))
-    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
-      `Quoted ${fmtQuoteTime(PROMOTED_FRESH_AT)}`
-    )
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(`Quoted 16:11:40`)
     expect(premiumInput()).toHaveValue('2.70')
   })
 
@@ -473,7 +468,7 @@ describe('NewWheelForm — promoted mode', () => {
 
     await waitFor(() => expect(banner()).toHaveAttribute('data-kind', 'offline'))
     expect(banner()).toHaveTextContent(
-      `Couldn't refresh quote — showing screener snapshot from ${fmtQuoteTime(PROMOTED_QUOTED_AT)}`
+      `Couldn't refresh quote — showing screener snapshot from 16:00:02`
     )
     expect(premiumInput()).toHaveValue('2.70')
     expect(screen.getByRole('button', { name: /open wheel|submit/i })).toBeEnabled()
@@ -669,12 +664,10 @@ describe('NewWheelForm — promoted mode, quote provenance', () => {
 
     await waitFor(() => expect(banner()).toHaveAttribute('data-kind', 'stale'))
 
-    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(
-      `Quoted ${fmtQuoteTime(PROMOTED_FRESH_AT)}`
-    )
+    expect(screen.getByTestId('promote-provenance')).toHaveTextContent(`Quoted 16:11:40`)
     // The pre-filled mark is the screener's, so its quoted time is the screener's.
-    expect(banner()).toHaveTextContent(`(quoted ${fmtQuoteTime(PROMOTED_QUOTED_AT)})`)
-    expect(banner()).not.toHaveTextContent(fmtQuoteTime(PROMOTED_FRESH_AT))
+    expect(banner()).toHaveTextContent(`(quoted 16:00:02)`)
+    expect(banner()).not.toHaveTextContent('16:11:40')
   })
 
   it.each([

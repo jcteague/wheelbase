@@ -107,7 +107,7 @@ prop). A re-pick, `Not listed?`, `Pick from the chain` or a ticker edit each cle
 
 ### Fresh quotes and the banner
 
-`usePromotedSnapshots(symbols)` in `hooks/usePromotedQuote.ts` runs one TanStack query over the
+`usePromotedSnapshots({ long, short })` in `hooks/usePromotedQuote.ts` runs one TanStack query over the
 existing `getOptionSnapshots` IPC for both legs, under `marketDataQueryKeys.promotedQuotes(symbols)`
 with US-68's one-shot settings (no polling, no retry, no focus refetch). Both it and the wheel's
 `usePromotedQuote` call a private `useOneShotSnapshots`; the wheel keeps its own cache key.
@@ -128,19 +128,26 @@ codec for the intended reason. US-110's assertion of _no_ `bench-review-XLF` in
 `pmcc-screener.spec.ts` is the only existing assertion flipped. US-113's IV term-structure block
 still renders on the promoted Fills step, and its spec passes unmodified.
 
+### Decisions after review (2026-12-27)
+
+- **Closing returns to the page the sheet was opened from**, the watchlist or the positions list.
+  Closing a review (×, Escape, the scrim or Cancel) navigates to `/watchlist` with
+  `{ strategy, ticker }` as the history entry's state. `WatchlistPage` reads it on mount
+  (`readBenchFocus`), so the bench reopens on the same lens with the stock still selected. This
+  covers the wheel promote too. A sheet opened from any other page closes to the positions list.
+  Recording a PMCC still lands on the positions list, where its confirmation banner is.
+- **The strip hides with the last promoted leg.** `PmccPromotedChrome` is mounted only while at
+  least one leg still holds its promoted contract.
+- **A note over 500 characters is cut to 500** by `promotedThesisSchema`, for both strategies, so it
+  no longer fails the handoff. US-134 (OPT-37) removes the limit.
+- **Quote times are New York's.** `fmtQuoteTime` formats in `America/New_York` on every host zone,
+  including the wheel's strip and banners and the bench's stale caption.
+- **Banner copy the AC does not spell out** was accepted as built: both legs missing, both edited, a
+  match on one leg, and the moved copy without the net-debit clause.
+
 ### Open questions
 
-- **Where Cancel returns.** The AC says "returns to the bench with XLF still selected". The build
-  returns to the positions list (`#/`), as US-68 does; `WatchlistPage` unmounts on navigation, so
-  its selection cannot survive. The Fills footer has no Cancel, so the e2e closes with the sheet's
-  ×. To be resolved in OPT-28.
-- **Banner copy the AC does not spell out** was built on assumed defaults that follow the
-  single-leg patterns: both legs missing, edited on both legs, a match on one leg, and the moved
-  copy without the net-debit clause after a replacement.
-- **Left open in review:** the strip stays after a ticker change clears both legs; a watchlist note
-  over 500 characters fails the whole handoff (inherited from US-68); a
-  `#/new?strategy=PMCC&ticker=XLF` link without `promoted=1` is not consumed on mount.
-- **Tech debt:** `fmtQuoteTime` formats in the host zone, not New York (inherited from US-68).
+- A `#/new?strategy=PMCC&ticker=XLF` link without `promoted=1` is not consumed on mount.
 
 ## Architecture decisions
 
@@ -170,7 +177,7 @@ still renders on the promoted Fills step, and its spec passes unmodified.
 - **Consume-on-mount also strips a query inside the hash.** OPT-28 opens `#/new?promoted=1…`, which
   places the query in `location.hash`; US-68's clear kept the hash verbatim. See
   [wouter-hash-routing-query-prefill](../architecture/02-adrs/wouter-hash-routing-query-prefill.md).
-- **One banner slot for both strategies.** `PromotedQuoteNotice` takes `{ kind, message }`;
+- **One banner slot for both strategies.** `PromotedQuoteNotice` takes the banner and its copy function;
   `PromoteBannerKind` is derived from both banner unions, and `TONE` gains `missing: 'warning'`, so a
   new kind without a tone fails to compile. Each chrome passes its own copy.
 - **No property tests, mutation run or logging.** This is a renderer lib, not a `src/main/core/`
@@ -201,7 +208,7 @@ type PmccPromoteSearchParams = {
   shortExpiration: string
   shortMark: string
   quotedAt: string // ISO instant: the candidate's timestamp (newer leg)
-  thesis?: string // trimmed watchlist note, 1–500 chars; omitted when empty
+  thesis?: string // trimmed watchlist note, cut to 500 chars; omitted when empty
 }
 ```
 

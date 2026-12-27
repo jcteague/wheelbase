@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'wouter'
 import { marketToday } from '../lib/app-clock'
+import type { BenchFocus } from '../lib/bench-strategy'
 import { parsePmccPromotedParams, type PmccPromotedCandidate } from '../lib/pmcc-promote'
 import { getSheetPortal } from '../lib/portal'
 import { parsePromotedParams, type PromotedCandidate } from '../lib/promote'
@@ -21,7 +22,9 @@ type NewPositionSheetProps = {
   /** The `#/new?…` query: `ticker=` pre-fill, a US-68 screener promote, or a US-122 PMCC one
    *  (`strategy=PMCC`). */
   search: string
-  onClose: () => void
+  /** Closed without recording. Names the stock under review when a screener promote opened the
+   *  sheet, so the page can return to it. */
+  onClose: (reviewed: BenchFocus | null) => void
   onRecorded: (recorded: PmccRecorded) => void
   /** Focused on close when the element that opened the sheet is gone (the `+ New Wheel` trigger). */
   returnFocusRef?: RefObject<HTMLElement | null>
@@ -68,6 +71,11 @@ function readHandoff(search: string): Handoff {
         promoted: parsePmccPromotedParams(search, marketToday()) ?? undefined
       }
     : { ...common, strategy: 'STANDARD', promoted: parsePromotedParams(search) ?? undefined }
+}
+
+function reviewedStock({ strategy, promoted }: Handoff): BenchFocus | null {
+  if (!promoted) return null
+  return { strategy: strategy === 'PMCC' ? 'PMCC' : 'WHEEL', ticker: promoted.ticker }
 }
 
 function NewPositionSheetContent({
@@ -122,7 +130,7 @@ function NewPositionSheetContent({
   }, [opener, returnFocusRef])
 
   const requestClose = (): void => {
-    if (!pending) onClose()
+    if (!pending) onClose(reviewedStock(handoff))
   }
 
   const switchTo = (next: Strategy): void => {

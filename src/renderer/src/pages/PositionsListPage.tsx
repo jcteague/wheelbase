@@ -20,6 +20,7 @@ import { ManagementQueue } from '../components/ManagementQueue'
 import { NewPositionSheet } from '../components/NewPositionSheet'
 import type { PmccRecorded } from '../components/new-position-shared'
 import { AlertBox } from '../components/ui/AlertBox'
+import type { BenchFocus } from '../lib/bench-strategy'
 import { actionsByPosition, type LaneContext } from '../lib/card-actions'
 import { PHASE_LABEL } from '../lib/phase'
 import { legsForSnapshots } from '../lib/snapshot-legs'
@@ -92,7 +93,12 @@ function SectionHeader({ title }: { title: string }): React.JSX.Element {
   )
 }
 
-export function PositionsListPage(): React.JSX.Element {
+type PositionsListPageProps = {
+  /** [US-122] The page the New position sheet closes back to: the one it was opened from. */
+  returnTo?: '/' | '/watchlist'
+}
+
+export function PositionsListPage({ returnTo = '/' }: PositionsListPageProps): React.JSX.Element {
   // [US-101] `/new` is this page with the New position sheet open, so the list (and its
   // scroll) survives opening and closing it.
   const [location, navigate] = useLocation()
@@ -110,7 +116,10 @@ export function PositionsListPage(): React.JSX.Element {
     setWasOpen(sheetOpen)
     if (sheetOpen) setRecorded(null)
   }
-  const closeSheet = (): void => navigate('/', { replace: true })
+  const closeSheet = (reviewed: BenchFocus | null): void =>
+    reviewed
+      ? navigate('/watchlist', { replace: true, state: reviewed })
+      : navigate(returnTo, { replace: true })
 
   const { data, isLoading, isError } = usePositions()
   // [US-112] A reading that lands out of band refreshes the PMCC cards' IV rank in place.
@@ -252,7 +261,7 @@ export function PositionsListPage(): React.JSX.Element {
         onClose={closeSheet}
         onRecorded={(r) => {
           setRecorded(r)
-          closeSheet()
+          navigate('/', { replace: true })
         }}
         returnFocusRef={newWheelRef}
       />

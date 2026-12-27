@@ -9,14 +9,14 @@
 //
 // [US-96] The handoff moved onto the bench's detail panel: `promoteCard` now selects the
 // stock's card and clicks its `Review trade →` action. Every scenario below is unchanged.
-import { format, parseISO } from 'date-fns'
 import type { ElectronApplication, Page } from 'playwright'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CLOSED_SESSION, POST_SESSION, cleanupDb, tmpDb } from './assignment-helpers'
 import {
   AAPL_PUT,
+  FRESH_QUOTE_TIME,
   FRESH_QUOTE_TIMESTAMP,
-  QUOTE_TIMESTAMP,
+  QUOTE_TIME,
   launchScreener,
   listPositions,
   promoteBannerKind,
@@ -29,14 +29,10 @@ import {
 } from './screener-helpers'
 
 // The Background candidate: AAPL $180 put, mark $2.70, Δ0.28, 37 DTE, quoted at
-// QUOTE_TIMESTAMP. Only AAPL is seeded so the promote click is unambiguous.
+// QUOTE_TIME. Only AAPL is seeded so the promote click is unambiguous.
 const FIXTURES = [AAPL_PUT]
 const EXPIRATION = screenerDate(AAPL_PUT.dteOffset)
 const NOTE = 'Would own below $170; waiting for IV to lift'
-
-// Local-zone renderings of the two quote instants, derived the same way
-// `fmtQuoteTime` derives them, so the expectations hold on any machine.
-const quotedTime = (iso: string): string => format(parseISO(iso), 'HH:mm:ss')
 
 const SUBMIT = 'button[type="submit"]'
 const SUCCESS_CARD = '[role="status"]'
@@ -114,10 +110,10 @@ describe('US-68: promote a screener result to the new wheel form', () => {
     await promoteCard(page, 'AAPL')
 
     await page.waitForSelector(
-      `[data-testid="promote-provenance"]:has-text("Quoted ${quotedTime(FRESH_QUOTE_TIMESTAMP)}")`
+      `[data-testid="promote-provenance"]:has-text("Quoted ${FRESH_QUOTE_TIME}")`
     )
     const provenance = await page.textContent('[data-testid="promote-provenance"]')
-    expect(provenance).not.toContain(quotedTime(QUOTE_TIMESTAMP))
+    expect(provenance).not.toContain(QUOTE_TIME)
     // The re-fetch never overwrites the editable default.
     expect(await page.inputValue('#premiumPerContract')).toBe('2.70')
   })
@@ -149,7 +145,7 @@ describe('US-68: promote a screener result to the new wheel form', () => {
 
     expect(await promoteBannerKind(page)).toBe('stale')
     expect(await page.textContent('[data-testid="promote-banner"]')).toContain(
-      `Market closed — the pre-filled mark is a stale after-hours snapshot (quoted ${quotedTime(QUOTE_TIMESTAMP)}).`
+      `Market closed — the pre-filled mark is a stale after-hours snapshot (quoted ${QUOTE_TIME}).`
     )
     expect(await page.getAttribute('[data-testid="promote-banner"]', 'data-tone')).toBe('warning')
     expect(await page.isDisabled(SUBMIT)).toBe(false)
@@ -166,7 +162,7 @@ describe('US-68: promote a screener result to the new wheel form', () => {
     expect(await promoteBannerKind(page)).toBe('stale')
     const banner = await page.textContent('[data-testid="promote-banner"]')
     expect(banner).toContain(
-      `Extended hours — options aren't trading, so the pre-filled mark is a stale snapshot (quoted ${quotedTime(QUOTE_TIMESTAMP)}). Verify before recording.`
+      `Extended hours — options aren't trading, so the pre-filled mark is a stale snapshot (quoted ${QUOTE_TIME}). Verify before recording.`
     )
     // The pill beside it reads EXT, so the copy must not claim the market is closed.
     expect(banner).not.toContain('Market closed')
@@ -187,7 +183,7 @@ describe('US-68: promote a screener result to the new wheel form', () => {
 
     expect(await promoteBannerKind(page)).toBe('offline')
     expect(await page.textContent('[data-testid="promote-banner"]')).toContain(
-      `Couldn't refresh quote — showing screener snapshot from ${quotedTime(QUOTE_TIMESTAMP)}`
+      `Couldn't refresh quote — showing screener snapshot from ${QUOTE_TIME}`
     )
 
     await setMarketDataError(app, null)

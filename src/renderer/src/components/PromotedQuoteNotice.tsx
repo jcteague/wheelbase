@@ -15,10 +15,11 @@ const TONE: Record<PromoteBannerKind, 'warning' | 'success'> = {
   match: 'success'
 }
 
-type PromotedQuoteNoticeProps = {
-  kind: PromoteBannerKind | 'none'
-  /** The state's copy, from `promoteBannerMessage` / `pmccPromoteBannerMessage`. */
-  message: string | null
+type PromotedQuoteNoticeProps<Banner> = {
+  banner: Banner
+  /** The banner's copy: `promoteBannerMessage` or `pmccPromoteBannerMessage`. A function of the
+   *  banner, so the tone and the words can never describe different states. */
+  message: (banner: Banner) => string | null
 }
 
 /**
@@ -26,16 +27,18 @@ type PromotedQuoteNoticeProps = {
  * here ever disables submit; the trader is being told something, not stopped.
  * [US-122] Shared by the PMCC form, which adds the `missing` state.
  */
-export function PromotedQuoteNotice({
-  kind,
+export function PromotedQuoteNotice<Banner extends { kind: PromoteBannerKind | 'none' }>({
+  banner,
   message
-}: PromotedQuoteNoticeProps): React.JSX.Element | null {
-  if (kind === 'none' || message === null) return null
+}: PromotedQuoteNoticeProps<Banner>): React.JSX.Element | null {
+  const { kind } = banner
+  const copy = message(banner)
+  if (kind === 'none' || copy === null) return null
 
   const tone = TONE[kind]
   return (
     <AlertBox variant={tone} data-testid="promote-banner" data-kind={kind} data-tone={tone}>
-      {tone === 'warning' ? '⚠' : '✓'} {message}
+      {tone === 'warning' ? '⚠' : '✓'} {copy}
     </AlertBox>
   )
 }

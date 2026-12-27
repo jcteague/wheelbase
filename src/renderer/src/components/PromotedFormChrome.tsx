@@ -26,7 +26,7 @@ export function PromotedFormChrome({
   return (
     <div className="flex flex-col gap-4">
       <PromoteProvenance quotedAt={quotedAt} />
-      <PromotedQuoteNotice kind={banner.kind} message={promoteBannerMessage(banner)} />
+      <PromotedQuoteNotice banner={banner} message={promoteBannerMessage} />
     </div>
   )
 }
