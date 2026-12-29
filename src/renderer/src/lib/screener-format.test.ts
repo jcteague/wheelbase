@@ -1,4 +1,3 @@
-import { format, parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PMCC_SCREENING_CRITERIA } from '../../../main/core/pmcc-screener'
 import { DEFAULT_SCREENING_CRITERIA } from '../../../main/core/screener'
@@ -14,7 +13,6 @@ import {
   fmtOpenInterest,
   fmtPmccCriteriaSummary,
   fmtPutLine,
-  fmtQuoteTime,
   fmtRatioPercent,
   fmtScore,
   fmtSpread,
@@ -89,18 +87,6 @@ describe('fmtOpenInterest', () => {
 
   it('renders an em dash for null', () => {
     expect(fmtOpenInterest(null)).toBe('—')
-  })
-})
-
-describe('fmtQuoteTime', () => {
-  it('formats an ISO timestamp as local HH:mm:ss', () => {
-    const iso = '2026-08-07T16:00:02-04:00'
-    expect(fmtQuoteTime(iso)).toBe(format(parseISO(iso), 'HH:mm:ss'))
-  })
-
-  it('formats a UTC timestamp into the local clock time', () => {
-    const iso = '2026-08-07T20:15:09Z'
-    expect(fmtQuoteTime(iso)).toBe(format(parseISO(iso), 'HH:mm:ss'))
   })
 })
 

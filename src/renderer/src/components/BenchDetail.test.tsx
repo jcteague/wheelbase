@@ -641,16 +641,18 @@ describe('BenchDetail', () => {
   // [US-110] The same panel through the PMCC lens: everything above the matching contract
   // is the stock's, so only that card and the held-back line change.
   describe('through the PMCC lens', () => {
-    it('shows the matching diagonal, not a put, for a stock that meets criteria', () => {
+    it('shows the matching diagonal, not a put, for a stock that meets criteria', async () => {
+      const onReview = vi.fn()
       const xlf: BenchStock<PmccScreenerCandidate> = {
         ...meets({ ticker: 'XLF', row: row({ entry: entry({ ticker: 'XLF' }) }) }),
         candidate: XLF_DIAGONAL
       }
-      render(<BenchDetail strategy="PMCC" stock={xlf} onEdit={noop} />)
+      render(<BenchDetail strategy="PMCC" stock={xlf} onReview={onReview} onEdit={noop} />)
 
       expect(screen.getByTestId('bench-detail-diagonal')).toHaveTextContent('$42.00 CALL')
       expect(screen.queryByTestId('bench-detail-put')).toBeNull()
-      expect(screen.queryByRole('button', { name: /Review trade/ })).toBeNull()
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Review trade →' }))
+      expect(onReview).toHaveBeenCalledWith(XLF_DIAGONAL)
     })
 
     it('names the diagonal being held back by the entry conditions', () => {
@@ -666,7 +668,7 @@ describe('BenchDetail', () => {
         }),
         candidate: AAPL_DIAGONAL
       }
-      render(<BenchDetail strategy="PMCC" stock={aapl} onEdit={noop} />)
+      render(<BenchDetail strategy="PMCC" stock={aapl} onReview={noop} onEdit={noop} />)
 
       expect(screen.getByTestId('bench-detail-waiting')).toHaveTextContent(
         'Price $178.40 above $170 target. This stock stays on your watchlist while you wait.'
@@ -675,6 +677,7 @@ describe('BenchDetail', () => {
         'A qualifying diagonal exists ($140.00 LEAPS · $190.00 short · Oct 23, 2026 · 5.64% on debit) but is held back by the entry conditions above.'
       )
       expect(screen.queryByTestId('bench-detail-diagonal')).toBeNull()
+      expect(screen.queryByRole('button', { name: /Review trade/ })).toBeNull()
     })
 
     it('says nothing about a held-back diagonal when the screener ranked none', () => {
@@ -682,7 +685,7 @@ describe('BenchDetail', () => {
         ...waiting({ ticker: 'AMD', reason: 'debit 93.84% of width exceeds 90%' }),
         candidate: null
       }
-      render(<BenchDetail strategy="PMCC" stock={amd} onEdit={noop} />)
+      render(<BenchDetail strategy="PMCC" stock={amd} onReview={noop} onEdit={noop} />)
 
       expect(screen.getByTestId('bench-detail-waiting')).toHaveTextContent(
         'debit 93.84% of width exceeds 90%. This stock stays on your watchlist while you wait.'

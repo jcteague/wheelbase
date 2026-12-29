@@ -1,8 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { format, parseISO } from 'date-fns'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiError } from '../api/error'
 import type { PmccScreenerResults } from '../api/pmcc-screener'
@@ -70,7 +69,7 @@ const mockRemoveMutate = vi.fn()
 const mockUpdateMutate = vi.fn()
 
 const QUOTE_TIMESTAMP = '2026-09-11T16:00:02-04:00'
-const QUOTE_TIME = format(parseISO(QUOTE_TIMESTAMP), 'HH:mm:ss')
+const QUOTE_TIME = '16:00:02'
 
 const KO_NOTE = 'Core wheel. Comfortable owning through a full cycle.'
 
@@ -952,6 +951,8 @@ describe('WatchlistPage — strategy lens', () => {
     setSnapshot([KO_ROW, XLF_ROW])
   })
 
+  afterEach(() => window.history.replaceState(null, ''))
+
   it('opens on the Wheel lens and fetches only the wheel screen and criteria', async () => {
     renderPage()
 
@@ -992,6 +993,33 @@ describe('WatchlistPage — strategy lens', () => {
     expect(within(ko).getByTestId('watchlist-reason')).toHaveTextContent(
       'debit 93.84% of width exceeds 90%'
     )
+  })
+
+  // [US-122] The diagonal's Review trade hands both legs and the note to the PMCC entry form.
+  it('hands the selected diagonal to the pre-filled PMCC entry form', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await selectPmcc(user)
+
+    await user.click(await screen.findByTestId('bench-review-XLF'))
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1)
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/new?promoted=1&strategy=PMCC&ticker=XLF&longStrike=42&longExpiration=2028-01-21' +
+        '&longMark=10.30&shortStrike=53&shortExpiration=2026-10-23&shortMark=0.64' +
+        '&quotedAt=2026-09-18T20%3A00%3A00.000Z&thesis=Broad+financial+exposure.'
+    )
+  })
+
+  // [US-122] Closing a review navigates back here with the reviewed stock in the history state.
+  it('reopens on the lens and stock a closed review came from', async () => {
+    window.history.replaceState({ strategy: 'PMCC', ticker: 'KO' }, '')
+    renderPage()
+
+    expect(lens('PMCC')).toHaveAttribute('aria-pressed', 'true')
+    const ko = await screen.findByTestId('watchlist-row-KO')
+    expect(within(ko).getByRole('button', { name: 'KO →' })).toHaveAttribute('aria-pressed', 'true')
+    expect(api.results).not.toHaveBeenCalled()
   })
 
   it('opens the PMCC criteria sheet from the header', async () => {

@@ -12,12 +12,11 @@
 // only where each number is read from has moved.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ElectronApplication, Page } from 'playwright'
-import { format, parseISO } from 'date-fns'
 import { CLOSED_SESSION, cleanupDb, tmpDb } from './assignment-helpers'
 import {
   PUT_CONTRACT,
   PUT_EXPIRATION,
-  QUOTE_TIMESTAMP,
+  QUOTE_TIME,
   RANKED_IVR,
   RANKED_PUTS,
   TSLA_PUT,
@@ -183,12 +182,11 @@ describe('US-66: display ranked screener results', () => {
     await waitForBenchCard(page, 'KO', 'meets')
 
     await page.waitForSelector('[data-testid="screener-stale-badge"]')
-    const quoteTime = format(parseISO(QUOTE_TIMESTAMP), 'HH:mm:ss')
     // [US-96] The caption sits beside the criteria strip now, so the warning sentence it
     // used to carry moved into the header's own `Stale snapshot` badge; the caption states
     // only the mark's age.
     expect(await page.textContent('[data-testid="screener-stale-caption"]')).toContain(
-      `quoted ${quoteTime}`
+      `quoted ${QUOTE_TIME}`
     )
   })
 })

@@ -22,17 +22,20 @@ import { SectionCard } from './ui/SectionCard'
 //
 // [US-110] The grid serves both lenses. `BenchGrid` narrows the lens once — which card
 // summary, which empty copy, which detail — and everything below is generic over the
-// candidate, so a PMCC bench can never be summarised as puts or offered a Review trade.
+// candidate, so a PMCC bench can never be summarised as puts or hand a diagonal to the wheel.
 
-/** The bench through one lens. Review trade exists only for the wheel's put; the PMCC
- *  handoff is US-122. */
+/** The bench through one lens, with its own Review trade handoff ([US-122] for the PMCC). */
 export type BenchGridLens =
   | {
       strategy: 'WHEEL'
       bench: Bench<ScreenerCandidate>
       onReview: (candidate: ScreenerCandidate) => void
     }
-  | { strategy: 'PMCC'; bench: Bench<PmccScreenerCandidate> }
+  | {
+      strategy: 'PMCC'
+      bench: Bench<PmccScreenerCandidate>
+      onReview: (candidate: PmccScreenerCandidate) => void
+    }
 
 type SharedProps = {
   /** The ticker the trader last clicked, or null while they have clicked nothing. */
@@ -86,12 +89,13 @@ export function BenchGrid(props: BenchGridLens & SharedProps): React.JSX.Element
       />
     )
   }
+  const { onReview } = props
   return (
     <BenchLayout
       {...props}
       summary={PMCC_CARD_SUMMARY}
       emptyCopy={PMCC_EMPTY}
-      detailLens={(stock) => ({ strategy: 'PMCC', stock })}
+      detailLens={(stock) => ({ strategy: 'PMCC', stock, onReview })}
     />
   )
 }

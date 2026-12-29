@@ -2,16 +2,16 @@
 // asserts the same literals — they are the trader-facing contract of the story's
 // "non-blocking banner" ACs.
 import { render, screen } from '@testing-library/react'
-import { format, parseISO } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import { promoteBannerMessage, type PromoteBanner } from '../lib/promote'
 import { PromotedQuoteNotice } from './PromotedQuoteNotice'
 
 const QUOTED_AT = '2026-08-07T20:00:02Z'
-const QUOTED_TIME = format(parseISO(QUOTED_AT), 'HH:mm:ss')
+/** `QUOTED_AT` on New York's clock. */
+const QUOTED_TIME = '16:00:02'
 
 function renderBanner(banner: PromoteBanner): HTMLElement | null {
-  render(<PromotedQuoteNotice banner={banner} />)
+  render(<PromotedQuoteNotice banner={banner} message={promoteBannerMessage} />)
   return screen.queryByTestId('promote-banner')
 }
 
@@ -100,16 +100,37 @@ describe('PromotedQuoteNotice', () => {
 
   it('renders the gold and green AlertBox tones, not a hand-rolled box', () => {
     const { rerender } = render(
-      <PromotedQuoteNotice banner={{ kind: 'moved', promotedMark: '2.70', freshMark: '2.50' }} />
+      <PromotedQuoteNotice banner={{ kind: 'moved' }} message={() => 'Moved.'} />
     )
     expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-gold')
 
-    rerender(
+    rerender(<PromotedQuoteNotice banner={{ kind: 'edited' }} message={() => 'Edited.'} />)
+    expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-green')
+  })
+
+  // [US-122] The PMCC banner's extra state: a promoted contract the chain no longer lists.
+  it('warns in gold that a promoted contract is missing from the chain', () => {
+    render(
       <PromotedQuoteNotice
-        banner={{ kind: 'edited', enteredPremium: '2.65', promotedMark: '2.70' }}
+        banner={{ kind: 'missing' }}
+        message={() => 'The $42.00 LEAPS is gone.'}
       />
     )
-    expect(screen.getByTestId('promote-banner').getAttribute('style')).toContain('wb-green')
+
+    const banner = screen.getByTestId('promote-banner')
+    expect(banner).toHaveAttribute('data-kind', 'missing')
+    expect(banner).toHaveAttribute('data-tone', 'warning')
+    expect(banner).toHaveTextContent('⚠ The $42.00 LEAPS is gone.')
+  })
+
+  it('renders nothing for a message-less state', () => {
+    const { rerender } = render(
+      <PromotedQuoteNotice banner={{ kind: 'offline' }} message={() => 'Offline.'} />
+    )
+    expect(screen.getByTestId('promote-banner')).toHaveTextContent('Offline.')
+
+    rerender(<PromotedQuoteNotice banner={{ kind: 'none' }} message={() => null} />)
+    expect(screen.queryByTestId('promote-banner')).toBeNull()
   })
 })
 
@@ -118,12 +139,5 @@ describe('PromotedQuoteNotice', () => {
 describe('promoteBannerMessage', () => {
   it('has no message for the empty banner state', () => {
     expect(promoteBannerMessage({ kind: 'none' })).toBeNull()
-  })
-
-  it('is the single source of the rendered copy', () => {
-    const banner: PromoteBanner = { kind: 'moved', promotedMark: '2.70', freshMark: '2.50' }
-    render(<PromotedQuoteNotice banner={banner} />)
-
-    expect(screen.getByTestId('promote-banner')).toHaveTextContent(promoteBannerMessage(banner)!)
   })
 })

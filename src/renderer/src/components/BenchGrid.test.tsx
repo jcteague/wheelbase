@@ -188,6 +188,7 @@ describe('BenchGrid', () => {
         <BenchGrid
           strategy="PMCC"
           bench={bench}
+          onReview={noop}
           selected={null}
           onSelect={noop}
           onRemove={noop}
@@ -232,12 +233,21 @@ describe('BenchGrid', () => {
       expect(within(card).getByTestId('watchlist-rank')).toHaveAttribute('title', '2.38')
     })
 
-    it('opens the detail on the matching diagonal, with no Review trade', () => {
+    it('opens the detail on the matching diagonal', () => {
       renderPmccGrid({ meets: [XLF], waiting: [AMD] })
 
       expect(screen.getByTestId('bench-detail-ticker')).toHaveTextContent('XLF')
       expect(screen.getByTestId('bench-detail-diagonal')).toHaveTextContent('$53.00 CALL')
-      expect(screen.queryByRole('button', { name: /Review trade/ })).toBeNull()
+    })
+
+    it('raises the selected diagonal when Review trade is clicked', async () => {
+      const onReview = vi.fn()
+      const { default: userEvent } = await import('@testing-library/user-event')
+      renderPmccGrid({ meets: [XLF], waiting: [AMD] }, { onReview })
+
+      await userEvent.setup().click(screen.getByTestId('bench-review-XLF'))
+
+      expect(onReview).toHaveBeenCalledWith(XLF_DIAGONAL)
     })
   })
 })

@@ -1,11 +1,14 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
 import { AAPL_DIAGONAL, XLF_DIAGONAL } from '../test-fixtures/pmcc-diagonals'
 import { MatchingDiagonalCard } from './MatchingDiagonalCard'
 
 // [US-110] The diagonal the PMCC lens would open on this stock: both legs, then the spread
 // metrics, every number the engine's own arithmetic formatted — the renderer recomputes
-// nothing. No Review trade: the handoff into the PMCC entry form is US-122.
+// nothing. [US-122] Its one action, Review trade, hands the diagonal to the PMCC entry form.
+
+const noop = (): void => {}
 
 function metrics(): Record<string, string | null | undefined> {
   const grid = screen.getByTestId('bench-diagonal-metrics')
@@ -19,7 +22,7 @@ function metrics(): Record<string, string | null | undefined> {
 
 describe('MatchingDiagonalCard', () => {
   it('heads the card as the best diagonal for the stock', () => {
-    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
     expect(screen.getByText('Matching diagonal · best score for this stock')).toBeInTheDocument()
     expect(screen.getByTestId('bench-detail-diagonal')).toBeInTheDocument()
@@ -27,7 +30,7 @@ describe('MatchingDiagonalCard', () => {
 
   describe('the legs', () => {
     it('tags the LEAPS as the bought leg, with its strike, expiry and quote', () => {
-      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
       const leg = screen.getByTestId('bench-leg-long')
       expect(leg).toHaveTextContent('LEAPS · BUY')
@@ -37,7 +40,7 @@ describe('MatchingDiagonalCard', () => {
     })
 
     it('tags the short call as the sold leg, with its strike, expiry and quote', () => {
-      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
       const leg = screen.getByTestId('bench-leg-short')
       expect(leg).toHaveTextContent('SHORT · SELL')
@@ -49,7 +52,7 @@ describe('MatchingDiagonalCard', () => {
     // Sky is the HOLDING_SHARES colour — the LEAPS stands in for shares; violet is the
     // CC_OPEN colour of the call being sold against them.
     it('tints the LEAPS tag sky and the short tag violet', () => {
-      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
       const leaps = within(screen.getByTestId('bench-leg-long')).getByText('LEAPS · BUY')
       const short = within(screen.getByTestId('bench-leg-short')).getByText('SHORT · SELL')
@@ -62,7 +65,7 @@ describe('MatchingDiagonalCard', () => {
 
   describe('the spread metrics', () => {
     it('lays out the nine metrics in the order a trader checks them', () => {
-      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
       expect(Object.entries(metrics())).toEqual([
         ['Net debit / share', '$9.66'],
@@ -78,13 +81,13 @@ describe('MatchingDiagonalCard', () => {
     })
 
     it('groups thousands in the per-spread debit', () => {
-      render(<MatchingDiagonalCard candidate={AAPL_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={AAPL_DIAGONAL} onReview={noop} />)
 
       expect(metrics()['Per spread']).toBe('$4,345.00')
     })
 
     it('trims a trailing zero from the debit-to-width ratio', () => {
-      render(<MatchingDiagonalCard candidate={AAPL_DIAGONAL} />)
+      render(<MatchingDiagonalCard candidate={AAPL_DIAGONAL} onReview={noop} />)
 
       expect(metrics()['Debit / width']).toBe('86.9%')
     })
@@ -95,6 +98,7 @@ describe('MatchingDiagonalCard', () => {
       render(
         <MatchingDiagonalCard
           candidate={{ ...XLF_DIAGONAL, longExtrinsic: null, extrinsicCoverage: null }}
+          onReview={noop}
         />
       )
 
@@ -105,7 +109,7 @@ describe('MatchingDiagonalCard', () => {
   })
 
   it('explains how the debit, the width and the score were computed', () => {
-    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={noop} />)
 
     expect(
       screen.getByText(
@@ -114,11 +118,17 @@ describe('MatchingDiagonalCard', () => {
     ).toBeInTheDocument()
   })
 
-  it('offers no Review trade action', () => {
-    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} />)
+  it('offers Review trade below the caption, raising the diagonal', async () => {
+    const onReview = vi.fn()
+    render(<MatchingDiagonalCard candidate={XLF_DIAGONAL} onReview={onReview} />)
 
-    expect(screen.getByTestId('bench-detail-diagonal')).toHaveTextContent('$42.00 CALL')
-    expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.queryByText(/Review trade/)).toBeNull()
+    const card = screen.getByTestId('bench-detail-diagonal')
+    const button = within(card).getByRole('button', { name: 'Review trade →' })
+    expect(button).toHaveAttribute('data-testid', 'bench-review-XLF')
+    expect(card.lastElementChild).toBe(button)
+    await userEvent.setup().click(button)
+
+    expect(onReview).toHaveBeenCalledTimes(1)
+    expect(onReview).toHaveBeenCalledWith(XLF_DIAGONAL)
   })
 })

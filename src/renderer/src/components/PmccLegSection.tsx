@@ -245,6 +245,8 @@ export type PmccLegFillProps = {
   pairRule: boolean
   /** The leg's fees and fill date inline (the sell sheet, which has no `FillDetails`). */
   inlineDetails: boolean
+  /** [US-122] A note under the fill (`from screener — editable` on a promoted leg). */
+  hint?: string
   /** Extra fields after the fill and fees (the sell sheet's Contracts). */
   children?: React.ReactNode
 }
@@ -256,6 +258,7 @@ export function PmccLegFill({
   fillLabel,
   pairRule,
   inlineDetails,
+  hint,
   children
 }: PmccLegFillProps): React.JSX.Element {
   const copy = LEG_COPY[leg]
@@ -264,7 +267,7 @@ export function PmccLegFill({
     trigger,
     formState: { errors }
   } = useFormContext<PmccLegSectionValues>()
-  const hint = quote ? ladderCells(quote) : undefined
+  const cells = quote ? ladderCells(quote) : undefined
   const legErrors = errors[leg]
 
   const fill = (
@@ -274,6 +277,7 @@ export function PmccLegFill({
     <Field
       label={fillLabel ?? copy.fillLabel}
       htmlFor={fieldId(leg, 'fill')}
+      hint={hint}
       error={legErrors?.fillPrice?.message}
     >
       <NumberInput
@@ -295,9 +299,9 @@ export function PmccLegFill({
           {copy.side}
         </span>
         <span className="font-semibold text-wb-text-primary">{pick ? `${pick} call` : '—'}</span>
-        {hint ? (
+        {cells ? (
           <span className="text-wb-text-secondary">
-            mid {hint.mid} · Δ {hint.delta}
+            mid {cells.mid} · Δ {cells.delta}
           </span>
         ) : null}
       </div>

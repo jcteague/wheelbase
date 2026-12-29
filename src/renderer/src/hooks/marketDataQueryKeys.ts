@@ -10,6 +10,9 @@ export const marketDataQueryKeys = {
   // a one-shot confirmation, and sharing a key would let its frozen result serve the
   // cockpit's polling reads (and vice versa).
   promotedQuote: (symbol: string) => ['market', 'promoted-quote', symbol] as const,
+  // [US-122] Both legs of a promoted PMCC diagonal, in one one-shot request.
+  promotedQuotes: (symbols: readonly string[]) =>
+    ['market', 'promoted-quotes', ...symbols] as const,
   // [US-101] Scoped away from stockQuotes for the same reason: the PMCC picker takes one
   // price snapshot to bound its chain request, and a live tick must not re-key that request.
   underlyingPrice: (symbol: string) => ['market', 'underlying-price', symbol] as const,

@@ -356,6 +356,19 @@ describe('PmccLegFill', () => {
     expect(screen.getByText(PAIR_ERROR)).toBeInTheDocument()
   })
 
+  it('shows a promoted fill hint beside the fill', () => {
+    renderFill({ hint: 'from screener — editable' })
+    const group = screen.getByRole('group', { name: 'Buy LEAPS call' })
+    expect(within(group).getByText('from screener — editable')).toBeInTheDocument()
+  })
+
+  it('shows no fill hint when none is given', () => {
+    renderFill()
+    const group = screen.getByRole('group', { name: 'Buy LEAPS call' })
+    expect(within(group).getByLabelText('Bought at / share')).toBeInTheDocument()
+    expect(group).not.toHaveTextContent('from screener')
+  })
+
   it('shows the fill’s validation message beside it', async () => {
     renderFill({}, { ...PICKED, long: { ...PICKED.long, fillPrice: '' } })
     await act(async () => {

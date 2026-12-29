@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocation } from 'wouter'
 
 import { firstErrorMessage } from '../api/error'
+import type { PmccScreenerCandidate } from '../api/pmcc-screener'
 import type { ScreenerCandidate } from '../api/screener'
 import { BenchGrid, type BenchGridLens } from '../components/BenchGrid'
 import { BenchHeader } from '../components/BenchHeader'
@@ -22,7 +23,8 @@ import { useScreeningCriteria } from '../hooks/useScreeningCriteria'
 import { useSettingsStatus } from '../hooks/useSettings'
 import { useWatchlistSnapshot } from '../hooks/useWatchlistSnapshot'
 import { buildBench } from '../lib/bench'
-import type { BenchStrategy } from '../lib/bench-strategy'
+import { readBenchFocus, type BenchStrategy } from '../lib/bench-strategy'
+import { buildPmccPromoteSearch } from '../lib/pmcc-promote'
 import { buildPromoteSearch } from '../lib/promote'
 import { fmtCriteriaSummary, fmtPmccCriteriaSummary, fmtQuoteTime } from '../lib/screener-format'
 
@@ -40,7 +42,7 @@ import { fmtCriteriaSummary, fmtPmccCriteriaSummary, fmtQuoteTime } from '../lib
 //
 // [US-110] Two lenses on one bench. Both lenses' queries stay mounted, but only the active
 // one is enabled, so the hidden lens never fetches. The lens is plain page state: the
-// bench always opens on the wheel.
+// bench opens on the wheel, except when a closed trade review returns to its stock ([US-122]).
 
 export const WATCHLIST_PAGE_TITLE = 'Watchlist'
 
@@ -48,7 +50,8 @@ const FOOTER_COPY =
   'Meets criteria = saved stock conditions pass on a usable IV reading + a qualifying contract for the selected strategy. Aging readings (2–3 sessions) still count; a stale, earnings-predating, or missing reading is unknown and never satisfies a condition. Stocks without personal conditions use screening defaults.'
 
 export function WatchlistPage(): React.JSX.Element {
-  const [strategy, setStrategy] = useState<BenchStrategy>('WHEEL')
+  const [focus] = useState(() => readBenchFocus(window.history.state))
+  const [strategy, setStrategy] = useState<BenchStrategy>(focus?.strategy ?? 'WHEEL')
   const wheel = strategy === 'WHEEL'
   const snapshotQuery = useWatchlistSnapshot()
   const wheelResults = useScreenerResults({ enabled: wheel })
@@ -64,7 +67,7 @@ export function WatchlistPage(): React.JSX.Element {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [savedConfirmed, setSavedConfirmed] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(focus?.ticker ?? null)
   const [editing, setEditing] = useState<string | null>(null)
 
   const snapshot = snapshotQuery.data
@@ -82,7 +85,8 @@ export function WatchlistPage(): React.JSX.Element {
       }
     : {
         strategy: 'PMCC',
-        bench: snapshot ? buildBench(snapshot, pmccResults.data) : { meets: [], waiting: [] }
+        bench: snapshot ? buildBench(snapshot, pmccResults.data) : { meets: [], waiting: [] },
+        onReview: handlePmccReview
       }
   const bench = lens.bench
   const criteriaChips = wheel
@@ -159,9 +163,18 @@ export function WatchlistPage(): React.JSX.Element {
     void snapshotQuery.refetch()
   }
 
+  /** The stock's watchlist note, carried into the entry form as its thesis. */
+  function noteFor(ticker: string): string | null | undefined {
+    return rows.find((row) => row.entry.ticker === ticker)?.entry.notes
+  }
+
   function handleReview(candidate: ScreenerCandidate): void {
-    const notes = rows.find((row) => row.entry.ticker === candidate.ticker)?.entry.notes
-    navigate(`/new?${buildPromoteSearch(candidate, notes)}`)
+    navigate(`/new?${buildPromoteSearch(candidate, noteFor(candidate.ticker))}`)
+  }
+
+  // [US-122] The diagonal's handoff: both legs into the PMCC entry form.
+  function handlePmccReview(candidate: PmccScreenerCandidate): void {
+    navigate(`/new?${buildPmccPromoteSearch(candidate, noteFor(candidate.ticker))}`)
   }
 
   const sheet = {

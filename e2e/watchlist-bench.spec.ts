@@ -27,7 +27,7 @@ import {
   PUT_CAPTION,
   PUT_CONTRACT,
   PUT_EXPIRATION,
-  QUOTE_TIMESTAMP,
+  QUOTE_TIME,
   TSLA_PUT,
   cardReason,
   criteriaChips,
@@ -632,8 +632,7 @@ describe('US-96: one live bench', () => {
     // stylesheet uppercases it, so `innerText` reports the rendered casing. The AC names
     // the words, not the type treatment.
     expect((await detailText(page, 'screener-stale-badge')).toLowerCase()).toBe('stale snapshot')
-    const quotedAt = format(parseISO(QUOTE_TIMESTAMP), 'HH:mm:ss')
-    expect(await detailText(page, 'screener-stale-caption')).toContain(`quoted ${quotedAt}`)
+    expect(await detailText(page, 'screener-stale-caption')).toContain(`quoted ${QUOTE_TIME}`)
   })
 
   it('An empty watchlist explains itself', async () => {

@@ -35,8 +35,17 @@ export function fmtOpenInterest(openInterest: number | null): string {
   return openInterest === null ? '—' : openInterest.toLocaleString('en-US')
 }
 
+const NEW_YORK_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23'
+})
+
+/** A quote's instant on New York's clock, `10:42:15`, whatever zone the computer is set to. */
 export function fmtQuoteTime(timestamp: string): string {
-  return format(parseISO(timestamp), 'HH:mm:ss')
+  return NEW_YORK_CLOCK.format(new Date(timestamp))
 }
 
 // Chip builders both criteria strips share, so the wheel's and the PMCC lens's chips cannot

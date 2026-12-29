@@ -33,6 +33,8 @@ import { buildEarningsFixtures, type EarningsFixture } from './earnings-fixtures
  *  strike's timestamp) is deterministic for the stale-caption assertion. Pinned to the
  *  fixture day rather than a fixed date — see FAKE_NOW_DAY. */
 export const QUOTE_TIMESTAMP = fakeNowAt('20:00:02Z')
+/** `QUOTE_TIMESTAMP` as the app shows it: New York's clock, whatever the host zone. */
+export const QUOTE_TIME = '16:00:02'
 
 /** One put strike as the provider would quote it. `mid` is what the engine screens
  *  on (it becomes `mark`), so it is stated rather than derived from bid/ask. */
@@ -54,6 +56,8 @@ export type PutFixtureSpec = {
 /** [US-68] When the promoted form's re-fetch is served, later than QUOTE_TIMESTAMP so
  *  the provenance strip visibly changes once the fresh quote lands. */
 export const FRESH_QUOTE_TIMESTAMP = fakeNowAt('20:11:40Z')
+/** `FRESH_QUOTE_TIMESTAMP` on New York's clock. */
+export const FRESH_QUOTE_TIME = '16:11:40'
 
 /** A calendar day relative to the fixture day the screener's fake clock runs on —
  *  the counterpart of `e2eDate`, which is anchored to E2E_TODAY. */
@@ -254,9 +258,9 @@ function buildPutFixtures(specs: PutFixtureSpec[]): Record<string, OptionSnapsho
 }
 
 /** [US-110] One call strike as the provider would quote it — a LEAPS or a short call of a
- *  PMCC diagonal. Served through the same OCC-keyed seam as the puts; the fake provider
+ *  PMCC diagonal. [US-122] `quotedAt` re-stamps a re-served quote as newer. Served through the same OCC-keyed seam as the puts; the fake provider
  *  filters on contract type and expiration range, so the two never bleed into each other. */
-export type CallFixtureSpec = Omit<QuoteSpec, 'quotedAt'> & {
+export type CallFixtureSpec = QuoteSpec & {
   ticker: string
   strike: number
   /** Calendar days from the fixture day to expiry. */
@@ -958,6 +962,20 @@ export async function setOptionSnapshotFixtures(
       process.env.WHEELBASE_MOCK_OPTION_SNAPSHOTS = fixtures
     },
     JSON.stringify(buildPutFixtures(specs))
+  )
+}
+
+/** [US-122] Re-serve the call chains, replacing what the PMCC screen was quoted. Puts are
+ *  dropped: a PMCC re-quote reads calls only. */
+export async function setCallSnapshotFixtures(
+  app: ElectronApplication,
+  specs: CallFixtureSpec[]
+): Promise<void> {
+  await app.evaluate(
+    async (_electron, fixtures) => {
+      process.env.WHEELBASE_MOCK_OPTION_SNAPSHOTS = fixtures
+    },
+    JSON.stringify(buildCallFixtures(specs))
   )
 }
 

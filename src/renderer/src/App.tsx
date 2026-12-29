@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Route, Router, Switch, useLocation } from 'wouter'
 import { useHashLocation } from 'wouter/use-hash-location'
 
@@ -92,6 +93,12 @@ function ShellHeader(): React.JSX.Element {
 }
 
 function AppShell(): React.JSX.Element {
+  // [US-122] The last page shown before the New position sheet opened over the list.
+  const [location] = useLocation()
+  const [page] = location.split('?')
+  const [lastPage, setLastPage] = useState('/')
+  if (page !== '/new' && page !== lastPage) setLastPage(page)
+
   return (
     <div className="flex h-screen bg-wb-bg-base text-wb-text-primary">
       <Sidebar />
@@ -101,7 +108,9 @@ function AppShell(): React.JSX.Element {
           {/* [US-101] `/new` is the list with the New position sheet open — one route,
               so the page is never remounted when the sheet opens or closes. The optional
               query admits `#/new?ticker=` written straight into the hash. */}
-          <Route path={/^\/(new)?(\?.*)?$/} component={PositionsListPage} />
+          <Route path={/^\/(new)?(\?.*)?$/}>
+            <PositionsListPage returnTo={lastPage === '/watchlist' ? '/watchlist' : '/'} />
+          </Route>
           <Route path="/settings" component={SettingsPage} />
           <Route path="/calendar" component={CalendarPage} />
           <Route path="/watchlist" component={WatchlistPage} />
